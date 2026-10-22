@@ -2919,5 +2919,49 @@
         "label": "All off"
       }
     ]
+  },
+  {
+    "id": "onboarding-panels",
+    "label": "Common onboarding panels",
+    "description": "Controlled panels and caller-owned sequential journeys.",
+    "sourceGlobs": [
+      "src/components/common/Onboarding/OnboardingPanel.tsx",
+      "src/components/common/Onboarding/useOnboardingSequence.ts",
+      "src/components/common/Onboarding/index.ts",
+      "src/public/img/common/onboarding/*",
+      "src/common/component-fixtures/fixtures/OnboardingPanelsFixture.tsx"
+    ],
+    "states": [
+      {
+        "id": "saved-buildings",
+        "label": "Saved buildings",
+        "waitFor": "[data-testid=\"onboarding-panel-ready\"]",
+        "locale": "fi"
+      },
+      {
+        "id": "account",
+        "label": "Account",
+        "waitFor": "[data-testid=\"onboarding-panel-ready\"]",
+        "locale": "fi"
+      },
+      {
+        "id": "multipage",
+        "label": "Multiple pages",
+        "waitFor": "[data-testid=\"onboarding-panel-ready\"]",
+        "locale": "fi"
+      },
+      {
+        "id": "compact-help",
+        "label": "Compact dark help",
+        "waitFor": "[data-testid=\"onboarding-panel-ready\"]",
+        "locale": "fi"
+      },
+      {
+        "id": "session-journey",
+        "label": "Session-dependent journey",
+        "waitFor": "[data-testid=\"component-fixture-ready\"]",
+        "locale": "fi"
+      }
+    ]
   }
 ]

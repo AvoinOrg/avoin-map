@@ -1,3 +1,4 @@
+import { onboardingPanelsFixture } from './fixtures/OnboardingPanelsFixture'
 import { actionIconTextHelpersFixture } from './fixtures/ActionIconTextHelpersFixture'
 import { buttonPrimitivesFixture } from './fixtures/ButtonPrimitivesFixture'
 import { booleanControlsFixture } from './fixtures/BooleanControlsFixture'
@@ -95,6 +96,7 @@ const componentFixtures: ComponentFixture[] = [
   sharedModalOverlaysFixture,
   notificationFeedbackFixture,
   energymapVentilationControlsFixture,
+  onboardingPanelsFixture,
 ]
 
 export const getComponentFixtures = () => componentFixtures
