@@ -124,6 +124,12 @@ const AuthenticatedFixture = ({ children }: { children: React.ReactNode }) => (
   </StaticAuthSessionProvider>
 )
 
+const UnauthenticatedFixture = ({ children }: { children: React.ReactNode }) => (
+  <StaticAuthSessionProvider session={null}>
+    <FixtureStack>{children}</FixtureStack>
+  </StaticAuthSessionProvider>
+)
+
 export const hiilikarttaDisplayPrimitivesFixture: ComponentFixture = {
   id: 'hiilikartta-display-primitives',
   label: 'Hiilikartta display primitives',
@@ -135,9 +141,11 @@ export const hiilikarttaDisplayPrimitivesFixture: ComponentFixture = {
     'src/applets/carbon/components/PlanListItemLoading.tsx',
     'src/applets/carbon/components/PlanFolder.tsx',
     'src/applets/carbon/components/PlanFolderLoading.tsx',
+    'src/components/common/SavedItem/SavedItemListItem.tsx',
+    'src/components/common/SavedItem/SavedItemListItemLoading.tsx',
     'src/common/component-fixtures/fixtures/HiilikarttaDisplayPrimitivesFixture.tsx',
   ],
-  wrapper: FixtureStack,
+  wrapper: UnauthenticatedFixture,
   states: [
     {
       id: 'plan-outline-icons',
@@ -196,6 +204,18 @@ export const hiilikarttaDisplayPrimitivesFixture: ComponentFixture = {
             statusText="Imported from fixture storage"
             statusColor="#7A3D2B"
           />
+        </>
+      ),
+    },
+    {
+      id: 'plan-list-status-precedence',
+      label: 'Plan list status precedence',
+      description: 'Not-started, explicit empty status, and long custom status with the default color.',
+      render: () => (
+        <>
+          <PlanListItem planId="fixture-not-started" name="Uncalculated plan" calculationState={CalculationState.NOT_STARTED} />
+          <PlanListItem planId="fixture-empty-status" name="Explicit empty status" calculationState={CalculationState.ERRORED} statusText="" />
+          <PlanListItem planId="fixture-long-status" name="Imported plan" calculationState={CalculationState.ERRORED} statusText="Imported from fixture storage; this longer creation status wraps independently of the plan name." />
         </>
       ),
     },
@@ -270,6 +290,33 @@ export const hiilikarttaDisplayPrimitivesFixture: ComponentFixture = {
       label: 'Plan folder loading',
       description: 'Folder loading state for cloud plan placeholders.',
       render: () => <PlanFolderLoading planConf={loadingPlan} height={118} />,
+    },
+    {
+      id: 'plan-folder-initializing',
+      locale: 'fi',
+      label: 'Plan folder initializing',
+      render: () => <PlanFolder planConf={createFixturePlan({ calculationState: CalculationState.INITIALIZING })} height={118} />,
+    },
+    {
+      id: 'plan-folder-finished',
+      locale: 'fi',
+      label: 'Plan folder finished',
+      wrapper: AuthenticatedFixture,
+      render: () => <PlanFolder planConf={createFixturePlan({ calculationState: CalculationState.FINISHED })} height={118} />,
+    },
+    {
+      id: 'plan-folder-empty',
+      locale: 'fi',
+      label: 'Plan folder empty',
+      wrapper: AuthenticatedFixture,
+      render: () => <PlanFolder planConf={createFixturePlan({ data: { type: 'FeatureCollection', features: [] } })} height={118} />,
+    },
+    {
+      id: 'plan-folder-unauthenticated',
+      locale: 'fi',
+      label: 'Plan folder unauthenticated',
+      wrapper: UnauthenticatedFixture,
+      render: () => <PlanFolder planConf={createFixturePlan()} height={118} />,
     },
   ],
 }

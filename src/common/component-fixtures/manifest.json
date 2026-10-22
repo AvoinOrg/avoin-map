@@ -1270,6 +1270,8 @@
       "src/applets/carbon/components/PlanListItemLoading.tsx",
       "src/applets/carbon/components/PlanFolder.tsx",
       "src/applets/carbon/components/PlanFolderLoading.tsx",
+      "src/components/common/SavedItem/SavedItemListItem.tsx",
+      "src/components/common/SavedItem/SavedItemListItemLoading.tsx",
       "src/common/component-fixtures/fixtures/HiilikarttaDisplayPrimitivesFixture.tsx"
     ],
     "states": [
@@ -1287,6 +1289,11 @@
         "id": "plan-list-statuses",
         "label": "Plan list statuses",
         "description": "Calculation, error, finished, and custom status rows."
+      },
+      {
+        "id": "plan-list-status-precedence",
+        "label": "Plan list status precedence",
+        "description": "Not-started, explicit empty status, and long custom status with the default color."
       },
       {
         "id": "plan-list-loading",
@@ -1322,6 +1329,67 @@
         "id": "plan-folder-loading",
         "label": "Plan folder loading",
         "description": "Folder loading state for cloud plan placeholders."
+      },
+      {
+        "id": "plan-folder-initializing",
+        "label": "Plan folder initializing",
+        "locale": "fi"
+      },
+      {
+        "id": "plan-folder-finished",
+        "label": "Plan folder finished",
+        "locale": "fi"
+      },
+      {
+        "id": "plan-folder-empty",
+        "label": "Plan folder empty",
+        "locale": "fi"
+      },
+      {
+        "id": "plan-folder-unauthenticated",
+        "label": "Plan folder unauthenticated",
+        "locale": "fi"
+      }
+    ]
+  },
+  {
+    "id": "saved-item",
+    "label": "Shared saved item",
+    "description": "Domain-neutral presentation with Energy-shaped sample content and local actions.",
+    "sourceGlobs": [
+      "src/components/common/SavedItem/SavedItemListItem.tsx",
+      "src/components/common/SavedItem/SavedItemListItemLoading.tsx",
+      "src/public/img/common/saved-items/*",
+      "src/common/component-fixtures/fixtures/SavedItemFixture.tsx"
+    ],
+    "states": [
+      {
+        "id": "building",
+        "label": "Building"
+      },
+      {
+        "id": "highlighted",
+        "label": "Highlighted building"
+      },
+      {
+        "id": "muted",
+        "label": "Muted activatable building"
+      },
+      {
+        "id": "incomplete",
+        "label": "Independent incomplete status"
+      },
+      {
+        "id": "long-content",
+        "label": "Long name and identifier"
+      },
+      {
+        "id": "loading",
+        "label": "Loading row"
+      },
+      {
+        "id": "summary",
+        "label": "Building summary composition"
       }
     ]
   },

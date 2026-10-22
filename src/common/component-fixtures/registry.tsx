@@ -31,6 +31,7 @@ import {
 import { energymapBuildingInfoPanelFixture } from './fixtures/EnergymapBuildingInfoPanelFixture'
 import { energymapVentilationControlsFixture } from './fixtures/EnergymapVentilationControlsFixture'
 import { hiilikarttaDisplayPrimitivesFixture } from './fixtures/HiilikarttaDisplayPrimitivesFixture'
+import { savedItemFixture } from '#/common/component-fixtures/fixtures/SavedItemFixture'
 import { hiilikarttaPlanImportControlsFixture } from './fixtures/HiilikarttaPlanImportControlsFixture'
 import { hiilikarttaPlanReportActionsFixture } from './fixtures/HiilikarttaPlanReportActionsFixture'
 import { hiilikarttaZoneAreaControlsFixture } from './fixtures/HiilikarttaZoneAreaControlsFixture'
@@ -65,6 +66,7 @@ const componentFixtures: ComponentFixture[] = [
   energymapBackgroundFiltersFixture,
   energymapBuildingInfoPanelFixture,
   hiilikarttaDisplayPrimitivesFixture,
+  savedItemFixture,
   hiilikarttaPlanImportControlsFixture,
   hiilikarttaPlanReportActionsFixture,
   hiilikarttaZoneAreaControlsFixture,
