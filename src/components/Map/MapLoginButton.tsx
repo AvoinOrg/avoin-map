@@ -1,3 +1,4 @@
+import { useAccountAnchorRef } from './AccountAnchorContext'
 import React from 'react'
 import { useTranslate } from '@tolgee/react'
 
@@ -13,8 +14,7 @@ import LoadingHorizontal from '#/components/Loading/LoadingHorizontal'
 import { MapButton } from './MapButton'
 import { MapButtonMenu } from './MapButtonMenu'
 
-const PROFILE_URL =
-  process.env.PUBLIC_ZITADEL_ISSUER + '/ui/console/users/me'
+const PROFILE_URL = process.env.PUBLIC_ZITADEL_ISSUER + '/ui/console/users/me'
 
 type Props = {
   isVertical: boolean
@@ -48,6 +48,7 @@ const menuItemSx = {
 const buttonTypeProps = { type: 'button' } as const
 
 export const MapLoginButton = ({ isVertical, defaultMenuOpen }: Props) => {
+  const accountRef = useAccountAnchorRef()
   const params = useAppParams()
   const userAuthState = useUserStore((state) => state.userAuthState)
   const userData = useUserStore((state) => state.userData)
@@ -111,7 +112,10 @@ export const MapLoginButton = ({ isVertical, defaultMenuOpen }: Props) => {
           {userData?.name || t('map.buttons.account', 'Account')}
         </Box>
       </Box>
-      <Box role="separator" sx={{ borderTop: '1px solid', borderColor: 'divider' }} />
+      <Box
+        role="separator"
+        sx={{ borderTop: '1px solid', borderColor: 'divider' }}
+      />
       <Box
         role="menu"
         aria-label={t('map.buttons.account', 'Account menu')}
@@ -155,7 +159,12 @@ export const MapLoginButton = ({ isVertical, defaultMenuOpen }: Props) => {
       paperSx={{ p: 0, overflow: 'hidden' }}
       defaultOpen={defaultMenuOpen}
     >
-      <MapButton size="small" tooltip={tooltipLabel} isVertical={isVertical}>
+      <MapButton
+        ref={accountRef}
+        size="small"
+        tooltip={tooltipLabel}
+        isVertical={isVertical}
+      >
         <Login />
       </MapButton>
     </MapButtonMenu>

@@ -1,3 +1,5 @@
+import { EnergyJourneyProvider } from 'applets/energy/common/savedBuildings/journey/EnergyJourneyProvider'
+import EnergyMobileAccountControl from 'applets/energy/components/savedBuildings/EnergyMobileAccountControl'
 import React from 'react'
 import { SavedBuildingsProvider } from 'applets/energy/common/savedBuildings/SavedBuildingsProvider'
 
@@ -38,7 +40,12 @@ const EnergyAppletRuntime = ({ children }: { children: React.ReactNode }) => {
           flexDirection: 'column',
         }}
       >
-        <SavedBuildingsProvider><EnergyAreaRuntime>{children}</EnergyAreaRuntime></SavedBuildingsProvider>
+        <SavedBuildingsProvider>
+          <EnergyMobileAccountControl />
+          <EnergyJourneyProvider>
+            <EnergyAreaRuntime>{children}</EnergyAreaRuntime>
+          </EnergyJourneyProvider>
+        </SavedBuildingsProvider>
       </AppletWrapper>
     </SidebarBoundary>
   )

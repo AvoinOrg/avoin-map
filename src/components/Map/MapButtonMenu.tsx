@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, ReactElement } from 'react'
+import React, { useEffect, useState, ReactElement } from 'react'
 import { Popover } from '@base-ui/react/popover'
 
 import {
@@ -9,7 +9,9 @@ import {
 } from '#/common/style/theme/system'
 import { MapButtonProps } from './MapButton'
 
-type MenuContentRenderer = (helpers: { closeMenu: () => void }) => React.ReactNode
+type MenuContentRenderer = (helpers: {
+  closeMenu: () => void
+}) => React.ReactNode
 type PopoverPositionerProps = React.ComponentProps<typeof Popover.Positioner>
 type PopoverSide = 'top' | 'bottom' | 'left' | 'right'
 type PopoverAlign = NonNullable<PopoverPositionerProps['align']>
@@ -66,16 +68,11 @@ export const getMapButtonMenuPlacement = ({
   return { side, align }
 }
 
-export const getMapButtonMenuSurfaceSx = ({
-  isVertical,
-}: {
-  isVertical: boolean
-}) =>
+export const getMapButtonMenuSurfaceSx =
+  ({ isVertical }: { isVertical: boolean }) =>
   (theme: AppTheme) => ({
     maxWidth: 'calc(100vw - 78px)',
-    maxHeight: isVertical
-      ? 'calc(100vh - 32px)'
-      : 'calc(100vh - 78px)',
+    maxHeight: isVertical ? 'calc(100vh - 32px)' : 'calc(100vh - 78px)',
     overflowY: 'auto',
     p: '1rem',
     backgroundColor: isVertical
@@ -124,7 +121,10 @@ const renderMapButtonMenuPopup = ({
             ...toMapMenuSxArray(paperSx),
           ]}
         >
-          <Box key="map-button-menu-content" data-slot="map-button-menu-content">
+          <Box
+            key="map-button-menu-content"
+            data-slot="map-button-menu-content"
+          >
             {children}
           </Box>
         </Box>
@@ -219,6 +219,53 @@ export const MapButtonMenuPositioner = ({
   )
 }
 
+// Keep composed refs stable while the menu rerenders. Callback-ref consumers
+// (including applet-neutral anchor registration) must not detach on every render.
+const MapButtonMenuTrigger = ({
+  children,
+  triggerProps,
+  childDisabled,
+  open,
+}: {
+  children: ReactElement<MapButtonProps>
+  triggerProps: TriggerRenderProps
+  childDisabled: boolean
+  open: boolean
+}) => {
+  const {
+    color: ignoredColor,
+    onClick: triggerOnClick,
+    ref: triggerRef,
+    ...props
+  } = triggerProps
+  void ignoredColor
+  const childRef = (
+    children.props as MapButtonProps & React.RefAttributes<HTMLButtonElement>
+  ).ref
+  const ref = React.useCallback(
+    (node: HTMLButtonElement | null) => {
+      assignRef(triggerRef, node)
+      assignRef(childRef, node)
+    },
+    [triggerRef, childRef]
+  )
+  return React.cloneElement(
+    children as ReactElement<
+      MapButtonProps & React.RefAttributes<HTMLButtonElement>
+    >,
+    {
+      ...props,
+      onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
+        children.props.onClick?.(event)
+        if (!childDisabled) triggerOnClick?.(event)
+      },
+      ref,
+      'aria-haspopup': 'menu',
+      'aria-expanded': open ? 'true' : undefined,
+    }
+  )
+}
+
 export const MapButtonMenu = ({
   children,
   menuContent,
@@ -228,7 +275,6 @@ export const MapButtonMenu = ({
   popperSx,
   defaultOpen = false,
 }: MapButtonMenuProps) => {
-  const anchorRef = useRef<HTMLButtonElement | null>(null)
   const [open, setOpen] = useState(defaultOpen)
   const closeMenu = React.useCallback(() => setOpen(false), [])
   const resolvedMenuContent =
@@ -255,21 +301,6 @@ export const MapButtonMenu = ({
     return children
   }
 
-  const childRef = (
-    children as React.ReactElement & {
-      ref?: React.Ref<HTMLButtonElement>
-    }
-  ).ref
-
-  const setChildRef = (
-    triggerRef: React.Ref<HTMLButtonElement> | undefined,
-    node: HTMLButtonElement | null
-  ) => {
-    anchorRef.current = node
-    assignRef(triggerRef, node)
-    assignRef(childRef, node)
-  }
-
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen && (childDisabled || !hasMenuContent)) {
       return
@@ -286,33 +317,15 @@ export const MapButtonMenu = ({
       <Popover.Trigger
         key="map-button-menu-trigger"
         disabled={childDisabled}
-        render={(triggerProps) => {
-          const {
-            color: ignoredColor,
-            onClick: triggerOnClick,
-            ref: triggerRef,
-            ...resolvedTriggerProps
-          } = triggerProps as TriggerRenderProps
-          void ignoredColor
-
-          return React.cloneElement(
-            children as React.ReactElement<
-              MapButtonProps & React.RefAttributes<HTMLButtonElement>
-            >,
-            {
-              ...resolvedTriggerProps,
-              onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
-                children.props.onClick?.(event)
-                if (childDisabled) return
-                triggerOnClick?.(event)
-              },
-              ref: (node: HTMLButtonElement | null) =>
-                setChildRef(triggerRef, node),
-              'aria-haspopup': 'menu',
-              'aria-expanded': open ? 'true' : undefined,
-            }
-          )
-        }}
+        render={(triggerProps) => (
+          <MapButtonMenuTrigger
+            triggerProps={triggerProps as TriggerRenderProps}
+            childDisabled={childDisabled}
+            open={open}
+          >
+            {children}
+          </MapButtonMenuTrigger>
+        )}
       />
       <MapButtonMenuPositioner
         key="map-button-menu-positioner"

@@ -99,6 +99,11 @@ const writeCommonFixture = (root) => {
   })
   writeFile({
     root,
+    relativePath: appletRoute('energy', 'saved-buildings.tsx'),
+    content: routeFile('/$locale/_map/(applets)/energy/saved-buildings'),
+  })
+  writeFile({
+    root,
     relativePath: apiRoute('hiilikartta', '$.ts'),
     content: 'export const Route = {}',
   })
@@ -504,6 +509,9 @@ describe('prebuildFolderPrune standalone route materialization', () => {
     )
     expect(read({ root, relativePath: standaloneRoute('index.tsx') })).toContain(
       "createFileRoute('/$locale/_map/(standalone)/')"
+    )
+    expect(read({ root, relativePath: standaloneRoute('saved-buildings.tsx') })).toContain(
+      "createFileRoute('/$locale/_map/(standalone)/saved-buildings')"
     )
     expect(read({ root, relativePath: standaloneRoute('saved-building.tsx') })).toContain(
       "createFileRoute('/$locale/_map/(standalone)/saved-building')"

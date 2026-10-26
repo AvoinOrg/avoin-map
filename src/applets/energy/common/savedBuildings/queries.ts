@@ -130,6 +130,13 @@ export const useSavedBuildingsList = ({
   return {
     ...context,
     configured: !!origin,
+    hasLoaded: pages.length > 0,
+    isFetchingNextPage: !!scope && query.isFetchingNextPage,
+    isFetchNextPageError:
+      !!scope &&
+      !!query.error &&
+      client.getQueryState(queryKey)?.fetchMeta?.fetchMore?.direction ===
+        'forward',
     items: flattenSavedBuildingPages(pages),
     error: query.error,
     isLoading: !!scope && !!origin && query.isPending,

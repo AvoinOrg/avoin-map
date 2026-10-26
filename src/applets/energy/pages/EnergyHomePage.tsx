@@ -1,3 +1,5 @@
+import EnergySavedBuildingsCard from 'applets/energy/components/savedBuildings/EnergySavedBuildingsCard'
+import EnergySavedBuildingsFooter from 'applets/energy/components/savedBuildings/EnergySavedBuildingsFooter'
 import EnergyAreaBackButton from 'applets/energy/components/EnergyAreaBackButton'
 import React from 'react'
 import EnergyAreaTileError from 'applets/energy/components/EnergyAreaTileError'
@@ -19,7 +21,6 @@ import {
 } from '#/common/style/theme/constants'
 import { useMapStore, useUIStore } from '#/common/store'
 import { LayerToggleRowAccordion } from '#/components/common/LayerToggleRow'
-import AppTooltip, { type AppTooltipSide } from '#/components/common/AppTooltip'
 import SquishedSwitchWithLabel from '#/components/common/SquishedSwitchWithLabel'
 import TText from '#/components/common/TText'
 import { IntoSlot } from '#/components/context/slotsContext'
@@ -156,15 +157,6 @@ const ENERGY_CERTIFICATE_THEMATIC_MODE: EnergyThematicMode =
 const HEATING_THEMATIC_MODE: EnergyThematicMode = 'heating'
 const VENTILATION_THEMATIC_MODE: EnergyThematicMode = 'ventilation'
 const INACTIVE_THEMATIC_OPACITY = 0
-const PolymorphicBox = Box as React.ElementType
-
-type PageTooltipSide = AppTooltipSide
-type PageTooltipTriggerProps = Omit<
-  React.HTMLAttributes<HTMLElement>,
-  'color'
-> & {
-  ref?: React.Ref<HTMLElement>
-}
 
 const useBreakpointMatch = (query: string) => {
   const [matches, setMatches] = React.useState(false)
@@ -194,117 +186,6 @@ const useBreakpointMatch = (query: string) => {
   }, [query])
 
   return matches
-}
-
-const PageTooltip = ({
-  title,
-  side = 'top',
-  children,
-}: {
-  title: React.ReactNode
-  side?: PageTooltipSide
-  children: (props: PageTooltipTriggerProps) => React.ReactElement
-}) => (
-  <AppTooltip
-    title={title}
-    side={side}
-    delay={0}
-    closeDelay={0}
-    popupSx={{ px: 1 }}
-  >
-    {(triggerProps) => children(triggerProps as PageTooltipTriggerProps)}
-  </AppTooltip>
-)
-
-const SidebarFooterAction = ({
-  tooltip,
-  label,
-  mobileActionCount = 0,
-}: {
-  tooltip: string
-  label: string
-  mobileActionCount?: number
-}) => {
-  const mobileRightPaddingPx =
-    mobileActionCount === 0
-      ? undefined
-      : 90 +
-        mobileActionCount * 45 +
-        Math.max(0, mobileActionCount - 1) * 10 +
-        8
-
-  return (
-    <PageTooltip title={tooltip} side="top">
-      {({ className, ...tooltipTriggerProps }) => (
-        <Box
-          {...tooltipTriggerProps}
-          className={[className, 'energymap-sidebar-footer-action']
-            .filter(Boolean)
-            .join(' ')}
-          component="span"
-          role="button"
-          tabIndex={0}
-          aria-disabled="true"
-          aria-label={label}
-          data-mobile-building-info-action-count={mobileActionCount}
-          sx={{
-            width: '100%',
-            height: '5rem',
-            pl: { mobile: '1.625rem', desktop: '1.625rem' },
-            pr: {
-              mobile:
-                mobileRightPaddingPx == null
-                  ? '1.625rem'
-                  : `${mobileRightPaddingPx}px`,
-              desktop: '1.625rem',
-            },
-            display: 'flex',
-            alignItems: 'center',
-            gap: '1.25rem',
-            borderRadius: { mobile: 0, desktop: '6px 6px 10px 10px' },
-            background:
-              'linear-gradient(90deg, #f8fff2 0%, #d9ffbd 48%, #b0ff6b 100%)',
-            color: '#111111',
-            cursor: 'not-allowed',
-            opacity: 0.72,
-            boxShadow: '0px 1px 1px rgba(189, 189, 189, 0.25)',
-            '&:focus-visible': {
-              outline: '2px solid #111111',
-              outlineOffset: '-0.375rem',
-            },
-          }}
-        >
-          <PolymorphicBox
-            component="img"
-            src="/files/img/energiakartta/sidebar/edit-building-details.svg"
-            alt=""
-            aria-hidden="true"
-            sx={{
-              width: '1.90625rem',
-              height: '1.3125rem',
-              flexShrink: 0,
-            }}
-          />
-          <Box
-            component="span"
-            sx={{
-              minWidth: 0,
-              color: '#111111',
-              fontSize: '0.6875rem',
-              fontWeight: 700,
-              lineHeight: '0.8125rem',
-              letterSpacing: '0.1em',
-            }}
-          >
-            <TText
-              keyName="sidebar.front_page.footer.edit_building_details"
-              ns="energiakartta"
-            />
-          </Box>
-        </Box>
-      )}
-    </PageTooltip>
-  )
 }
 
 const HeatingAccordionContent = ({
@@ -570,13 +451,11 @@ const EnergyHomePage = ({ locale: localeProp }: EnergyHomePageProps) => {
     activeThematicMode === ENERGY_CERTIFICATE_THEMATIC_MODE
   const shouldShowMobileEnergyCertificateControls =
     isMobile && !isSidebarOpen && isEnergyCertificateLayerVisible
-  const upcomingTooltip = t('sidebar.front_page.upcoming_tooltip')
   const toggleEnergyClassesAria = t(
     'sidebar.front_page.aria.toggle_energy_classes'
   )
   const toggleHeatingAria = t('sidebar.front_page.aria.toggle_heating')
   const toggleVentilationAria = t('sidebar.front_page.aria.toggle_ventilation')
-  const footerLabel = t('sidebar.front_page.footer.edit_building_details')
   const buildingInfoAriaLabels = React.useMemo(
     () => ({
       close: t('sidebar.building_info.aria.close'),
@@ -978,9 +857,7 @@ const EnergyHomePage = ({ locale: localeProp }: EnergyHomePageProps) => {
         />
       </IntoSidebarHeaderSlot>
       <IntoSidebarFooterSlot>
-        <SidebarFooterAction
-          tooltip={upcomingTooltip}
-          label={footerLabel}
+        <EnergySavedBuildingsFooter
           mobileActionCount={
             hasBuildingInfo &&
             isBuildingInfoCollapsed &&
@@ -1162,6 +1039,7 @@ const EnergyHomePage = ({ locale: localeProp }: EnergyHomePageProps) => {
               />
             </LayerToggleRowAccordion>
           </Box>
+          <EnergySavedBuildingsCard />
         </Box>
       </SidebarContentBox>
     </SidebarPanelExtensionProvider>

@@ -18,7 +18,15 @@ intent. Public polygon selection is unrelated to the saved selection.
   used through the scope's fenced request function. They require a signal,
   origin, core-token acquisition and a current-request assertion.
 
-No collection UI, counts, creation, forms or mutation helpers are supplied here.
+`APP_ROUTE_KEYS.ENERGY_SAVED_BUILDINGS` opens the read-only collection:
+`/<locale>/energy/saved-buildings`, promoted to `/<locale>/saved-buildings` in
+standalone mode. The home card and collection share a bounded page size of 20.
+Loaded counts explicitly say total unknown while a cursor remains; exhausted
+pagination reports only the loaded count. Pagination is live, not a snapshot.
+Errors never establish emptiness. Invalid cursor errors offer a first-page
+restart; later-page errors preserve only the active owner's accepted rows.
+Every row opens the full detail destination above, including unavailable sources.
+Creation, forms and mutation helpers remain unavailable.
 
 ## Identity and private memory
 
@@ -91,3 +99,27 @@ inputs, history and ETag separately in the full private document. Official
 certificate denominators, published-certificate snapshots and source-based model
 facts stay distinct. No published model is recalculated from personal inputs.
 Historical identity never supplies missing current fields or a current polygon.
+
+## Browser-local first use
+
+`EnergyJourneyProvider` owns `energy-saved-buildings-v1` above child routes. First
+use means the first eligible authenticated home visit for the stable core
+session-user/user ID pair in this browser profile and origin, independent of
+whether the collection is empty or populated. V1 has no server first-login flag.
+Private request scoping still uses the full session incarnation described above.
+
+Only journey version plus started/completed/dismissed/cancelled status is stored
+in localStorage under that account/version namespace. No building, address, key,
+cursor, ETag, document or token is persisted. Terminal status survives refresh,
+route remounts and subsequent logins. An interrupted started run restores as
+cancelled. Storage failures fall back to module memory; refresh retention then
+cannot be guaranteed. Clearing browser storage, a new profile/device/origin or a
+new journey version creates a new lifetime.
+
+Tips wait for visible actual card/account targets, then run saved-card followed
+by account. Losing the route, verified session or targets terminates the run.
+Account anchors are registered by the common native control without applet imports.
+On mobile the full-width Energy sidebar supplies a responsive instance of that
+same account control above its header; covered map controls are not tip targets.
+All outgoing session callbacks capture their own account marker. Neither the
+onboarding account partition nor its marker authorizes a private API request.

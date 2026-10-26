@@ -6,6 +6,7 @@ const a = {
   user: { id: 'user-A', name: null, email: null, image: null },
 }
 const identity = getCoreSessionIdentity(a)!
+const originalMockAuthEnabled = process.env.PUBLIC_MOCK_AUTH_ENABLED
 const token = {
   data: {
     accessToken: 'opaque-provider-token',
@@ -15,6 +16,9 @@ const token = {
   error: null,
 }
 beforeEach(() => {
+  // These tests exercise real core provider acquisition independently of the
+  // shared app container's runtime-only synthetic-owner configuration.
+  process.env.PUBLIC_MOCK_AUTH_ENABLED = '0'
   jest
     .spyOn(authClient, 'getSession')
     .mockResolvedValue({ data: a, error: null } as never)
@@ -23,7 +27,12 @@ beforeEach(() => {
     refreshToken: jest.fn(async () => ({ data: {}, error: null })),
   })
 })
-afterEach(() => jest.restoreAllMocks())
+afterEach(() => {
+  jest.restoreAllMocks()
+  if (originalMockAuthEnabled === undefined)
+    delete process.env.PUBLIC_MOCK_AUTH_ENABLED
+  else process.env.PUBLIC_MOCK_AUTH_ENABLED = originalMockAuthEnabled
+})
 it('binds an opaque provider token to fresh core snapshots, without using rolling expiry or token bytes as identity', async () => {
   expect(await getAuthAccessTokenForSession(identity)).toMatchObject({
     ok: true,
@@ -51,12 +60,10 @@ it('rejects account replacement while provider acquisition is unresolved', async
   const pending = getAuthAccessTokenForSession(identity)
   await Promise.resolve()
   await Promise.resolve()
-  jest
-    .mocked(authClient.getSession)
-    .mockResolvedValue({
-      data: { ...a, session: { ...a.session, id: 'B' } },
-      error: null,
-    } as never)
+  jest.mocked(authClient.getSession).mockResolvedValue({
+    data: { ...a, session: { ...a.session, id: 'B' } },
+    error: null,
+  } as never)
   resolve(token)
   expect(await pending).toMatchObject({ ok: false, error: 'NoSession' })
 })
@@ -67,12 +74,10 @@ it('uses core forced provider refresh only when requested and rejects refresh fa
   expect(authClient.refreshToken).toHaveBeenCalledWith({
     providerId: 'zitadel',
   })
-  jest
-    .mocked(authClient.refreshToken)
-    .mockResolvedValue({
-      data: null,
-      error: { message: 'private provider exception' },
-    } as never)
+  jest.mocked(authClient.refreshToken).mockResolvedValue({
+    data: null,
+    error: { message: 'private provider exception' },
+  } as never)
   expect(
     await getAuthAccessTokenForSession(identity, { refresh: true })
   ).toMatchObject({ ok: false, error: 'RefreshAccessTokenError' })

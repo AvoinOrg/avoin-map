@@ -1,11 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { useEnergyLogin } from 'applets/energy/common/savedBuildings/useEnergyLogin'
+import React, { useEffect, useRef } from 'react'
 import { useTranslate } from '@tolgee/react'
-import { useAppParams } from '#/common/navigation/navigation'
 import { AppRouteLink } from '#/common/navigation/appRouteLinks'
 import { APP_ROUTE_KEYS } from '#/common/routing/routeMetadata'
 import { Box } from '#/common/style/theme'
-import { openLoginWindow } from '#/common/utils/auth'
-import { useAuthSession } from '#/common/auth/sessionContext'
 import { Button } from '#/components/common/Button'
 import TText from '#/components/common/TText'
 import {
@@ -27,66 +25,19 @@ const EnergySavedBuildingPage = ({
 }: {
   buildingKey: string | null
 }) => {
-  const { locale } = useAppParams()
   const { t } = useTranslate(ns)
-  const auth = useAuthSession()
   const read = useSavedBuilding(buildingKey)
-  const [login, setLogin] = useState<
-    'idle' | 'pending' | 'cancelled' | 'failed'
-  >('idle')
+  const {
+    login,
+    start: startLogin,
+    cancel: cancelLogin,
+  } = useEnergyLogin({
+    intentKey: buildingKey ?? undefined,
+  })
   const heading = useRef<HTMLHeadingElement>(null)
-  const loginAttempt = useRef<AbortController | null>(null)
-  const stopLogin = useCallback(() => {
-    const attempt = loginAttempt.current
-    loginAttempt.current = null
-    attempt?.abort()
-  }, [])
   useEffect(() => {
     heading.current?.focus()
   }, [buildingKey])
-  useEffect(() => {
-    if (auth.status === 'authenticated') {
-      stopLogin()
-      setLogin('idle')
-    }
-  }, [auth.status, stopLogin])
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('auth_error') === '1')
-      setLogin('failed')
-    return stopLogin
-  }, [stopLogin])
-  const startLogin = async () => {
-    stopLogin()
-    const attempt = new AbortController()
-    loginAttempt.current = attempt
-    setLogin('pending')
-    try {
-      const popup = await openLoginWindow(
-        typeof locale === 'string' ? locale : undefined,
-        {
-          returnTo:
-            window.location.pathname +
-            window.location.search +
-            window.location.hash,
-          signal: attempt.signal,
-          onClose: () => {
-            if (loginAttempt.current !== attempt) return
-            loginAttempt.current = null
-            setLogin('cancelled')
-          },
-        }
-      )
-      if (loginAttempt.current !== attempt) return
-      if (!popup) {
-        loginAttempt.current = null
-        setLogin('idle')
-      }
-    } catch {
-      if (loginAttempt.current !== attempt) return
-      loginAttempt.current = null
-      setLogin('failed')
-    }
-  }
   return (
     <SidebarBoundary
       id="energy-saved-building"
@@ -147,10 +98,7 @@ const EnergySavedBuildingPage = ({
               )}
               {login === 'pending' && (
                 <Button
-                  onClick={() => {
-                    stopLogin()
-                    setLogin('cancelled')
-                  }}
+                  onClick={cancelLogin}
                   aria-label={t('saved_building.cancel_login')}
                 >
                   <Copy name="cancel_login" />

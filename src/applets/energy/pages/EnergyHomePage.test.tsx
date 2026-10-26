@@ -57,6 +57,22 @@ import {
 import { useAppletStore } from '../state/appletStore'
 import EnergyHomePage from './EnergyHomePage'
 
+jest.mock(
+  'applets/energy/common/savedBuildings/SavedBuildingsProvider',
+  () => ({
+    useSavedBuildings: () => ({ status: 'unauthenticated' }),
+  })
+)
+jest.mock('applets/energy/common/savedBuildings/queries', () => ({
+  useSavedBuildingsList: () => ({ status: 'unauthenticated' }),
+}))
+jest.mock('#/common/auth/sessionContext', () => ({
+  useAuthSession: () => ({ status: 'unauthenticated', data: null }),
+}))
+jest.mock('#/common/utils/auth', () => ({
+  openLoginWindow: jest.fn(async () => null),
+}))
+
 const mockMissingLabelsByBuildingKey = new Map<string, string>()
 const mockBuildingInfoPanelsByBuildingKey = new Map<
   string,
@@ -908,7 +924,7 @@ describe('EnergyHomePage', () => {
     ).not.toBeInTheDocument()
     expect(
       screen.getByRole('button', {
-        name: 'sidebar.front_page.footer.edit_building_details',
+        name: 'saved_buildings.footer.login',
       })
     ).toHaveAttribute('data-mobile-building-info-action-count', '0')
   })
@@ -1380,7 +1396,7 @@ describe('EnergyHomePage', () => {
     ).toHaveLength(1)
     expect(
       screen.getByRole('button', {
-        name: 'sidebar.front_page.footer.edit_building_details',
+        name: 'saved_buildings.footer.login',
       })
     ).toHaveAttribute('data-mobile-building-info-action-count', '1')
   })

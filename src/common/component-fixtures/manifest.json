@@ -2982,5 +2982,44 @@
         "label": "Source unavailable"
       }
     ]
+  },
+  {
+    "id": "energy-saved-buildings-footer",
+    "label": "Energy saved buildings footer",
+    "locale": "en",
+    "description": "Truthful session, login and collection footer controls.",
+    "sourceGlobs": [
+      "src/applets/energy/components/savedBuildings/EnergySavedBuildingsFooter.tsx"
+    ],
+    "states": [
+      {
+        "id": "loading",
+        "label": "loading"
+      },
+      {
+        "id": "unauthenticated",
+        "label": "unauthenticated"
+      },
+      {
+        "id": "authenticated",
+        "label": "authenticated"
+      },
+      {
+        "id": "pending",
+        "label": "pending"
+      },
+      {
+        "id": "cancelled",
+        "label": "cancelled"
+      },
+      {
+        "id": "failed",
+        "label": "failed"
+      },
+      {
+        "id": "focused",
+        "label": "focused"
+      }
+    ]
   }
 ]

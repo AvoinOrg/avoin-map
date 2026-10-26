@@ -89,3 +89,32 @@ it('rejects invalid/missing/non-string keys without echoing untrusted search', (
       building_key: null,
     })
 })
+
+it.each(['/$locale/energy/saved-buildings', '/$locale/saved-buildings'])(
+  'builds the collection from route metadata in either build mode: %s',
+  (path) => {
+    const root = createRootRoute()
+    const route = createRoute({
+      getParentRoute: () => root,
+      path,
+      staticData: defineAppRouteStaticData({
+        key: APP_ROUTE_KEYS.ENERGY_SAVED_BUILDINGS,
+        appletNamespace: 'energy',
+        variant: 'canonical',
+      }),
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([route]),
+      history: createMemoryHistory(),
+    })
+    for (const locale of ['fi', 'en']) {
+      const href = resolveAppRouteHref({
+        router: router as never,
+        entries: collectAppRouteEntries(router.routesById),
+        routeKey: APP_ROUTE_KEYS.ENERGY_SAVED_BUILDINGS,
+        routeParams: { locale },
+      })
+      expect(href).toBe(path.replace('$locale', locale))
+    }
+  }
+)

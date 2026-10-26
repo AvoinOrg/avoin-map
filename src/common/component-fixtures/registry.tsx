@@ -1,3 +1,4 @@
+import { energySavedBuildingsFooterFixture } from './fixtures/EnergySavedBuildingsFooterFixture'
 import { energySavedBuildingDetailFixture } from './fixtures/EnergySavedBuildingDetailFixture'
 import { onboardingPanelsFixture } from './fixtures/OnboardingPanelsFixture'
 import { actionIconTextHelpersFixture } from './fixtures/ActionIconTextHelpersFixture'
@@ -53,7 +54,6 @@ import { sidebarBackgroundContentFixture } from './fixtures/SidebarBackgroundCon
 import type { ComponentFixture, ComponentFixtureStateLookup } from './types'
 
 const componentFixtures: ComponentFixture[] = [
-  energySavedBuildingDetailFixture,
   sharedSvgIconFixture,
   mapButtonPrimitivesFixture,
   mapButtonGroupsFixture,
@@ -99,6 +99,8 @@ const componentFixtures: ComponentFixture[] = [
   notificationFeedbackFixture,
   energymapVentilationControlsFixture,
   onboardingPanelsFixture,
+  energySavedBuildingDetailFixture,
+  energySavedBuildingsFooterFixture,
 ]
 
 export const getComponentFixtures = () => componentFixtures

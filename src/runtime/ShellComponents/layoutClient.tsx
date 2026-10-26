@@ -1,3 +1,4 @@
+import { AccountAnchorProvider } from '#/components/Map/AccountAnchorContext'
 import React, { useSyncExternalStore } from 'react'
 
 import { Box } from '#/common/style/theme'
@@ -34,24 +35,26 @@ const LayoutClient = ({
         <UserStateHandler>
           <UIStateHandler>
             <SlotsProvider>
-              <MapHandler>
-                {/* <UserModal /> */}
-                <Box
-                  className="layout-container"
-                  sx={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    height: '100vh',
-                    width: '100vw',
-                    zIndex: 'drawer',
-                  }}
-                >
-                  <SidebarRoot>{children}</SidebarRoot>
-                </Box>
-                <FullscreenPageSlot />
-                <LoginModal></LoginModal>
-                <ConfirmationDialog></ConfirmationDialog>
-              </MapHandler>
+              <AccountAnchorProvider>
+                <MapHandler>
+                  {/* <UserModal /> */}
+                  <Box
+                    className="layout-container"
+                    sx={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      height: '100vh',
+                      width: '100vw',
+                      zIndex: 'drawer',
+                    }}
+                  >
+                    <SidebarRoot>{children}</SidebarRoot>
+                  </Box>
+                  <FullscreenPageSlot />
+                  <LoginModal></LoginModal>
+                  <ConfirmationDialog></ConfirmationDialog>
+                </MapHandler>
+              </AccountAnchorProvider>
             </SlotsProvider>
           </UIStateHandler>
         </UserStateHandler>

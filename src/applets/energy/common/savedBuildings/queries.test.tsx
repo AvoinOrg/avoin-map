@@ -265,3 +265,27 @@ it('terminal unauthorized removes document/pages/ETag and requires core reauthen
   expect(list.items).toEqual([])
   expect(screen.getByTestId('detail')).toHaveTextContent('none')
 })
+
+it('shares one list request across simultaneous card/collection observers alongside full detail', async () => {
+  const Twin = () => {
+    const a = useSavedBuildingsList({ limit: 20 })
+    const b = useSavedBuildingsList({ limit: 20 })
+    const detail = useSavedBuilding(base.building_key)
+    return (
+      <output>
+        {a.items.length}:{b.items.length}:{detail.data?.etag}
+      </output>
+    )
+  }
+  jest.mocked(fetchSavedBuildingsPage).mockResolvedValue(page)
+  render(
+    <AuthSessionContext.Provider value={auth('simultaneous')}>
+      <SavedBuildingsProvider>
+        <Twin />
+      </SavedBuildingsProvider>
+    </AuthSessionContext.Provider>
+  )
+  await screen.findByText(`${page.items.length}:${page.items.length}:"tag"`)
+  expect(fetchSavedBuildingsPage).toHaveBeenCalledTimes(1)
+  expect(fetchSavedBuilding).toHaveBeenCalledTimes(1)
+})
