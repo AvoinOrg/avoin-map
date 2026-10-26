@@ -1,0 +1,91 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  parseSearchWith,
+  stringifySearchWith,
+} from '@tanstack/react-router'
+import {
+  savedBuildingRouteOptions,
+  validateSavedBuildingSearch,
+} from './navigation'
+import {
+  collectAppRouteEntries,
+  resolveAppRouteHref,
+} from '#/common/navigation/appRouteLinks'
+import {
+  APP_ROUTE_KEYS,
+  defineAppRouteStaticData,
+} from '#/common/routing/routeMetadata'
+
+it.each([
+  '/\u0024locale/energy/saved-building',
+  '/\u0024locale/saved-building',
+])(
+  'round-trips exact keys through real route metadata and router search serialization: %s',
+  async (path) => {
+    const root = createRootRoute()
+    const route = createRoute({
+      getParentRoute: () => root,
+      path,
+      validateSearch: validateSavedBuildingSearch,
+      staticData: defineAppRouteStaticData({
+        key: APP_ROUTE_KEYS.ENERGY_SAVED_BUILDING,
+        appletNamespace: 'energy',
+        variant: 'canonical',
+      }),
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([route]),
+      history: createMemoryHistory({ initialEntries: ['/fi/energy'] }),
+    })
+    const entries = collectAppRouteEntries(router.routesById)
+    for (const locale of ['fi', 'en'])
+      for (const key of [
+        'a/b',
+        'a/share',
+        '%2F',
+        'a?b#c+ d"',
+        'Ää 🏠',
+        '.',
+        '..',
+        '  spaced  ',
+      ]) {
+        const options = savedBuildingRouteOptions({ buildingKey: key, locale })
+        const href = resolveAppRouteHref({
+          router: router as never,
+          entries,
+          routeKey: options.routeKey,
+          routeParams: { locale },
+          search: options.search,
+        })
+        expect(href.startsWith('/' + locale + '/')).toBe(true)
+        expect(
+          validateSavedBuildingSearch(
+            parseSearchWith(JSON.parse)(
+              new URL(href, 'https://app.test').search
+            )
+          ).building_key
+        ).toBe(key)
+        expect(stringifySearchWith(JSON.stringify)({ building_key: key })).toBe(
+          new URL(href, 'https://app.test').search
+        )
+      }
+  }
+)
+it('rejects invalid/missing/non-string keys without echoing untrusted search', () => {
+  for (const building_key of [
+    undefined,
+    null,
+    12,
+    [],
+    {},
+    '',
+    'bad\nkey',
+    'é'.repeat(129),
+  ])
+    expect(validateSavedBuildingSearch({ building_key })).toEqual({
+      building_key: null,
+    })
+})

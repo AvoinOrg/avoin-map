@@ -33,7 +33,7 @@ const getPrunePaths = (projectRoot) => {
 }
 
 const appletApiRoutes = {
-  energy: [],
+  energy: [path.join('src', 'routes', 'api', 'energy')],
   carbon: [path.join('src', 'routes', 'api', 'hiilikartta')],
   luonnonmetsakartat: [
     path.join('src', 'routes', 'api', 'luonnonmetsakartat'),

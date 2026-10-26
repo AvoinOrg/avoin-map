@@ -97,14 +97,16 @@ export const MapHandler = ({ children }: Props) => {
       'bottom-left'
     )
 
-    if (_map && _map.getStyle()) {
-      const sources = _map.getStyle().sources
+    const previousStyle = _map?.getStyle()
+    if (_map && previousStyle) {
+      const sources = previousStyle.sources
       for (const key in sources) {
         newMap.addSource(key, sources[key])
       }
-      for (const layer of _map.getStyle().layers) {
+      for (const layer of previousStyle.layers) {
         newMap.addLayer(layer)
       }
+      if (useMapInstanceStore.getState()._map === _map) _setMap(null)
       _map.remove()
     }
 
@@ -117,7 +119,9 @@ export const MapHandler = ({ children }: Props) => {
     newMap.on('click', selectionFunction)
 
     newMap.on('load', () => {
+      if (useMapInstanceStore.getState()._map !== newMap) return
       const syncAttributionHtml = () => {
+        if (useMapInstanceStore.getState()._map !== newMap) return
         const attributionContainer = newMap
           .getContainer()
           .querySelector('.maplibregl-ctrl-attrib') as HTMLElement | null
@@ -196,13 +200,34 @@ export const MapHandler = ({ children }: Props) => {
     const newMap = initMap({ center: DEFAULT_CENTER, zoom: DEFAULT_ZOOM })
     _setMap(newMap)
 
-    return () => {
+    let disposed = false
+    const dispose = () => {
+      if (disposed) return
+      disposed = true
+      // Consumers can outlive this effect during an auth/shell remount. Detach
+      // the shared instance before MapLibre destroys its style, and never clear
+      // a newer owner's map from an older effect's cleanup.
+      if (useMapInstanceStore.getState()._map === newMap) {
+        _setMap(null)
+        _setIsMapReady(false)
+        _setIsLoaded(false)
+      }
       newMap.remove()
+    }
+    const onPageHide = (event: PageTransitionEvent) => {
+      // Hard navigation does not unmount React. Release workers/WebGL before
+      // the document is discarded; a Back/Forward-cached document stays live.
+      if (!event.persisted) dispose()
+    }
+    window.addEventListener('pagehide', onPageHide)
+    return () => {
+      window.removeEventListener('pagehide', onPageHide)
+      dispose()
     }
   }, [])
 
   useEffect(() => {
-    if (_map) {
+    if (_map && useMapInstanceStore.getState()._map === _map) {
       _map.setTransformRequest(
         createMapTransformRequest({
           accessToken,
@@ -215,14 +240,29 @@ export const MapHandler = ({ children }: Props) => {
   }, [_map, accessToken, _addStaleSourceId, _refreshStaleSources])
 
   useEffect(() => {
-    if (!isLoaded && isMapLibreReady && mapContext != null) {
+    if (
+      !isLoaded &&
+      isMapLibreReady &&
+      mapContext != null &&
+      _map &&
+      useMapInstanceStore.getState()._map === _map
+    ) {
       _setIsMapReady(true)
     }
-  }, [isLoaded, isMapLibreReady, mapContext, _setIsMapReady])
+  }, [isLoaded, isMapLibreReady, mapContext, _setIsMapReady, _map])
 
   useEffect(() => {
-    if (_isMapReady && !_isFunctionQueueExecuting && !isLoaded && _isHydrated) {
-      _executeFunctionQueue(() => _setIsLoaded(true))
+    if (
+      _map &&
+      useMapInstanceStore.getState()._map === _map &&
+      _isMapReady &&
+      !_isFunctionQueueExecuting &&
+      !isLoaded &&
+      _isHydrated
+    ) {
+      _executeFunctionQueue(() => {
+        if (useMapInstanceStore.getState()._map === _map) _setIsLoaded(true)
+      })
     }
   }, [
     _isMapReady,
@@ -230,12 +270,15 @@ export const MapHandler = ({ children }: Props) => {
     _functionQueue,
     _isFunctionQueueExecuting,
     isLoaded,
+    _map,
+    _executeFunctionQueue,
+    _setIsLoaded,
   ])
 
   useEffect(() => {
     if (isLoaded) {
       const frameId = window.requestAnimationFrame(() => {
-        _map?.resize()
+        if (_map && useMapInstanceStore.getState()._map === _map) _map.resize()
       })
 
       return () => {
@@ -248,6 +291,7 @@ export const MapHandler = ({ children }: Props) => {
     sidebarWidth,
     windowSize?.height,
     windowSize?.width,
+    _map,
   ])
 
   return (

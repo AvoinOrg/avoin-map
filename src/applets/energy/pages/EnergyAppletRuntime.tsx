@@ -1,4 +1,5 @@
 import React from 'react'
+import { SavedBuildingsProvider } from 'applets/energy/common/savedBuildings/SavedBuildingsProvider'
 
 import { BreadcrumbNav, SidebarBoundary } from '#/components/Sidebar'
 import EnergyAreaRuntime from 'applets/energy/components/EnergyAreaRuntime'
@@ -37,7 +38,7 @@ const EnergyAppletRuntime = ({ children }: { children: React.ReactNode }) => {
           flexDirection: 'column',
         }}
       >
-        <EnergyAreaRuntime>{children}</EnergyAreaRuntime>
+        <SavedBuildingsProvider><EnergyAreaRuntime>{children}</EnergyAreaRuntime></SavedBuildingsProvider>
       </AppletWrapper>
     </SidebarBoundary>
   )

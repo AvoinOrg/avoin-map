@@ -90,6 +90,10 @@ export const createMapFeatureSlice: (
         _layerGroups,
       } = get()
       const _map = useMapInstanceStore.getState()._map
+      const isCurrentMap = () =>
+        !!_map &&
+        useMapInstanceStore.getState()._map === _map &&
+        !!_map.getStyle()
 
       if (isEqual(features, selectedFeatures)) {
         return
@@ -120,8 +124,8 @@ export const createMapFeatureSlice: (
         if (selectedFeature != null) {
           keptFeatures.push(selectedFeature)
           // if feature is not yet in selected features
-        } else {
-          _map?.setFeatureState(
+        } else if (isCurrentMap() && _map?.getSource(feature.source)) {
+          _map.setFeatureState(
             {
               source: feature.source,
               id: feature.id,
@@ -151,16 +155,17 @@ export const createMapFeatureSlice: (
 
       for (const selectedFeature of selectedFeatures) {
         if (!keptFeatures.includes(selectedFeature)) {
-          if (_map?.getSource(selectedFeature.source)) _map.setFeatureState(
-            {
-              source: selectedFeature.source,
-              id: selectedFeature.id,
-              ...(selectedFeature.sourceLayer
-                ? { sourceLayer: String(selectedFeature.sourceLayer) }
-                : {}),
-            },
-            { selected: false }
-          )
+          if (isCurrentMap() && _map?.getSource(selectedFeature.source))
+            _map.setFeatureState(
+              {
+                source: selectedFeature.source,
+                id: selectedFeature.id,
+                ...(selectedFeature.sourceLayer
+                  ? { sourceLayer: String(selectedFeature.sourceLayer) }
+                  : {}),
+              },
+              { selected: false }
+            )
 
           // add empty sets for sources that are no longer selected, to update filters later
           if (
@@ -191,8 +196,12 @@ export const createMapFeatureSlice: (
           _layerGroups
         )
         for (const layer of layers) {
-          if (['selected', 'hover-or-selected'].includes(layer.activeOn)) {
-            _map?.setFilter(layer.id, [
+          if (
+            ['selected', 'hover-or-selected'].includes(layer.activeOn) &&
+            isCurrentMap() &&
+            _map?.getLayer(layer.id)
+          ) {
+            _map.setFilter(layer.id, [
               'in',
               ['get', 'id'],
               ['literal', Array.from(item.ids)],

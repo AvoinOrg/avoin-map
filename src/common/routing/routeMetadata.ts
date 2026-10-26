@@ -18,6 +18,7 @@ export type RouteTextKey = {
 export const APP_ROUTE_KEYS = {
   MAIN_HOME: 'main.home',
   ENERGY_HOME: 'energy.home',
+  ENERGY_SAVED_BUILDING: 'energy.saved-building',
   CARBON_HOME: 'carbon.home',
   CARBON_REPORT: 'carbon.report',
   CARBON_PLANS: 'carbon.plans',

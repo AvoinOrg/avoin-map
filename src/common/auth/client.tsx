@@ -9,6 +9,10 @@ import React, {
 import { createAuthClient } from 'better-auth/react'
 import { genericOAuthClient } from 'better-auth/client/plugins'
 
+import {
+  getCoreSessionIdentity,
+  notifyAuthSignOutStarted,
+} from './sessionIdentity'
 import { AUTH_PROVIDER_ID, AUTH_REFRESH_ERROR } from './constants'
 import {
   getAuthSessionStatus,
@@ -201,6 +205,68 @@ export const getAuthAccessToken = async (): Promise<AuthAccessTokenResult> => {
   return getBetterAuthAccessToken()
 }
 
+// Bind acquisition to the core account on BOTH sides of pending provider work.
+// Never decode the provider token or infer its issuer/subject from frontend IDs.
+export const getAuthAccessTokenForSession = async (
+  expectedIdentity: string,
+  options: { refresh?: boolean } = {}
+): Promise<AuthAccessTokenResult> => {
+  const noSession = (): AuthAccessTokenResult => ({
+    ok: false,
+    accessToken: null,
+    accessTokenExpiresAt: null,
+    scopes: [],
+    error: 'NoSession',
+  })
+  const readIdentity = async () => {
+    const config = resolveMockAuthConfig()
+    if (config.enabled) {
+      const state = resolveBrowserMockAuthState(config)
+      if (!shouldUseRealAuthForMockState(state)) {
+        return isAuthenticatedMockAuthState(state)
+          ? getCoreSessionIdentity(createMockAuthSession(state))
+          : null
+      }
+    }
+    const result = await authClient.getSession({
+      query: { disableCookieCache: true },
+    })
+    const session = result.error ? null : normalizeAuthSessionData(result.data)
+    return session?.session.expiresAt &&
+      session.session.expiresAt.getTime() > Date.now()
+      ? getCoreSessionIdentity(session)
+      : null
+  }
+  try {
+    if ((await readIdentity()) !== expectedIdentity) return noSession()
+    if (options.refresh) {
+      const config = resolveMockAuthConfig()
+      const mockState = config.enabled
+        ? resolveBrowserMockAuthState(config)
+        : null
+      if (!config.enabled || shouldUseRealAuthForMockState(mockState!)) {
+        const refresh = await authClient.refreshToken({
+          providerId: AUTH_PROVIDER_ID,
+        })
+        if (refresh.error)
+          return {
+            ok: false,
+            accessToken: null,
+            accessTokenExpiresAt: null,
+            scopes: [],
+            error: AUTH_REFRESH_ERROR,
+          }
+      }
+      if ((await readIdentity()) !== expectedIdentity) return noSession()
+    }
+    const result = await getAuthAccessToken()
+    if ((await readIdentity()) !== expectedIdentity) return noSession()
+    return result
+  } catch {
+    return noSession()
+  }
+}
+
 export const getAuthSession = async (): Promise<AuthSession | null> => {
   const mockConfig = resolveMockAuthConfig()
 
@@ -260,6 +326,7 @@ export const signInWithZitadel = (options: SignInWithZitadelOptions = {}) => {
 }
 
 export const signOutAuth = async () => {
+  notifyAuthSignOutStarted()
   const mockConfig = resolveMockAuthConfig()
 
   if (mockConfig.enabled) {

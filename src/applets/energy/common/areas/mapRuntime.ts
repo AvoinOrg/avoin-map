@@ -6,6 +6,7 @@ import type {
   FilterSpecification,
 } from 'maplibre-gl'
 import { useMapStore } from '#/common/store/mapStore'
+import { useMapInstanceStore } from '#/common/store/mapStore/mapInstanceStore'
 import { registerAreaTileTransport } from 'applets/energy/common/areas/tileTransport'
 import { useAppletStore } from 'applets/energy/state/appletStore'
 import { LayerOrderLevel } from '#/common/types/map'
@@ -90,7 +91,15 @@ export class EnergyAreaMapRuntime {
     this.options.lane.pending = next.catch(() => {})
     return next
   }
+  private isCurrentMap = () =>
+    useMapInstanceStore.getState()._map === this.options.map &&
+    !!this.options.map.getStyle()
   private clearSelection = (includeBuildings = false) => {
+    const currentMap = useMapInstanceStore.getState()._map
+    if (currentMap && currentMap !== this.options.map) {
+      this.options.cancelDetails()
+      return
+    }
     const store = useMapStore.getState()
     const owned = (feature: MapGeoJSONFeature) =>
       feature.source.startsWith('energymap_areas_') ||
@@ -103,13 +112,14 @@ export class EnergyAreaMapRuntime {
       store.setSelectedFeatures(keep)
     }
     for (const descriptor of this.committed?.descriptors ?? [])
-      if (this.options.map.getSource(descriptor.sourceId))
+      if (this.isCurrentMap() && this.options.map.getSource(descriptor.sourceId))
         this.options.map.removeFeatureState({
           source: descriptor.sourceId,
           sourceLayer: descriptor.sourceLayer,
         })
     if (
       includeBuildings &&
+      this.isCurrentMap() &&
       this.options.map.getSource(ENERGYMAP_BUILDING_POLYGONS_SOURCE_ID)
     )
       this.options.map.removeFeatureState({
@@ -120,10 +130,15 @@ export class EnergyAreaMapRuntime {
   }
   private remove = async (descriptors: readonly AreaSourceDescriptor[]) => {
     for (const descriptor of descriptors) {
-      if (useMapStore.getState()._layerGroups[descriptor.sourceId]) {
+      const currentMap = useMapInstanceStore.getState()._map
+      if (
+        (!currentMap || currentMap === this.options.map) &&
+        useMapStore.getState()._layerGroups[descriptor.sourceId]
+      ) {
         await useMapStore.getState().removeLayerGroup(descriptor.sourceId)
       }
       // A map replacement can precede effect cleanup; also clean the old map.
+      if (!this.options.map.getStyle()) continue
       for (const layer of areaLayerIds(descriptor)) {
         if (this.options.map.getLayer(layer))
           this.options.map.removeLayer(layer)
@@ -139,7 +154,8 @@ export class EnergyAreaMapRuntime {
         areaLayerIds(item).every((id) => this.options.map.getLayer(id))
     ) ?? false
   install = () => {
-    if (!this.active || this.installing) return this.options.lane.pending
+    if (!this.active || !this.isCurrentMap() || this.installing)
+      return this.options.lane.pending
     const descriptors = createAreaSourceDescriptors()
     const signature = areaSourceDescriptorSignature(descriptors)
     if (this.committed?.signature === signature && this.hasRegisteredAreas())
@@ -147,6 +163,7 @@ export class EnergyAreaMapRuntime {
     const revision = ++this.revision
     const isCurrent = () =>
       this.active &&
+      this.isCurrentMap() &&
       revision === this.revision &&
       useMapStore.getState().mapContext === 'energy'
     // Invalidate immediately, including work already waiting in the store queue.
@@ -207,7 +224,9 @@ export class EnergyAreaMapRuntime {
         this.unregisterTransport = registerAreaTileTransport({
           descriptors,
           isCurrent: () =>
-            this.active && this.committed?.signature === signature,
+            this.active &&
+            this.isCurrentMap() &&
+            this.committed?.signature === signature,
         })
         this.committed = { descriptors, signature }
         this.failedTiles.clear()
@@ -232,7 +251,7 @@ export class EnergyAreaMapRuntime {
     })
   }
   sync = () => {
-    if (!this.active) return
+    if (!this.active || !this.isCurrentMap()) return
     const { map } = this.options
     const state = useAppletStore.getState()
     const effective = resolveAreaGeography({
@@ -324,7 +343,12 @@ export class EnergyAreaMapRuntime {
     )
   }
   private restoreSelection = () => {
-    if (!this.active || useMapStore.getState().mapContext !== 'energy') return
+    if (
+      !this.active ||
+      !this.isCurrentMap() ||
+      useMapStore.getState().mapContext !== 'energy'
+    )
+      return
     const descriptors = this.committed?.descriptors ?? []
     // Read current store state after queued installation. Never restore a captured
     // feature if the user closed, navigated or changed zoom during recovery.
@@ -366,7 +390,7 @@ export class EnergyAreaMapRuntime {
     }
   }
   refreshTiles = () => {
-    if (!this.active || this.installing) return
+    if (!this.active || !this.isCurrentMap() || this.installing) return
     if (!this.hasRegisteredAreas()) {
       if (this.committed) this.onStyle()
       else void this.install()
@@ -385,6 +409,7 @@ export class EnergyAreaMapRuntime {
     const descriptor = this.activeDescriptor()
     if (
       !this.active ||
+      !this.isCurrentMap() ||
       !descriptor ||
       (event as ErrorEvent & { sourceId?: string }).sourceId !==
         descriptor.sourceId
@@ -397,7 +422,12 @@ export class EnergyAreaMapRuntime {
   }
   private onSourceData = (event: MapSourceDataEvent) => {
     const descriptor = this.activeDescriptor()
-    if (!this.active || !descriptor || event.sourceId !== descriptor.sourceId)
+    if (
+      !this.active ||
+      !this.isCurrentMap() ||
+      !descriptor ||
+      event.sourceId !== descriptor.sourceId
+    )
       return
     const tile = event.tile as unknown as { state?: string } | undefined
     if (tile?.state === 'loaded') {
@@ -414,7 +444,7 @@ export class EnergyAreaMapRuntime {
     this.failedTiles.get(level)!.add(key)
   }
   retryTiles = () => {
-    if (!this.active) return
+    if (!this.active || !this.isCurrentMap()) return
     if (!this.hasRegisteredAreas()) {
       if (this.committed) this.onStyle()
       else void this.install()
@@ -436,6 +466,7 @@ export class EnergyAreaMapRuntime {
   private onStyle = () => {
     if (
       !this.active ||
+      !this.isCurrentMap() ||
       this.installing ||
       !this.committed ||
       useMapStore.getState().mapContext !== 'energy'

@@ -1,5 +1,6 @@
 import { mockAreaMap } from '../../../../../utils/test/energyAreas/mapMock'
 import type { MapGeoJSONFeature } from 'maplibre-gl'
+import type { ExtendedStyleSpecification } from '#/common/types/map'
 import { useMapStore } from '#/common/store/mapStore'
 import { useMapInstanceStore } from '#/common/store/mapStore/mapInstanceStore'
 import { useAppletStore } from 'applets/energy/state/appletStore'
@@ -1065,4 +1066,133 @@ it('rejects a saved postal Back frame when the current categorical choices hide 
   expect(useMapStore.getState().selectedFeatures).toEqual([])
   expect(useAppletStore.getState().effectiveGeography).toBe('buildings')
   navigation.dispose()
+})
+
+it('cleans up after map teardown without touching the destroyed MapLibre style', async () => {
+  await runtime.install()
+  const descriptor = generation!.descriptors[0]
+  useMapStore.getState().setSelectedFeatures([hit('region', '01')])
+  useMapInstanceStore.setState({ _map: null })
+  jest.spyOn(current.map, 'getStyle').mockReturnValue(undefined as never)
+  const noStyle = () => { throw new Error('MapLibre style was removed') }
+  const source = jest.spyOn(current.map, 'getSource').mockImplementation(noStyle)
+  const layer = jest.spyOn(current.map, 'getLayer').mockImplementation(noStyle)
+  runtime.sync()
+  await runtime.install()
+  runtime.refreshTiles()
+  runtime.retryTiles()
+  await runtime.dispose()
+  expect(source).not.toHaveBeenCalled()
+  expect(layer).not.toHaveBeenCalled()
+  expect(useMapStore.getState()._layerGroups[descriptor.sourceId]).toBeUndefined()
+  expect(useMapStore.getState().selectedFeatures).toEqual([])
+})
+
+it('clears selection even if style destruction precedes the shared-map notification', async () => {
+  await runtime.install()
+  useMapStore.getState().setSelectedFeatures([hit('region', '01')])
+  // A retained reference is insufficient: MapLibre removes its style before
+  // emitting remove, and old effect consumers can still hold that reference.
+  jest.spyOn(current.map, 'getStyle').mockReturnValue(undefined as never)
+  const source = jest.spyOn(current.map, 'getSource').mockImplementation(() => {
+    throw new Error("Cannot read properties of undefined (reading 'getSource')")
+  })
+  expect(() => runtime.dispose()).not.toThrow()
+  await lane.pending
+  expect(source).not.toHaveBeenCalled()
+  expect(useMapStore.getState().selectedFeatures).toEqual([])
+})
+
+it('does not install a listed style that resolves after its map has been replaced', async () => {
+  let release!: (style: ExtendedStyleSpecification) => void
+  // Use a promised style to reproduce the actual async style-resolution gap.
+  const style = new Promise<ExtendedStyleSpecification>((resolve) => {
+    release = resolve
+  })
+  const pending = useMapStore.getState().addLayerGroup('delayed', {
+    layerConf: { id: 'delayed', style: () => style },
+  })
+  await Promise.resolve()
+  const oldAdd = current.map.addSource as jest.Mock
+  oldAdd.mockClear()
+  jest.spyOn(current.map, 'getStyle').mockReturnValue(undefined as never)
+  const replacement = mockAreaMap()
+  useMapInstanceStore.setState({ _map: replacement.map })
+  release({
+    version: 8,
+    sources: {
+      delayed: {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] },
+      },
+    },
+    layers: [{ id: 'delayed-fill', source: 'delayed', type: 'fill' }],
+  })
+  await pending
+  expect(oldAdd).not.toHaveBeenCalled()
+  expect(replacement.sources.size).toBe(0)
+  expect(useMapStore.getState()._layerGroups.delayed).toBeUndefined()
+})
+
+it('fences old runtime work and teardown from a replacement map and its groups', async () => {
+  await runtime.install()
+  const groups = useMapStore.getState()._layerGroups
+  const replacement = mockAreaMap()
+  useMapInstanceStore.setState({ _map: replacement.map })
+  const add = jest.spyOn(replacement.map, 'addSource')
+  const visibility = jest.spyOn(replacement.map, 'setLayoutProperty')
+  runtime.sync()
+  await runtime.install()
+  runtime.refreshTiles()
+  runtime.retryTiles()
+  await runtime.dispose()
+  expect(useMapStore.getState()._layerGroups).toBe(groups)
+  expect(add).not.toHaveBeenCalled()
+  expect(visibility).not.toHaveBeenCalled()
+})
+
+it('retains visibility intent while layers or the old map style are absent', async () => {
+  await runtime.install()
+  const descriptor = generation!.descriptors[0]
+  const visibility = jest.spyOn(current.map, 'setLayoutProperty')
+  jest.spyOn(current.map, 'getStyle').mockReturnValue(undefined as never)
+  visibility.mockClear()
+  useMapStore.getState()._setGroupVisibility(descriptor.sourceId, false)
+  expect(visibility).not.toHaveBeenCalled()
+  expect(useMapStore.getState()._layerGroups[descriptor.sourceId].isHidden).toBe(true)
+  useMapInstanceStore.setState({ _map: null })
+  await runtime.dispose()
+})
+
+it('reinstalls listed groups on a fresh map and preserves their visibility intent', async () => {
+  const { LayerOrderLevel } = await import('#/common/types/map')
+  const listed: import('#/common/types/map').ListedLayerMenuItem[] = [{
+    id: 'background',
+    nameTranslationKey: 'background',
+    translationNs: 'avoin-map',
+    addOptions: {
+      layerConf: {
+        id: 'background',
+        style: {
+          version: 8,
+          sources: { background: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } } },
+          layers: [{ id: 'background-fill', source: 'background', type: 'fill' }],
+        },
+      },
+      layerOrderOptions: { layerOrderLevel: LayerOrderLevel.BACKGROUND },
+      isHidden: false,
+    },
+  }]
+  await useMapStore.getState().setListedLayerGroups(listed)
+  useMapStore.getState()._setGroupVisibility('background', false)
+  const replacement = mockAreaMap()
+  useMapInstanceStore.setState({ _map: replacement.map })
+  await useMapStore.getState().setListedLayerGroups(listed)
+  expect(replacement.sources.has('background')).toBe(true)
+  expect(replacement.layers.has('background-fill')).toBe(true)
+  expect(replacement.map.getLayoutProperty('background-fill', 'visibility')).toBe('none')
+  useMapStore.getState()._setGroupVisibility('background', true)
+  await useMapStore.getState().setListedLayerGroups(listed)
+  expect(replacement.map.getLayoutProperty('background-fill', 'visibility')).toBe('visible')
+  expect(replacement.map.addSource).toHaveBeenCalledTimes(1)
 })

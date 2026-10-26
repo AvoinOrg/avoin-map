@@ -43,6 +43,7 @@ import { Route as LocaleMapappletsUiBaselineDrawingRouteImport } from './routes/
 import { Route as LocaleMapappletsUiBaselineContentRouteImport } from './routes/$locale/_map/(applets)/ui-baseline/content'
 import { Route as LocaleMapappletsUiBaselineButtonsTogglesRouteImport } from './routes/$locale/_map/(applets)/ui-baseline/buttons-toggles'
 import { Route as LocaleMapappletsUiBaselineButtonsRouteImport } from './routes/$locale/_map/(applets)/ui-baseline/buttons'
+import { Route as LocaleMapappletsEnergySavedBuildingRouteImport } from './routes/$locale/_map/(applets)/energy/saved-building'
 import { Route as LocaleMapappletsCarbonReportRouteImport } from './routes/$locale/_map/(applets)/carbon/report'
 import { Route as LocaleMapappletsLuonnonmetsakartatAdminRouteRouteImport } from './routes/$locale/_map/(applets)/luonnonmetsakartat/admin/route'
 import { Route as LocaleMapappletsCarbonPlansRouteRouteImport } from './routes/$locale/_map/(applets)/carbon/plans/route'
@@ -59,6 +60,7 @@ import { Route as LocaleMapappletsLuonnonmetsakartatAdminLayerFolayerIdSlugPictu
 import { ServerRoute as ApiUserinfoServerRouteImport } from './routes/api/userinfo'
 import { ServerRoute as ApiLuonnonmetsakartatSplatServerRouteImport } from './routes/api/luonnonmetsakartat/$'
 import { ServerRoute as ApiHiilikarttaSplatServerRouteImport } from './routes/api/hiilikartta/$'
+import { ServerRoute as ApiEnergySavedBuildingServerRouteImport } from './routes/api/energy/saved-building'
 import { ServerRoute as ApiAuthSplatServerRouteImport } from './routes/api/auth/$'
 import { ServerRoute as ApiMapCoreMmlTmsZXYServerRouteImport } from './routes/api/map/core/mml/tms/$z/$x/$y'
 
@@ -248,6 +250,12 @@ const LocaleMapappletsUiBaselineButtonsRoute =
     path: '/buttons',
     getParentRoute: () => LocaleMapappletsUiBaselineRouteRoute,
   } as any)
+const LocaleMapappletsEnergySavedBuildingRoute =
+  LocaleMapappletsEnergySavedBuildingRouteImport.update({
+    id: '/saved-building',
+    path: '/saved-building',
+    getParentRoute: () => LocaleMapappletsEnergyRouteRoute,
+  } as any)
 const LocaleMapappletsCarbonReportRoute =
   LocaleMapappletsCarbonReportRouteImport.update({
     id: '/report',
@@ -354,6 +362,12 @@ const ApiHiilikarttaSplatServerRoute =
     path: '/api/hiilikartta/$',
     getParentRoute: () => rootServerRouteImport,
   } as any)
+const ApiEnergySavedBuildingServerRoute =
+  ApiEnergySavedBuildingServerRouteImport.update({
+    id: '/api/energy/saved-building',
+    path: '/api/energy/saved-building',
+    getParentRoute: () => rootServerRouteImport,
+  } as any)
 const ApiAuthSplatServerRoute = ApiAuthSplatServerRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
@@ -383,6 +397,7 @@ export interface FileRoutesByFullPath {
   '/$locale/carbon/plans': typeof LocaleMapappletsCarbonPlansRouteRouteWithChildren
   '/$locale/luonnonmetsakartat/admin': typeof LocaleMapappletsLuonnonmetsakartatAdminRouteRouteWithChildren
   '/$locale/carbon/report': typeof LocaleMapappletsCarbonReportRoute
+  '/$locale/energy/saved-building': typeof LocaleMapappletsEnergySavedBuildingRoute
   '/$locale/ui-baseline/buttons': typeof LocaleMapappletsUiBaselineButtonsRoute
   '/$locale/ui-baseline/buttons-toggles': typeof LocaleMapappletsUiBaselineButtonsTogglesRoute
   '/$locale/ui-baseline/content': typeof LocaleMapappletsUiBaselineContentRoute
@@ -419,6 +434,7 @@ export interface FileRoutesByTo {
   '/$locale/adds/login': typeof LocaleAddsLoginIndexRoute
   '/$locale/dev/component-fixtures': typeof LocaleDevComponentFixturesIndexRoute
   '/$locale/carbon/report': typeof LocaleMapappletsCarbonReportRoute
+  '/$locale/energy/saved-building': typeof LocaleMapappletsEnergySavedBuildingRoute
   '/$locale/ui-baseline/buttons': typeof LocaleMapappletsUiBaselineButtonsRoute
   '/$locale/ui-baseline/buttons-toggles': typeof LocaleMapappletsUiBaselineButtonsTogglesRoute
   '/$locale/ui-baseline/content': typeof LocaleMapappletsUiBaselineContentRoute
@@ -465,6 +481,7 @@ export interface FileRoutesById {
   '/$locale/_map/(applets)/carbon/plans': typeof LocaleMapappletsCarbonPlansRouteRouteWithChildren
   '/$locale/_map/(applets)/luonnonmetsakartat/admin': typeof LocaleMapappletsLuonnonmetsakartatAdminRouteRouteWithChildren
   '/$locale/_map/(applets)/carbon/report': typeof LocaleMapappletsCarbonReportRoute
+  '/$locale/_map/(applets)/energy/saved-building': typeof LocaleMapappletsEnergySavedBuildingRoute
   '/$locale/_map/(applets)/ui-baseline/buttons': typeof LocaleMapappletsUiBaselineButtonsRoute
   '/$locale/_map/(applets)/ui-baseline/buttons-toggles': typeof LocaleMapappletsUiBaselineButtonsTogglesRoute
   '/$locale/_map/(applets)/ui-baseline/content': typeof LocaleMapappletsUiBaselineContentRoute
@@ -513,6 +530,7 @@ export interface FileRouteTypes {
     | '/$locale/carbon/plans'
     | '/$locale/luonnonmetsakartat/admin'
     | '/$locale/carbon/report'
+    | '/$locale/energy/saved-building'
     | '/$locale/ui-baseline/buttons'
     | '/$locale/ui-baseline/buttons-toggles'
     | '/$locale/ui-baseline/content'
@@ -549,6 +567,7 @@ export interface FileRouteTypes {
     | '/$locale/adds/login'
     | '/$locale/dev/component-fixtures'
     | '/$locale/carbon/report'
+    | '/$locale/energy/saved-building'
     | '/$locale/ui-baseline/buttons'
     | '/$locale/ui-baseline/buttons-toggles'
     | '/$locale/ui-baseline/content'
@@ -594,6 +613,7 @@ export interface FileRouteTypes {
     | '/$locale/_map/(applets)/carbon/plans'
     | '/$locale/_map/(applets)/luonnonmetsakartat/admin'
     | '/$locale/_map/(applets)/carbon/report'
+    | '/$locale/_map/(applets)/energy/saved-building'
     | '/$locale/_map/(applets)/ui-baseline/buttons'
     | '/$locale/_map/(applets)/ui-baseline/buttons-toggles'
     | '/$locale/_map/(applets)/ui-baseline/content'
@@ -631,6 +651,7 @@ export interface RootRouteChildren {
 export interface FileServerRoutesByFullPath {
   '/api/userinfo': typeof ApiUserinfoServerRoute
   '/api/auth/$': typeof ApiAuthSplatServerRoute
+  '/api/energy/saved-building': typeof ApiEnergySavedBuildingServerRoute
   '/api/hiilikartta/$': typeof ApiHiilikarttaSplatServerRoute
   '/api/luonnonmetsakartat/$': typeof ApiLuonnonmetsakartatSplatServerRoute
   '/api/map/core/mml/tms/$z/$x/$y': typeof ApiMapCoreMmlTmsZXYServerRoute
@@ -638,6 +659,7 @@ export interface FileServerRoutesByFullPath {
 export interface FileServerRoutesByTo {
   '/api/userinfo': typeof ApiUserinfoServerRoute
   '/api/auth/$': typeof ApiAuthSplatServerRoute
+  '/api/energy/saved-building': typeof ApiEnergySavedBuildingServerRoute
   '/api/hiilikartta/$': typeof ApiHiilikarttaSplatServerRoute
   '/api/luonnonmetsakartat/$': typeof ApiLuonnonmetsakartatSplatServerRoute
   '/api/map/core/mml/tms/$z/$x/$y': typeof ApiMapCoreMmlTmsZXYServerRoute
@@ -646,6 +668,7 @@ export interface FileServerRoutesById {
   __root__: typeof rootServerRouteImport
   '/api/userinfo': typeof ApiUserinfoServerRoute
   '/api/auth/$': typeof ApiAuthSplatServerRoute
+  '/api/energy/saved-building': typeof ApiEnergySavedBuildingServerRoute
   '/api/hiilikartta/$': typeof ApiHiilikarttaSplatServerRoute
   '/api/luonnonmetsakartat/$': typeof ApiLuonnonmetsakartatSplatServerRoute
   '/api/map/core/mml/tms/$z/$x/$y': typeof ApiMapCoreMmlTmsZXYServerRoute
@@ -655,6 +678,7 @@ export interface FileServerRouteTypes {
   fullPaths:
     | '/api/userinfo'
     | '/api/auth/$'
+    | '/api/energy/saved-building'
     | '/api/hiilikartta/$'
     | '/api/luonnonmetsakartat/$'
     | '/api/map/core/mml/tms/$z/$x/$y'
@@ -662,6 +686,7 @@ export interface FileServerRouteTypes {
   to:
     | '/api/userinfo'
     | '/api/auth/$'
+    | '/api/energy/saved-building'
     | '/api/hiilikartta/$'
     | '/api/luonnonmetsakartat/$'
     | '/api/map/core/mml/tms/$z/$x/$y'
@@ -669,6 +694,7 @@ export interface FileServerRouteTypes {
     | '__root__'
     | '/api/userinfo'
     | '/api/auth/$'
+    | '/api/energy/saved-building'
     | '/api/hiilikartta/$'
     | '/api/luonnonmetsakartat/$'
     | '/api/map/core/mml/tms/$z/$x/$y'
@@ -677,6 +703,7 @@ export interface FileServerRouteTypes {
 export interface RootServerRouteChildren {
   ApiUserinfoServerRoute: typeof ApiUserinfoServerRoute
   ApiAuthSplatServerRoute: typeof ApiAuthSplatServerRoute
+  ApiEnergySavedBuildingServerRoute: typeof ApiEnergySavedBuildingServerRoute
   ApiHiilikarttaSplatServerRoute: typeof ApiHiilikarttaSplatServerRoute
   ApiLuonnonmetsakartatSplatServerRoute: typeof ApiLuonnonmetsakartatSplatServerRoute
   ApiMapCoreMmlTmsZXYServerRoute: typeof ApiMapCoreMmlTmsZXYServerRoute
@@ -908,6 +935,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LocaleMapappletsUiBaselineButtonsRouteImport
       parentRoute: typeof LocaleMapappletsUiBaselineRouteRoute
     }
+    '/$locale/_map/(applets)/energy/saved-building': {
+      id: '/$locale/_map/(applets)/energy/saved-building'
+      path: '/saved-building'
+      fullPath: '/$locale/energy/saved-building'
+      preLoaderRoute: typeof LocaleMapappletsEnergySavedBuildingRouteImport
+      parentRoute: typeof LocaleMapappletsEnergyRouteRoute
+    }
     '/$locale/_map/(applets)/carbon/report': {
       id: '/$locale/_map/(applets)/carbon/report'
       path: '/report'
@@ -1024,6 +1058,13 @@ declare module '@tanstack/react-start/server' {
       preLoaderRoute: typeof ApiHiilikarttaSplatServerRouteImport
       parentRoute: typeof rootServerRouteImport
     }
+    '/api/energy/saved-building': {
+      id: '/api/energy/saved-building'
+      path: '/api/energy/saved-building'
+      fullPath: '/api/energy/saved-building'
+      preLoaderRoute: typeof ApiEnergySavedBuildingServerRouteImport
+      parentRoute: typeof rootServerRouteImport
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -1097,11 +1138,14 @@ const LocaleMapappletsCarbonRouteRouteWithChildren =
   )
 
 interface LocaleMapappletsEnergyRouteRouteChildren {
+  LocaleMapappletsEnergySavedBuildingRoute: typeof LocaleMapappletsEnergySavedBuildingRoute
   LocaleMapappletsEnergyIndexRoute: typeof LocaleMapappletsEnergyIndexRoute
 }
 
 const LocaleMapappletsEnergyRouteRouteChildren: LocaleMapappletsEnergyRouteRouteChildren =
   {
+    LocaleMapappletsEnergySavedBuildingRoute:
+      LocaleMapappletsEnergySavedBuildingRoute,
     LocaleMapappletsEnergyIndexRoute: LocaleMapappletsEnergyIndexRoute,
   }
 
@@ -1318,6 +1362,7 @@ export const routeTree = rootRouteImport
 const rootServerRouteChildren: RootServerRouteChildren = {
   ApiUserinfoServerRoute: ApiUserinfoServerRoute,
   ApiAuthSplatServerRoute: ApiAuthSplatServerRoute,
+  ApiEnergySavedBuildingServerRoute: ApiEnergySavedBuildingServerRoute,
   ApiHiilikarttaSplatServerRoute: ApiHiilikarttaSplatServerRoute,
   ApiLuonnonmetsakartatSplatServerRoute: ApiLuonnonmetsakartatSplatServerRoute,
   ApiMapCoreMmlTmsZXYServerRoute: ApiMapCoreMmlTmsZXYServerRoute,

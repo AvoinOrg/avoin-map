@@ -6,7 +6,7 @@ type Vars = {
 }
 
 type Actions = {
-  _setMap: (map: Map) => void
+  _setMap: (map: Map | null) => void
 }
 
 export type MapInstanceState = Vars & Actions

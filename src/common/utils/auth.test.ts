@@ -29,10 +29,22 @@ jest.mock('#/common/store/uiStore', () => ({
   },
 }))
 
-const { openLoginWindow } =
-  jest.requireActual<typeof import('#/common/utils/auth')>('#/common/utils/auth')
+const { openLoginWindow } = jest.requireActual<
+  typeof import('#/common/utils/auth')
+>('#/common/utils/auth')
 
 const originalWindowOpen = window.open
+// jsdom's AbortSignal predates the native browser method used by core auth.
+const loginController = () => {
+  const controller = new AbortController()
+  Object.defineProperty(controller.signal, 'throwIfAborted', {
+    value: () => {
+      if (controller.signal.aborted)
+        throw new DOMException('Aborted', 'AbortError')
+    },
+  })
+  return controller
+}
 
 describe('auth window utilities', () => {
   beforeEach(() => {
@@ -101,4 +113,123 @@ describe('auth window utilities', () => {
     jest.advanceTimersByTime(1_000)
     expect(mockNotifyAuthSessionChanged).toHaveBeenCalledTimes(1)
   })
+
+  it('closes and releases a pending popup on abort without a late authorization redirect', async () => {
+    let resolveAuthorization!: (value: string) => void
+    const popup = {
+      close: jest.fn(),
+      closed: false,
+      location: { href: 'about:blank' },
+    }
+    const attempt = loginController()
+    const onClose = jest.fn()
+    mockResolveMockAuthConfig.mockReturnValue({ enabled: false })
+    mockCreateZitadelAuthorizationUrl.mockReturnValue(
+      new Promise<string>((resolve) => {
+        resolveAuthorization = resolve
+      })
+    )
+    window.open = jest.fn(() => popup as unknown as Window)
+    const pending = openLoginWindow('en', { signal: attempt.signal, onClose })
+    attempt.abort()
+    expect(popup.close).toHaveBeenCalledTimes(1)
+    expect(jest.getTimerCount()).toBe(0)
+    resolveAuthorization('https://auth.example.test/authorize')
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    expect(popup.location.href).toBe('about:blank')
+    jest.advanceTimersByTime(1_000)
+    expect(onClose).not.toHaveBeenCalled()
+    expect(mockNotifyAuthSessionChanged).not.toHaveBeenCalled()
+  })
+
+  it('retains only the retry popup watcher after cancelling an earlier attempt', async () => {
+    const first = { close: jest.fn(), closed: false, location: { href: '' } }
+    const second = { close: jest.fn(), closed: false, location: { href: '' } }
+    const attempt = loginController()
+    const oldClose = jest.fn()
+    const newClose = jest.fn()
+    mockResolveMockAuthConfig.mockReturnValue({ enabled: false })
+    mockCreateZitadelAuthorizationUrl.mockResolvedValue(
+      'https://auth.example.test/authorize'
+    )
+    window.open = jest
+      .fn()
+      .mockReturnValueOnce(first as unknown as Window)
+      .mockReturnValueOnce(second as unknown as Window)
+    await openLoginWindow('en', { signal: attempt.signal, onClose: oldClose })
+    attempt.abort()
+    await openLoginWindow('en', { onClose: newClose })
+    first.closed = true
+    jest.advanceTimersByTime(500)
+    expect(jest.getTimerCount()).toBe(1)
+    expect(oldClose).not.toHaveBeenCalled()
+    expect(newClose).not.toHaveBeenCalled()
+    second.closed = true
+    jest.advanceTimersByTime(500)
+    expect(newClose).toHaveBeenCalledTimes(1)
+    expect(mockNotifyAuthSessionChanged).toHaveBeenCalledTimes(1)
+    expect(jest.getTimerCount()).toBe(0)
+  })
+})
+
+it('accepts only same-origin internal login return destinations and preserves the opaque search', () => {
+  const { safeLoginReturnTo } = jest.requireActual<
+    typeof import('#/common/utils/auth')
+  >('#/common/utils/auth')
+  const path = '/fi/energy/saved-building?building_key=a%252Fb%2Fshare#detail'
+  expect(safeLoginReturnTo(path)).toBe(path)
+  for (const value of [
+    'https://evil.example/',
+    '//evil.example/',
+    '/\\evil.example/',
+    '/\n/evil',
+    null,
+  ])
+    expect(safeLoginReturnTo(value)).toBeNull()
+})
+
+it('returns blocked-popup/same-window login to the exact saved destination and preserves default popup close behavior', () => {
+  const { resolveLoginCallbackAction } = jest.requireActual<
+    typeof import('#/common/utils/auth')
+  >('#/common/utils/auth')
+  const destination = '/en/energy/saved-building?building_key=a%252Fb%2Fshare'
+  const search = '?' + new URLSearchParams({ return_to: destination })
+  expect(
+    resolveLoginCallbackAction({
+      search,
+      status: 'authenticated',
+      hasOpener: false,
+    })
+  ).toEqual({ type: 'return', destination })
+  expect(
+    resolveLoginCallbackAction({
+      search,
+      status: 'authenticated',
+      hasOpener: true,
+    })
+  ).toEqual({ type: 'close' })
+  expect(
+    resolveLoginCallbackAction({
+      search: '',
+      status: 'authenticated',
+      hasOpener: false,
+    })
+  ).toEqual({ type: 'close' })
+  expect(
+    resolveLoginCallbackAction({ search, status: 'loading', hasOpener: false })
+  ).toEqual({ type: 'wait' })
+  expect(
+    resolveLoginCallbackAction({
+      search: search + '&login_error=1',
+      status: 'unauthenticated',
+      hasOpener: false,
+    })
+  ).toEqual({ type: 'return', destination: destination + '&auth_error=1' })
+  expect(
+    resolveLoginCallbackAction({
+      search: '?return_to=https%3A%2F%2Fevil.example',
+      status: 'authenticated',
+      hasOpener: false,
+    })
+  ).toEqual({ type: 'close' })
 })

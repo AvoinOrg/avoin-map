@@ -2963,5 +2963,24 @@
         "locale": "fi"
       }
     ]
+  },
+  {
+    "id": "energy-saved-building-detail",
+    "label": "Energy saved building detail",
+    "locale": "en",
+    "sourceGlobs": [
+      "src/applets/energy/components/SavedBuildingDetailView.tsx",
+      "src/applets/energy/common/savedBuildings/presentation.ts"
+    ],
+    "states": [
+      {
+        "id": "source-backed",
+        "label": "Source and personal values"
+      },
+      {
+        "id": "historical",
+        "label": "Source unavailable"
+      }
+    ]
   }
 ]

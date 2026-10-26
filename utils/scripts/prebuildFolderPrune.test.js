@@ -89,6 +89,16 @@ const writeCommonFixture = (root) => {
   })
   writeFile({
     root,
+    relativePath: apiRoute('energy', 'saved-building.ts'),
+    content: 'export const ServerRoute = {}',
+  })
+  writeFile({
+    root,
+    relativePath: appletRoute('energy', 'saved-building.tsx'),
+    content: routeFile('/$locale/_map/(applets)/energy/saved-building'),
+  })
+  writeFile({
+    root,
     relativePath: apiRoute('hiilikartta', '$.ts'),
     content: 'export const Route = {}',
   })
@@ -495,6 +505,10 @@ describe('prebuildFolderPrune standalone route materialization', () => {
     expect(read({ root, relativePath: standaloneRoute('index.tsx') })).toContain(
       "createFileRoute('/$locale/_map/(standalone)/')"
     )
+    expect(read({ root, relativePath: standaloneRoute('saved-building.tsx') })).toContain(
+      "createFileRoute('/$locale/_map/(standalone)/saved-building')"
+    )
+    expect(exists({ root, relativePath: apiRoute('energy') })).toBe(true)
     expect(exists({ root, relativePath: appletRoute('energy') })).toBe(false)
     expect(exists({ root, relativePath: appletRoute('energiakartta') })).toBe(
       false
@@ -519,6 +533,7 @@ describe('prebuildFolderPrune standalone route materialization', () => {
     })
 
     expect(exists({ root, relativePath: standaloneRoute() })).toBe(false)
+    expect(exists({ root, relativePath: apiRoute('energy') })).toBe(false)
     expect(exists({ root, relativePath: appletRoute('carbon') })).toBe(true)
     expect(exists({ root, relativePath: appletRoute('hiilikartta') })).toBe(
       false

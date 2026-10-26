@@ -268,7 +268,30 @@ export const createMapLayerSlice: (
 
         for (const lg of layerBackedItems) {
           const oldLg = oldLayerBackedItems.find((old) => old.id === lg.id)
-          if (oldLg == null || _layerGroups[oldLg.id] == null) {
+          const registered = _layerGroups[lg.id]
+          const currentMap = useMapInstanceStore.getState()._map
+          // A shell remount retains store intent but creates an empty map.
+          // Rebuild missing registrations, including their event handlers.
+          const needsReinstall = !!(
+            registered &&
+            currentMap?.getStyle() &&
+            Object.keys(registered.layers).some((id) => !currentMap.getLayer(id))
+          )
+          if (needsReinstall) await removeLayerGroup(lg.id)
+          if (oldLg == null || registered == null || needsReinstall) {
+            if (needsReinstall) {
+              await addLayerGroup(
+                lg.id,
+                {
+                  ...lg.addOptions,
+                  isHidden: resetVisibility
+                    ? lg.addOptions.isHidden
+                    : registered.isHidden,
+                },
+                { skipQueue: true }
+              )
+              continue
+            }
             // if there are old visible ids, then overwrite visibility of the addOptions
             if (
               oldVisibleIds.length > 0 &&
@@ -389,6 +412,7 @@ export const createMapLayerSlice: (
         // The caller can unmount while this operation waits for map readiness.
         if (options && 'isCurrent' in options && options.isCurrent?.() === false)
           return
+        const map = useMapInstanceStore.getState()._map
         const {
           _addStyle,
           _persistingLayerGroupAddOptions,
@@ -442,6 +466,8 @@ export const createMapLayerSlice: (
           if (opts.layerConf) {
             await _addStyle(layerGroupId, opts as LayerGroupAddOptionsWithConf)
 
+            if (useMapInstanceStore.getState()._map !== map || !map?.getStyle())
+              return
             if ('isCurrent' in opts && opts.isCurrent?.() === false) return
 
             // Add event listener for source data changes
@@ -548,7 +574,8 @@ export const createMapLayerSlice: (
         _dataSyncSubscriptions,
         searchableDatas,
       } = get()
-      const _map = useMapInstanceStore.getState()._map
+      const registeredMap = useMapInstanceStore.getState()._map
+      const _map = registeredMap?.getStyle() ? registeredMap : null
 
       if (!Object.keys(_layerGroups).includes(layerGroupId)) {
         console.warn(
@@ -634,8 +661,8 @@ export const createMapLayerSlice: (
       // Remove any images tied to this group
       Object.keys(_images).forEach((imageId) => {
         const image = _images[imageId]
-        if (image.layerGroupId === layerGroupId) {
-          _map?.removeImage(imageId)
+        if (image.layerGroupId === layerGroupId && _map?.getStyle()) {
+          _map.removeImage(imageId)
         }
       })
 
@@ -669,7 +696,8 @@ export const createMapLayerSlice: (
         await _removeDraw({ skipQueue: true })
       }
 
-      _updateSelectableHoverHandlers()
+      if (useMapInstanceStore.getState()._map?.getStyle())
+        _updateSelectableHoverHandlers()
     },
 
     toggleLayerGroup: async (
@@ -775,13 +803,18 @@ export const createMapLayerSlice: (
       const _map = useMapInstanceStore.getState()._map
 
       const layerGroup = _layerGroups[layerGroupId]
+      if (!layerGroup) return
+      const hasStyle = !!_map?.getStyle()
 
       for (const layerId in layerGroup.layers) {
-        _map?.setLayoutProperty(
-          layerId,
-          'visibility',
-          isVisible ? 'visible' : 'none'
-        )
+        // Visibility intent survives map/style replacement; its old layers do
+        // not. Apply it only to layers present on the current live style.
+        if (hasStyle && _map?.getLayer(layerId))
+          _map.setLayoutProperty(
+            layerId,
+            'visibility',
+            isVisible ? 'visible' : 'none'
+          )
       }
 
       set((state) => {
@@ -870,9 +903,16 @@ export const createMapLayerSlice: (
       }
       // const setIsMapPopupOpen = useUIStore.getState().setIsMapPopupOpen
       const _map = useMapInstanceStore.getState()._map
+      // Style resolution and source loading may outlive the map shell. Every
+      // continuation belongs to this instance, never its replacement.
+      const isCurrentMap = () =>
+        !!_map &&
+        useMapInstanceStore.getState()._map === _map &&
+        !!_map.getStyle() &&
+        options.isCurrent?.() !== false
 
       const style = await resolveMbStyle(options.layerConf.style)
-      if (options.isCurrent && !options.isCurrent()) return
+      if (!isCurrentMap()) return
 
       let layerInsertId: string | null = null
 
@@ -900,6 +940,7 @@ export const createMapLayerSlice: (
         }
 
         for (const sourceKey in style.sources) {
+          if (!isCurrentMap()) return
           const { extendedOpts, ...sourceSpec } = style.sources[
             sourceKey
           ] as ExtendedSourceSpecification
@@ -1006,7 +1047,7 @@ export const createMapLayerSlice: (
             const unsubscribe = (store as any).subscribe(
               selector,
               (newData: FeatureCollection) => {
-                const _map = useMapInstanceStore.getState()._map
+                if (!isCurrentMap()) return
                 const source = _map?.getSource(sourceKey) as GeoJSONSource
                 // Update the map source when the store data changes
                 if (source && newData) {
@@ -1065,6 +1106,7 @@ export const createMapLayerSlice: (
                 sourceOptions.url,
                 sourceOptions.extendedOpts.useAccessToken
               )
+              if (!isCurrentMap()) return
               if (data) {
                 const source = _map?.getSource(sourceKey)
                 ;(source as GeoJSONSource).setData(data)
@@ -1099,6 +1141,7 @@ export const createMapLayerSlice: (
         }
 
         for (const layer of style.layers) {
+          if (!isCurrentMap()) return
           let matchingSource = null
 
           if (layer.source) {
@@ -1352,9 +1395,11 @@ export const createMapLayerSlice: (
           await setLayerGroupOpacity(id, storedOpacity, { skipQueue: true })
         }
 
+        if (!isCurrentMap()) return
         _enableLayerGroupEventHandlers(id)
         _updateSelectableHoverHandlers()
       } catch (e: any) {
+        if (!isCurrentMap()) return
         if (!e.message.includes('There is already a source')) {
           console.error('Error adding the layer group: ', id)
           console.error(e)
