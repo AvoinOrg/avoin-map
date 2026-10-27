@@ -1,0 +1,573 @@
+import { createPortal } from 'react-dom'
+import { CreationRecovery } from 'applets/energy/components/buildingCreation/CreationRecovery'
+import { CreationTip } from 'applets/energy/components/buildingCreation/CreationTip'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { MapGeoJSONFeature } from 'maplibre-gl'
+import { useTranslate } from '@tolgee/react'
+import { Box, useMediaQuery } from '#/common/style/theme'
+import { useMapStore } from '#/common/store/mapStore'
+import { useUIStore } from '#/common/store/uiStore'
+import { useIsMobile } from '#/common/hooks/ui/useIsMobile'
+import {
+  AppRouteLink,
+  useAppRouteHrefBuilder,
+} from '#/common/navigation/appRouteLinks'
+import { APP_ROUTE_KEYS } from '#/common/routing/routeMetadata'
+import { useNavigate } from '@tanstack/react-router'
+import { Button } from '#/components/common/Button'
+import { ArrowLeft } from '#/components/icons'
+import {
+  NodeFlowContainer,
+  NodeFlowAccordion,
+  NodeFlowButton,
+} from '#/components/common/NodeFlow'
+import {
+  SidebarBoundary,
+  SidebarContentBox,
+  IntoSidebarHeaderSlot,
+  SidebarHeader,
+  SidebarPanelExtensionProvider,
+  IntoSidebarPanelExtensionPanelSlot,
+} from '#/components/Sidebar'
+import { useSavedBuildings } from 'applets/energy/common/savedBuildings/SavedBuildingsProvider'
+import { EnergyLoginControls } from 'applets/energy/components/savedBuildings/EnergyLoginControls'
+import { useCreationDraft } from 'applets/energy/common/buildingCreation/CreationProvider'
+import {
+  creationCandidate,
+  CanonicalSelectionLane,
+} from 'applets/energy/common/buildingCreation/selection'
+import { useCreationNavigation } from 'applets/energy/common/buildingCreation/useCreationNavigation'
+import {
+  CreationSections,
+  CreationCopy as Copy,
+} from 'applets/energy/components/buildingCreation/CreationSections'
+import { CanonicalBuildingDetail } from 'applets/energy/components/buildingCreation/CanonicalBuildingDetail'
+import type { CanonicalBuildingV1 } from 'applets/energy/common/savedBuildings/schema'
+import type { SectionId } from 'applets/energy/common/buildingCreation/fields'
+import {
+  ENERGYMAP_BUILDING_POLYGONS_LAYER_IDS,
+  ENERGYMAP_BUILDING_POLYGONS_LAYER_GROUP_ID,
+} from 'applets/energy/layers/buildingPolygonsLayerConf'
+import { useAppletStore } from 'applets/energy/state/appletStore'
+
+const EnergyBuildingCreationPage = () => {
+  const { t } = useTranslate('energiakartta')
+  const { status, origin } = useSavedBuildings()
+  const features = useMapStore((state) => state.selectedFeatures)
+  const setFeatures = useMapStore((state) => state.setSelectedFeatures)
+  const setLayout = useMapStore((state) => state.setLayoutProperty)
+  const registered = useMapStore(
+    (state) => !!state._layerGroups[ENERGYMAP_BUILDING_POLYGONS_LAYER_GROUP_ID]
+  )
+  const buildingApplicable = useAppletStore(
+    (state) => state.effectiveGeography === 'buildings'
+  )
+  const setSidebar = useUIStore((state) => state.setIsSidebarOpen)
+  const sidebarOpen = useUIStore((state) => state.isSidebarOpen)
+  const mobile = useIsMobile()
+  const detailFitsBesideSidebar = useMediaQuery('(min-width: 940px)')
+  const [confirmed, setConfirmed] = useState<{
+    origin: string | null
+    document: CanonicalBuildingV1
+  } | null>(null)
+  const canonical = confirmed?.origin === origin ? confirmed.document : null
+  const setCanonical = useCallback(
+    (document: CanonicalBuildingV1 | null) =>
+      setConfirmed(document ? { origin, document } : null),
+    [origin]
+  )
+  const [read, setRead] = useState<
+    | 'idle'
+    | 'loading'
+    | 'confirmed'
+    | 'invalid'
+    | 'ambiguous'
+    | 'missing'
+    | 'unavailable'
+    | 'network'
+    | 'contract'
+  >('idle')
+  const [overview, setOverview] = useState(false)
+  const [selectionExpanded, setSelectionExpanded] = useState(true)
+  const [details, setDetails] = useState(false)
+  const [mapAnchor, setMapAnchor] = useState<HTMLButtonElement | null>(null)
+  const [active, setActive] = useState<SectionId | null>(null)
+  const { controller, draft } = useCreationDraft(
+    canonical?.building_key ?? null
+  )
+  const navigation = useCreationNavigation(canonical?.building_key ?? null)
+  const publicSelection = useRef(new CanonicalSelectionLane())
+  const selectionIntent = useRef(0)
+  const previousSelection = useRef<MapGeoJSONFeature[]>([])
+  const observed = useRef<string | null>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const href = useAppRouteHrefBuilder()
+  const navigate = useNavigate()
+  const cancel = () => {
+    void navigate({
+      to: href({ routeKey: APP_ROUTE_KEYS.ENERGY_SAVED_BUILDINGS }),
+    })
+  }
+  // Same delivered visibility policy as Energy home; direct entry needs no Home mount.
+  useEffect(() => {
+    if (registered)
+      for (const id of ENERGYMAP_BUILDING_POLYGONS_LAYER_IDS)
+        void setLayout(
+          id,
+          'visibility',
+          buildingApplicable ? 'visible' : 'none'
+        )
+  }, [registered, buildingApplicable, setLayout])
+  const confirmCandidate = useCallback(
+    async (key: string) => {
+      setSelectionExpanded(true)
+      setRead('loading')
+      setCanonical(null)
+      setOverview(false)
+      setActive(null)
+      setDetails(false)
+      if (!origin) {
+        setRead('unavailable')
+        return
+      }
+      const result = await publicSelection.current.select({
+        origin,
+        buildingKey: key,
+      })
+      if (result.status === 'stale') return
+      if (result.status === 'confirmed') {
+        setCanonical(result.canonical)
+        setRead('confirmed')
+      } else
+        setRead(
+          ['invalid', 'ambiguous', 'missing', 'network', 'contract'].includes(
+            result.error.kind
+          )
+            ? (result.error.kind as 'invalid')
+            : 'unavailable'
+        )
+      setSidebar(true)
+    },
+    [origin, setSidebar, setCanonical]
+  )
+  useEffect(() => {
+    if (canonical && controller) controller.confirm(canonical)
+  }, [canonical, controller])
+  const candidate = creationCandidate(features)
+  const signature = JSON.stringify([
+    origin,
+    candidate.kind,
+    candidate.kind === 'candidate' ? candidate.key : null,
+  ])
+  useEffect(() => {
+    if (observed.current === signature) return
+    observed.current = signature
+    const intentGeneration = ++selectionIntent.current
+    if (
+      candidate.kind === 'candidate' &&
+      candidate.key === canonical?.building_key
+    ) {
+      previousSelection.current = features
+      return
+    }
+    void navigation
+      .run(() => {
+        if (intentGeneration !== selectionIntent.current) return
+        previousSelection.current = features
+        if (candidate.kind === 'candidate') void confirmCandidate(candidate.key)
+        else {
+          publicSelection.current.clear()
+          setCanonical(null)
+          setRead(candidate.kind === 'empty' ? 'idle' : candidate.kind)
+          setOverview(false)
+          setActive(null)
+        }
+      })
+      .then(() => {
+        if (intentGeneration !== selectionIntent.current) return
+        // A rejected intent restores the active public highlight, never retargets edits.
+        if (previousSelection.current !== features) {
+          const prior = creationCandidate(previousSelection.current)
+          observed.current = JSON.stringify([
+            origin,
+            prior.kind,
+            prior.kind === 'candidate' ? prior.key : null,
+          ])
+          setFeatures(previousSelection.current)
+        }
+      })
+  }, [
+    signature,
+    origin,
+    features,
+    candidate,
+    canonical,
+    navigation,
+    confirmCandidate,
+    setFeatures,
+    setCanonical,
+  ])
+  useEffect(() => {
+    if (status !== 'authenticated') {
+      setOverview(false)
+      setActive(null)
+    }
+  }, [status])
+  useEffect(() => {
+    heading.current?.focus()
+    const lane = publicSelection.current
+    return () => {
+      lane.clear()
+    }
+  }, [])
+  const showMap = () => setSidebar(false)
+  const selectionBody = (
+    <>
+      <Box component="p" sx={{ my: '1.5rem' }}>
+        <Copy name="map_instruction" />
+      </Box>
+      <Button ref={setMapAnchor} onClick={showMap}>
+        <Copy name="select_map" />
+      </Button>
+      <Box component="p" sx={{ color: '#555' }}>
+        <Copy name="lookup_unavailable" />
+      </Box>
+      {read === 'loading' && (
+        <Box role="status">
+          <Copy name="loading" />
+        </Box>
+      )}
+      {!['idle', 'loading', 'confirmed'].includes(read) && (
+        <Box role="alert">
+          <Copy name={`error.${read}`} />
+          <Button
+            onClick={() => {
+              if (candidate.kind === 'candidate')
+                void confirmCandidate(candidate.key)
+            }}
+            disabled={candidate.kind !== 'candidate'}
+          >
+            <Copy name="retry" />
+          </Button>
+        </Box>
+      )}
+      {canonical && (
+        <>
+          <Box
+            sx={{
+              border: '0.5px solid #0e6145',
+              borderRadius: '12px',
+              p: '0.75rem',
+              overflowWrap: 'anywhere',
+            }}
+          >
+            <Box component="strong">
+              {canonical.details.address_fin ??
+                t('saved_building.availability.missing')}
+            </Box>
+            <Box>
+              <Copy name="canonical_key" />: {canonical.building_key}
+            </Box>
+          </Box>
+          <Button
+            onClick={() => {
+              setDetails(true)
+              setSidebar(true)
+            }}
+          >
+            <Copy name="detail" />
+          </Button>
+          <Button
+            disabled={status !== 'authenticated' || !draft}
+            onClick={() => {
+              setOverview(true)
+              setDetails(false)
+            }}
+          >
+            <Copy name="use_building" />
+          </Button>
+        </>
+      )}
+    </>
+  )
+  const panel = canonical && details && (!mobile || sidebarOpen)
+  const flowSx = {
+    '& > div': { bgcolor: 'transparent', border: 0, boxShadow: 'none', py: 0 },
+  }
+  return (
+    <SidebarBoundary
+      id="energy-creation"
+      mode="floating"
+      config={{ width: 'compact' }}
+    >
+      <SidebarPanelExtensionProvider
+        id="energy-creation-detail"
+        enabled={!!panel}
+        runtimeOptions={{
+          visiblePanels: panel ? ['main'] : [],
+          panelLayout: 'single',
+          desktopMainPanelWidth: '400px',
+          replaceBaseSidebar: mobile || !detailFitsBesideSidebar,
+          layoutMode:
+            !mobile && !detailFitsBesideSidebar ? 'fullscreen' : 'default',
+          mobileMode: 'stacked',
+          mobileStackPlacement: 'after',
+          activePanel: 'main',
+        }}
+      >
+        <IntoSidebarHeaderSlot>
+          <SidebarHeader
+            sx={{
+              '& > div': { minHeight: { mobile: '5.125rem', desktop: '4rem' } },
+            }}
+            title={
+              <AppRouteLink
+                routeKey={APP_ROUTE_KEYS.ENERGY_SAVED_BUILDINGS}
+                sx={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 2,
+                  fontSize: '0.625rem',
+                  fontWeight: 400,
+                }}
+              >
+                <ArrowLeft aria-hidden sx={{ width: 8, height: 12 }} />
+                <Copy name="back_saved" />
+              </AppRouteLink>
+            }
+          />
+        </IntoSidebarHeaderSlot>
+        <SidebarContentBox
+          sxInner={{
+            pt: { mobile: '0.75rem', desktop: 0 },
+            pb: { mobile: '5rem', desktop: '1.875rem' },
+          }}
+        >
+          <Box
+            data-testid="energy-creation-page"
+            sx={{
+              width: '100%',
+              maxWidth: 320,
+              mx: 'auto',
+              fontSize: '0.625rem',
+              lineHeight: '1.125rem',
+              letterSpacing: '1px',
+            }}
+          >
+            <Box
+              sx={{
+                bgcolor: '#e4f6d5',
+                borderRadius: '20px',
+                overflow: 'hidden',
+                minHeight: overview ? 880 : 620,
+              }}
+            >
+              <Box
+                role="presentation"
+                sx={{
+                  backgroundImage:
+                    'url(/files/img/energiakartta/sidebar/creation-hero.png)',
+                  backgroundSize: '100% 100%',
+                  backgroundPosition: 'bottom',
+                  width: '100%',
+                  height: { mobile: 90, desktop: overview ? 90 : 120 },
+                }}
+              />
+              <Box
+                sx={{
+                  px: '2.6875rem',
+                  pt: overview ? '2.25rem' : '4rem',
+                  pb: '3rem',
+                }}
+              >
+                <Box
+                  component="h1"
+                  ref={heading}
+                  tabIndex={-1}
+                  sx={{
+                    fontSize: 'inherit',
+                    lineHeight: 'inherit',
+                    textTransform: 'uppercase',
+                    m: 0,
+                    mb: '2.5rem',
+                    '&:focus': { outline: 'none' },
+                  }}
+                >
+                  <Copy name="title" />
+                </Box>
+                {!overview && (
+                  <Box component="p" sx={{ mb: '4rem' }}>
+                    <Copy name="intro" />
+                  </Box>
+                )}
+                {status === 'loading' ? (
+                  <Box role="status">
+                    <Copy name="session_loading" />
+                  </Box>
+                ) : status === 'unauthenticated' ? (
+                  <Box sx={{ mb: 3 }}>
+                    <Box component="p">
+                      <Copy name="login_required" />
+                    </Box>
+                    <EnergyLoginControls />
+                  </Box>
+                ) : null}
+                <NodeFlowContainer spacing="2rem">
+                  <NodeFlowAccordion
+                    sx={flowSx}
+                    title={
+                      overview && canonical ? (
+                        <Box sx={{ overflowWrap: 'anywhere', fontWeight: 400 }}>
+                          <Box component="strong">
+                            {canonical.details.address_fin ??
+                              t('saved_building.availability.missing')}
+                          </Box>
+                          <Box>
+                            <Copy name="canonical_key" />:{' '}
+                            {canonical.building_key}
+                          </Box>
+                        </Box>
+                      ) : (
+                        <Copy name="add" />
+                      )
+                    }
+                    ariaLabel={t('creation.add')}
+                    status={overview ? 'complete' : 'incomplete'}
+                    open={!overview && selectionExpanded}
+                    onOpenChange={(open) => {
+                      setSelectionExpanded(open)
+                      if (open) {
+                        setOverview(false)
+                        setActive(null)
+                      }
+                    }}
+                    rowSx={{
+                      border: overview ? '0.5px solid #0e6145' : 0,
+                      bgcolor: overview ? 'transparent' : '#b9d8b8',
+                      fontSize: 'inherit',
+                      letterSpacing: 'inherit',
+                    }}
+                    bodySx={{ pl: '1rem', pr: 0 }}
+                  >
+                    {selectionBody}
+                  </NodeFlowAccordion>
+                  {canonical && status === 'authenticated' && draft ? (
+                    <NodeFlowAccordion
+                      sx={flowSx}
+                      title={<Copy name="consumption" />}
+                      ariaLabel={t('creation.consumption')}
+                      open={overview}
+                      onOpenChange={setOverview}
+                      rowSx={{
+                        border: 0,
+                        fontSize: 'inherit',
+                        letterSpacing: 'inherit',
+                        bgcolor: overview ? '#b9d8b8' : 'transparent',
+                      }}
+                      bodySx={{ pl: 0, pr: 0 }}
+                    >
+                      {overview && (
+                        <>
+                          <CreationSections
+                            buildingKey={canonical.building_key}
+                            active={active}
+                            onSelect={setActive}
+                            onBack={() => setActive(null)}
+                            onCancel={cancel}
+                          />
+                        </>
+                      )}
+                    </NodeFlowAccordion>
+                  ) : (
+                    <NodeFlowButton
+                      title={<Copy name="consumption" />}
+                      helper={<Copy name="select_first" />}
+                      disabled
+                      rowSx={{ border: 0, bgcolor: 'transparent' }}
+                    />
+                  )}
+                  <NodeFlowButton
+                    title={<Copy name="report" />}
+                    helper={<Copy name="report_unavailable" />}
+                    disabled
+                    rowSx={{
+                      border: 0,
+                      bgcolor: 'transparent',
+                      fontSize: 'inherit',
+                      letterSpacing: 'inherit',
+                    }}
+                  />
+                </NodeFlowContainer>
+                {canonical && (
+                  <CreationRecovery buildingKey={canonical.building_key} />
+                )}
+                {draft?.error &&
+                  !['conflict', 'outcome-unknown'].includes(draft.mutation) && (
+                    <Box role="alert" sx={{ mt: 2 }}>
+                      <Copy name={`error.${draft.error.kind}`} />
+                      {draft.baselineStatus === 'unavailable' && (
+                        <Button
+                          onClick={() =>
+                            void controller?.loadBaseline(draft.buildingKey)
+                          }
+                        >
+                          <Copy name="retry" />
+                        </Button>
+                      )}
+                    </Box>
+                  )}
+                <Button onClick={cancel} sx={{ mt: '2rem' }}>
+                  <Copy name="cancel" />
+                </Button>
+              </Box>
+            </Box>
+          </Box>
+        </SidebarContentBox>
+        {panel && canonical && (
+          <IntoSidebarPanelExtensionPanelSlot panelId="main">
+            <Box
+              sx={{
+                height: '100%',
+                overflow: 'auto',
+                bgcolor: '#fff',
+                p: 3,
+                boxSizing: 'border-box',
+              }}
+            >
+              <Button onClick={() => setDetails(false)}>
+                <Copy name="back" />
+              </Button>
+              <CanonicalBuildingDetail canonical={canonical} />
+            </Box>
+          </IntoSidebarPanelExtensionPanelSlot>
+        )}
+        {mobile &&
+          !sidebarOpen &&
+          canonical &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <Box
+              sx={{
+                position: 'fixed',
+                left: '1rem',
+                right: '4.5rem',
+                bottom: '1rem',
+                zIndex: 1301,
+                bgcolor: '#e4f6d5',
+                borderRadius: '12px',
+                p: 1,
+              }}
+            >
+              <Button onClick={() => setSidebar(true)}>
+                {canonical.details.address_fin ?? canonical.building_key}
+              </Button>
+            </Box>,
+            document.body
+          )}
+        <CreationTip anchor={mapAnchor} />
+        {navigation.dialog}
+      </SidebarPanelExtensionProvider>
+    </SidebarBoundary>
+  )
+}
+export default EnergyBuildingCreationPage

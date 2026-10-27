@@ -2,37 +2,107 @@ import http from 'node:http'
 import https from 'node:https'
 import { resolveBuildingApiOrigin } from 'applets/energy/common/savedBuildings/config'
 
-// Browser URL parsers normalize the valid opaque keys "." and "..", including
-// percent-encoded spellings. Only those two keys need a raw-path GET bridge.
-// The browser still acquires its Bearer token through core; this bridge neither
-// authenticates with core cookies nor obtains a possibly different account token.
+const joinChunks = (chunks: Uint8Array[], length: number) => {
+  const bytes = new Uint8Array(length)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return bytes
+}
+
+// Fixed upstream origin + two opaque dot keys only. Never an arbitrary URL,
+// collection, share, cookie-authenticated or method proxy.
 export const handleDotKeySavedBuildingRead = async ({
   request,
 }: {
   request: Request
 }) => {
+  const search = new URL(request.url).searchParams
+  const canonical = search.get('kind') === 'canonical'
   const headers = new Headers({
-    'Cache-Control': 'no-store',
+    'Cache-Control': canonical ? 'no-cache' : 'no-store',
     'Content-Type': 'application/json',
   })
-  const failure = (status: number) => new Response('{}', { status, headers })
-  const search = new URL(request.url).searchParams
+  const failure = (status: number, uncertain = false) => {
+    if (uncertain && request.method !== 'GET')
+      headers.set('X-Energy-Write-Outcome', 'unknown')
+    return new Response('{}', { status, headers })
+  }
   const key = search.get('building_key')
-  if (request.method !== 'GET') return failure(405)
+  if (
+    !['GET', 'PUT', 'PATCH'].includes(request.method) ||
+    (canonical && request.method !== 'GET')
+  )
+    return failure(405)
   if (
     (key !== '.' && key !== '..') ||
     search.getAll('building_key').length !== 1 ||
-    [...search.keys()].some((name) => name !== 'building_key')
+    search.getAll('kind').length > 1 ||
+    (search.has('kind') && !canonical) ||
+    [...search.keys()].some((name) => !['building_key', 'kind'].includes(name))
   )
     return failure(422)
-  const bearer = request.headers.get('Authorization')
-  if (
-    !bearer ||
-    bearer.length > 16_384 ||
-    !/^Bearer [A-Za-z0-9._~+/-]+=*$/i.test(bearer)
-  ) {
-    headers.set('WWW-Authenticate', 'Bearer')
-    return failure(401)
+  const forwarded: Record<string, string> = { Accept: 'application/json' }
+  if (!canonical) {
+    const bearer = request.headers.get('Authorization')
+    if (
+      !bearer ||
+      bearer.length > 16_384 ||
+      !/^Bearer [A-Za-z0-9._~+/-]+=*$/i.test(bearer)
+    ) {
+      headers.set('WWW-Authenticate', 'Bearer')
+      return failure(401)
+    }
+    forwarded.Authorization = bearer
+  }
+  let body: Uint8Array | undefined
+  if (request.method !== 'GET') {
+    if (
+      request.headers
+        .get('Content-Type')
+        ?.split(';')[0]
+        .trim()
+        .toLowerCase() !== 'application/json'
+    )
+      return failure(400)
+    const match = request.headers.get('If-Match')
+    const none = request.headers.get('If-None-Match')
+    if (!match && !none) return failure(428)
+    if (
+      (match && none) ||
+      (none && (none !== '*' || request.method !== 'PUT')) ||
+      (match && !/^"ub1:[0-9a-fA-F-]{36}:[1-9][0-9]*"$/.test(match))
+    )
+      return failure(400)
+    if (match) forwarded['If-Match'] = match
+    if (none) forwarded['If-None-Match'] = none
+    forwarded['Content-Type'] = 'application/json'
+    const reader = request.body?.getReader()
+    const chunks: Uint8Array[] = []
+    let length = 0
+    try {
+      if (reader)
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          length += value.byteLength
+          if (length > 32 * 1024) {
+            await reader.cancel()
+            return failure(413)
+          }
+          chunks.push(value)
+        }
+      body = joinChunks(chunks, length)
+      // Reject malformed UTF-8 before forwarding. Do not inspect or log personal JSON.
+      new TextDecoder('utf-8', { fatal: true }).decode(body)
+    } catch {
+      return failure(400)
+    } finally {
+      reader?.releaseLock()
+    }
+    forwarded['Content-Length'] = String(length)
   }
   let origin: string
   try {
@@ -48,46 +118,62 @@ export const handleDotKeySavedBuildingRead = async ({
       const upstream = (origin.startsWith('https:') ? https : http).request(
         origin,
         {
-          method: 'GET',
-          path: '/energy-data/user/buildings/' + encodeURIComponent(key),
-          headers: { Authorization: bearer, Accept: 'application/json' },
+          method: request.method,
+          path:
+            '/energy-data/' +
+            (canonical ? 'buildings/' : 'user/buildings/') +
+            encodeURIComponent(key),
+          headers: forwarded,
           signal: request.signal,
         },
         (response) => {
-          response.setEncoding('utf8')
-          const chunks: string[] = []
+          const chunks: Uint8Array[] = []
           let length = 0
-          response.on('data', (chunk: string) => {
-            length += Buffer.byteLength(chunk)
+          response.on('data', (chunk: Buffer) => {
+            length += chunk.length
             if (length > 8 * 1024 * 1024) {
               upstream.destroy()
               reject(new Error('Response limit'))
               return
             }
-            chunks.push(chunk)
+            chunks.push(new Uint8Array(chunk))
           })
           response.on('error', reject)
+          response.on('aborted', () => reject(new Error('Upstream aborted')))
           response.on('end', () => {
             const status = response.statusCode ?? 503
             if (status >= 300 && status < 400) {
-              resolve(failure(503))
+              resolve(failure(503, true))
               return
             }
             for (const name of ['etag', 'www-authenticate']) {
               const value = response.headers[name]
               if (typeof value === 'string') headers.set(name, value)
             }
-            resolve(new Response(chunks.join(''), { status, headers }))
+            try {
+              resolve(
+                new Response(
+                  [204, 205, 304].includes(status)
+                    ? null
+                    : new TextDecoder('utf-8', { fatal: true }).decode(
+                        joinChunks(chunks, length)
+                      ),
+                  { status, headers }
+                )
+              )
+            } catch {
+              reject(new Error('Invalid upstream response'))
+            }
           })
         }
       )
       upstream.setTimeout(15_000, () =>
-        upstream.destroy(new Error('Read timeout'))
+        upstream.destroy(new Error('Upstream timeout'))
       )
       upstream.on('error', reject)
-      upstream.end()
+      upstream.end(body)
     })
   } catch {
-    return failure(503)
+    return failure(503, true)
   }
 }

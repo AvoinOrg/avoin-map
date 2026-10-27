@@ -45,6 +45,7 @@ import { Route as LocaleMapappletsUiBaselineButtonsTogglesRouteImport } from './
 import { Route as LocaleMapappletsUiBaselineButtonsRouteImport } from './routes/$locale/_map/(applets)/ui-baseline/buttons'
 import { Route as LocaleMapappletsEnergySavedBuildingsRouteImport } from './routes/$locale/_map/(applets)/energy/saved-buildings'
 import { Route as LocaleMapappletsEnergySavedBuildingRouteImport } from './routes/$locale/_map/(applets)/energy/saved-building'
+import { Route as LocaleMapappletsEnergyCreateBuildingRouteImport } from './routes/$locale/_map/(applets)/energy/create-building'
 import { Route as LocaleMapappletsCarbonReportRouteImport } from './routes/$locale/_map/(applets)/carbon/report'
 import { Route as LocaleMapappletsLuonnonmetsakartatAdminRouteRouteImport } from './routes/$locale/_map/(applets)/luonnonmetsakartat/admin/route'
 import { Route as LocaleMapappletsCarbonPlansRouteRouteImport } from './routes/$locale/_map/(applets)/carbon/plans/route'
@@ -263,6 +264,12 @@ const LocaleMapappletsEnergySavedBuildingRoute =
     path: '/saved-building',
     getParentRoute: () => LocaleMapappletsEnergyRouteRoute,
   } as any)
+const LocaleMapappletsEnergyCreateBuildingRoute =
+  LocaleMapappletsEnergyCreateBuildingRouteImport.update({
+    id: '/create-building',
+    path: '/create-building',
+    getParentRoute: () => LocaleMapappletsEnergyRouteRoute,
+  } as any)
 const LocaleMapappletsCarbonReportRoute =
   LocaleMapappletsCarbonReportRouteImport.update({
     id: '/report',
@@ -404,6 +411,7 @@ export interface FileRoutesByFullPath {
   '/$locale/carbon/plans': typeof LocaleMapappletsCarbonPlansRouteRouteWithChildren
   '/$locale/luonnonmetsakartat/admin': typeof LocaleMapappletsLuonnonmetsakartatAdminRouteRouteWithChildren
   '/$locale/carbon/report': typeof LocaleMapappletsCarbonReportRoute
+  '/$locale/energy/create-building': typeof LocaleMapappletsEnergyCreateBuildingRoute
   '/$locale/energy/saved-building': typeof LocaleMapappletsEnergySavedBuildingRoute
   '/$locale/energy/saved-buildings': typeof LocaleMapappletsEnergySavedBuildingsRoute
   '/$locale/ui-baseline/buttons': typeof LocaleMapappletsUiBaselineButtonsRoute
@@ -442,6 +450,7 @@ export interface FileRoutesByTo {
   '/$locale/adds/login': typeof LocaleAddsLoginIndexRoute
   '/$locale/dev/component-fixtures': typeof LocaleDevComponentFixturesIndexRoute
   '/$locale/carbon/report': typeof LocaleMapappletsCarbonReportRoute
+  '/$locale/energy/create-building': typeof LocaleMapappletsEnergyCreateBuildingRoute
   '/$locale/energy/saved-building': typeof LocaleMapappletsEnergySavedBuildingRoute
   '/$locale/energy/saved-buildings': typeof LocaleMapappletsEnergySavedBuildingsRoute
   '/$locale/ui-baseline/buttons': typeof LocaleMapappletsUiBaselineButtonsRoute
@@ -490,6 +499,7 @@ export interface FileRoutesById {
   '/$locale/_map/(applets)/carbon/plans': typeof LocaleMapappletsCarbonPlansRouteRouteWithChildren
   '/$locale/_map/(applets)/luonnonmetsakartat/admin': typeof LocaleMapappletsLuonnonmetsakartatAdminRouteRouteWithChildren
   '/$locale/_map/(applets)/carbon/report': typeof LocaleMapappletsCarbonReportRoute
+  '/$locale/_map/(applets)/energy/create-building': typeof LocaleMapappletsEnergyCreateBuildingRoute
   '/$locale/_map/(applets)/energy/saved-building': typeof LocaleMapappletsEnergySavedBuildingRoute
   '/$locale/_map/(applets)/energy/saved-buildings': typeof LocaleMapappletsEnergySavedBuildingsRoute
   '/$locale/_map/(applets)/ui-baseline/buttons': typeof LocaleMapappletsUiBaselineButtonsRoute
@@ -540,6 +550,7 @@ export interface FileRouteTypes {
     | '/$locale/carbon/plans'
     | '/$locale/luonnonmetsakartat/admin'
     | '/$locale/carbon/report'
+    | '/$locale/energy/create-building'
     | '/$locale/energy/saved-building'
     | '/$locale/energy/saved-buildings'
     | '/$locale/ui-baseline/buttons'
@@ -578,6 +589,7 @@ export interface FileRouteTypes {
     | '/$locale/adds/login'
     | '/$locale/dev/component-fixtures'
     | '/$locale/carbon/report'
+    | '/$locale/energy/create-building'
     | '/$locale/energy/saved-building'
     | '/$locale/energy/saved-buildings'
     | '/$locale/ui-baseline/buttons'
@@ -625,6 +637,7 @@ export interface FileRouteTypes {
     | '/$locale/_map/(applets)/carbon/plans'
     | '/$locale/_map/(applets)/luonnonmetsakartat/admin'
     | '/$locale/_map/(applets)/carbon/report'
+    | '/$locale/_map/(applets)/energy/create-building'
     | '/$locale/_map/(applets)/energy/saved-building'
     | '/$locale/_map/(applets)/energy/saved-buildings'
     | '/$locale/_map/(applets)/ui-baseline/buttons'
@@ -962,6 +975,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LocaleMapappletsEnergySavedBuildingRouteImport
       parentRoute: typeof LocaleMapappletsEnergyRouteRoute
     }
+    '/$locale/_map/(applets)/energy/create-building': {
+      id: '/$locale/_map/(applets)/energy/create-building'
+      path: '/create-building'
+      fullPath: '/$locale/energy/create-building'
+      preLoaderRoute: typeof LocaleMapappletsEnergyCreateBuildingRouteImport
+      parentRoute: typeof LocaleMapappletsEnergyRouteRoute
+    }
     '/$locale/_map/(applets)/carbon/report': {
       id: '/$locale/_map/(applets)/carbon/report'
       path: '/report'
@@ -1158,6 +1178,7 @@ const LocaleMapappletsCarbonRouteRouteWithChildren =
   )
 
 interface LocaleMapappletsEnergyRouteRouteChildren {
+  LocaleMapappletsEnergyCreateBuildingRoute: typeof LocaleMapappletsEnergyCreateBuildingRoute
   LocaleMapappletsEnergySavedBuildingRoute: typeof LocaleMapappletsEnergySavedBuildingRoute
   LocaleMapappletsEnergySavedBuildingsRoute: typeof LocaleMapappletsEnergySavedBuildingsRoute
   LocaleMapappletsEnergyIndexRoute: typeof LocaleMapappletsEnergyIndexRoute
@@ -1165,6 +1186,8 @@ interface LocaleMapappletsEnergyRouteRouteChildren {
 
 const LocaleMapappletsEnergyRouteRouteChildren: LocaleMapappletsEnergyRouteRouteChildren =
   {
+    LocaleMapappletsEnergyCreateBuildingRoute:
+      LocaleMapappletsEnergyCreateBuildingRoute,
     LocaleMapappletsEnergySavedBuildingRoute:
       LocaleMapappletsEnergySavedBuildingRoute,
     LocaleMapappletsEnergySavedBuildingsRoute:

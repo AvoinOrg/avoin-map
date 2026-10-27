@@ -54,8 +54,38 @@ export class SavedBuildingsScope {
     this.queryClient = client ?? createSavedBuildingsQueryClient()
   }
 
+  private clearListeners = new Set<() => void>()
+  onClear = (listener: () => void) => {
+    this.clearListeners.add(listener)
+    return () => { this.clearListeners.delete(listener) }
+  }
+  // A mutation lease shares core's incarnation fence without GET request sequencing.
+  // Cancellation never implies that a dispatched write was rolled back.
+  lease = () => {
+    const generation = this.generation
+    const assertCurrent = () => {
+      if (!this.isCurrent() || generation !== this.generation) throw abortSavedRead()
+    }
+    assertCurrent()
+    return {
+      assertCurrent,
+      getAccessToken: async (refresh = false) => {
+        assertCurrent()
+        const token = await this.acquireToken(refresh)
+        assertCurrent()
+        if (!token.ok && token.error === 'NoSession') {
+          this.clear()
+          this.invalidateAuth()
+          throw abortSavedRead()
+        }
+        return token
+      },
+    }
+  }
+
   clear = () => {
     this.generation++
+    this.clearListeners.forEach(listener => listener())
     this.requests.clear()
     const filters = {
       predicate: (query: { queryKey: readonly unknown[] }) =>

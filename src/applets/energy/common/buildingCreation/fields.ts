@@ -1,0 +1,112 @@
+import { z } from 'zod'
+
+// Closed NEW-input contract, distinct from the deliberately permissive read DTOs.
+const text = (max: number, multiline = false) =>
+  z
+    .string()
+    .refine(
+      (value) =>
+        [...value].length >= 1 &&
+        [...value].length <= max &&
+        value.trim().length > 0 &&
+        !/\p{Cc}/u.test(multiline ? value.replace(/[\n\t]/g, '') : value)
+    )
+const quantity = (max: number) => z.number().finite().min(0).max(max)
+const code = text(16)
+export const writeFields = {
+  display_name: text(120).nullable(),
+  'overrides.address_fin': text(300).nullable(),
+  'overrides.postal_code': z
+    .string()
+    .regex(/^[0-9]{5}$/)
+    .nullable(),
+  'overrides.postal_office_fin': text(150).nullable(),
+  'overrides.construction_year': z.number().int().min(1).nullable(),
+  'overrides.main_purpose': code.nullable(),
+  'overrides.heating_method': code.nullable(),
+  'overrides.heating_energy_source': code.nullable(),
+  'overrides.number_of_storeys': quantity(1000).int().nullable(),
+  'overrides.apartment_count': quantity(1_000_000).int().nullable(),
+  'overrides.floor_area': quantity(10_000_000).nullable(),
+  'overrides.total_area': quantity(10_000_000).nullable(),
+  'overrides.gross_floor_area': quantity(10_000_000).nullable(),
+  'overrides.heated_net_area': quantity(10_000_000).nullable(),
+  'overrides.volume': quantity(1_000_000_000).nullable(),
+  'overrides.ventilation_type_id': z
+    .string()
+    .regex(/^[0-8]$/)
+    .nullable(),
+  'overrides.ventilation_description': text(4000, true).nullable(),
+  'scenario_inputs.resident_count': z
+    .number()
+    .int()
+    .min(1)
+    .max(10_000)
+    .nullable(),
+} as const
+export type WritablePath = keyof typeof writeFields
+export type PersonalValues = {
+  [P in WritablePath]?: z.infer<(typeof writeFields)[P]>
+}
+export type SectionIntent = { set?: PersonalValues; unset?: WritablePath[] }
+export type SectionId = 'property' | 'systems' | 'utilities' | 'renovations'
+export const SECTION_IDS: readonly SectionId[] = [
+  'property',
+  'systems',
+  'utilities',
+  'renovations',
+]
+export const isWritablePath = (path: string): path is WritablePath =>
+  Object.hasOwn(writeFields, path)
+export const validateValues = (
+  values: PersonalValues,
+  year = new Date().getUTCFullYear()
+) => {
+  const invalid: WritablePath[] = []
+  for (const [path, value] of Object.entries(values)) {
+    if (!isWritablePath(path)) throw new Error('Unsupported personal field')
+    if (
+      !writeFields[path].safeParse(value).success ||
+      (path === 'overrides.construction_year' &&
+        typeof value === 'number' &&
+        value > year + 5)
+    )
+      invalid.push(path)
+  }
+  return invalid
+}
+export const sameValue = ({
+  a,
+  b,
+  path,
+}: {
+  a: PersonalValues
+  b: PersonalValues
+  path: WritablePath
+}) => Object.hasOwn(a, path) === Object.hasOwn(b, path) && a[path] === b[path]
+export const nestValues = (values: PersonalValues) => {
+  const result: {
+    display_name?: string | null
+    overrides?: Record<string, unknown>
+    scenario_inputs?: Record<string, unknown>
+  } = {}
+  for (const [path, value] of Object.entries(values)) {
+    if (!isWritablePath(path) || value === undefined)
+      throw new Error('Unsupported personal field')
+    if (path === 'display_name') result.display_name = value as string | null
+    else {
+      const [container, leaf] = path.split('.') as [
+        'overrides' | 'scenario_inputs',
+        string,
+      ]
+      ;(result[container] ??= {})[leaf] = value
+    }
+  }
+  return result
+}
+export const encodeWriteBody = (body: unknown) => {
+  const encoded = JSON.stringify(body)
+  if (new TextEncoder().encode(encoded).length > 32 * 1024)
+    throw new Error('Personal document exceeds 32 KiB')
+  return encoded
+}

@@ -1,3 +1,4 @@
+import { CreationProvider } from 'applets/energy/common/buildingCreation/CreationProvider'
 import { EnergyJourneyProvider } from 'applets/energy/common/savedBuildings/journey/EnergyJourneyProvider'
 import EnergyMobileAccountControl from 'applets/energy/components/savedBuildings/EnergyMobileAccountControl'
 import React from 'react'
@@ -43,7 +44,9 @@ const EnergyAppletRuntime = ({ children }: { children: React.ReactNode }) => {
         <SavedBuildingsProvider>
           <EnergyMobileAccountControl />
           <EnergyJourneyProvider>
-            <EnergyAreaRuntime>{children}</EnergyAreaRuntime>
+            <CreationProvider>
+              <EnergyAreaRuntime>{children}</EnergyAreaRuntime>
+            </CreationProvider>
           </EnergyJourneyProvider>
         </SavedBuildingsProvider>
       </AppletWrapper>

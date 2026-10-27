@@ -65,6 +65,9 @@ const EnergySavedBuildingsPage = () => {
           >
             <TText ns="energiakartta" keyName="saved_building.back" />
           </AppRouteLink>
+          <AppRouteLink routeKey={APP_ROUTE_KEYS.ENERGY_CREATE_BUILDING} sx={{ display: 'block', mb: 3, textDecoration: 'underline' }}>
+            <TText ns="energiakartta" keyName="creation.add" />
+          </AppRouteLink>
           <Box
             component="section"
             sx={{

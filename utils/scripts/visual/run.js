@@ -21,15 +21,11 @@ const {
 const { resolveImpactedScenarios } = require('../../visual/impactMap')
 const {
   buildPlaywrightContextOptions,
-  validateStorageStateFile,
-  warnOnStorageStateOriginMismatch,
 } = require('./playwrightContext')
 const {
   BROWSER_MODE_AUTO,
   SUPPORTED_BROWSER_MODES,
   assertWebGLAvailable,
-  getChromiumLaunchOptions,
-  maybeReexecInsideXvfb,
   resolveBrowserMode,
 } = require('./browserRuntime')
 
@@ -650,16 +646,9 @@ const run = async () => {
 
   const baseUrl = args.baseUrl || getDefaultBaseUrl()
   const browserCaptureBaseUrl = getBrowserCaptureBaseUrl(baseUrl)
-  const storageStatePath = args.storageState
-    ? validateStorageStateFile({ storageStatePath: args.storageState })
-    : null
-
-  if (storageStatePath) {
-    warnOnStorageStateOriginMismatch({
-      baseUrl: browserCaptureBaseUrl,
-      storageStatePath,
-      logger: (message) => console.warn(message),
-    })
+  const storageStatePath = null
+  if (args.storageState) {
+    throw new Error('Development Chrome checks require fresh isolated state; storage import is prohibited')
   }
 
   const allScenarios = buildVisualScenarios({
@@ -669,7 +658,7 @@ const run = async () => {
 
   const changedFiles = args.files.length > 0 ? args.files : collectChangedFilesFromGit()
   const impact =
-    mode === 'changed'
+    mode === 'changed' || args.files.length > 0
       ? resolveImpactedScenarios({ files: changedFiles, scenarios: allScenarios })
       : {
           scenarioIds: allScenarios.map((scenario) => scenario.id),
@@ -690,13 +679,6 @@ const run = async () => {
     browserMode: args.browserMode,
     scenarios: selectedScenarios,
   })
-  const xvfbBootstrap = maybeReexecInsideXvfb({
-    browserMode: effectiveBrowserMode,
-  })
-  if (xvfbBootstrap.reexecuted) {
-    process.exit(xvfbBootstrap.exitCode)
-  }
-
   ensureDir(VISUAL_DIRS.root)
   ensureDir(VISUAL_DIRS.baseline)
   ensureDir(VISUAL_DIRS.current)
@@ -719,9 +701,8 @@ const run = async () => {
     id: '@playwright/test',
     installHint: '`yarn install` and `yarn visual:install`',
   })
-  const browser = await chromium.launch(
-    getChromiumLaunchOptions({ browserMode: effectiveBrowserMode })
-  )
+  const { connectDevChrome } = await import('/workspace/codex-orch/browser/client.mjs')
+  const browser = await connectDevChrome(chromium)
 
   const results = []
   let failed = false

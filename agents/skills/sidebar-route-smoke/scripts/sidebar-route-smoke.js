@@ -5,8 +5,6 @@ const path = require('path')
 
 const {
   BROWSER_MODE_XVFB_WEBGL,
-  getChromiumLaunchOptions,
-  maybeReexecInsideXvfb,
   normalizeBrowserMode,
 } = require(path.resolve(
   __dirname,
@@ -2280,7 +2278,8 @@ const runEnergymapBuildingClickCheck = async ({
 }
 
 const runCheck = async ({ browser, args, check }) => {
-  const page = await browser.newPage({ viewport: VIEWPORTS[check.viewport] })
+  const context = await browser.newContext({ viewport: VIEWPORTS[check.viewport] })
+  const page = await context.newPage()
   const consoleMessages = []
 
   page.on('console', (message) => {
@@ -2449,7 +2448,7 @@ const runCheck = async ({ browser, args, check }) => {
       warnings,
     }
   } finally {
-    await page.close()
+    await context.close()
   }
 }
 
@@ -2460,18 +2459,10 @@ const run = async () => {
     return
   }
 
-  const xvfbBootstrap = maybeReexecInsideXvfb({
-    browserMode: args.browserMode,
-  })
-  if (xvfbBootstrap.reexecuted) {
-    process.exit(xvfbBootstrap.exitCode)
-  }
-
   const checks = buildChecks(args)
   const { chromium } = require('@playwright/test')
-  const browser = await chromium.launch(
-    getChromiumLaunchOptions({ browserMode: args.browserMode })
-  )
+  const { connectDevChrome } = await import('/workspace/codex-orch/browser/client.mjs')
+  const browser = await connectDevChrome(chromium)
 
   try {
     const results = []

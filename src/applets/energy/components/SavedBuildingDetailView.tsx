@@ -65,7 +65,7 @@ const Section = ({
   </Box>
 )
 
-const Rows = ({ rows }: { rows: SavedDetailRow[] }) => (
+export const BuildingDetailRows = ({ rows }: { rows: SavedDetailRow[] }) => (
   <Box component="dl" sx={{ m: 0 }}>
     {rows.map((row, index) => (
       <Box
@@ -221,7 +221,7 @@ const publishedFields = [
   'recommendations_fi',
   'recommendations_sv',
 ] as const
-const Certificate = ({
+export const BuildingCertificate = ({
   value,
   published = false,
   provenance,
@@ -234,7 +234,7 @@ const Certificate = ({
     {!value ? (
       <Copy name="availability.source_unavailable" />
     ) : (
-      <Rows
+      <BuildingDetailRows
         rows={(published ? publishedFields : certificateFields).map(
           (field) => ({
             field,
@@ -298,7 +298,7 @@ const SavedBuildingDetailView = ({
       </Box>
       {document.base && (
         <Section title="current_identity">
-          <Rows
+          <BuildingDetailRows
             rows={Object.entries(document.base.identity).map(
               ([field, value]) => ({
                 field,
@@ -310,10 +310,10 @@ const SavedBuildingDetailView = ({
         </Section>
       )}
       <Section title="details">
-        <Rows rows={view.details} />
+        <BuildingDetailRows rows={view.details} />
       </Section>
       <Section title="assumptions">
-        <Rows rows={[view.resident]} />
+        <BuildingDetailRows rows={[view.resident]} />
         <Box component="p">
           <Copy name={`resident.${view.resident.presence}`} />
         </Box>
@@ -327,7 +327,7 @@ const SavedBuildingDetailView = ({
         <Box component="p">
           <Copy name="official_notice" />
         </Box>
-        <Certificate
+        <BuildingCertificate
           value={certificate}
           provenance={document.field_provenance}
         />
@@ -339,7 +339,7 @@ const SavedBuildingDetailView = ({
             <Box component="p">
               <Copy name="standardized_calculation" />
             </Box>
-            <Rows
+            <BuildingDetailRows
               rows={[
                 {
                   field: 'heated_net_area_m2',
@@ -379,7 +379,7 @@ const SavedBuildingDetailView = ({
         <Box component="p">
           <Copy name="published_notice" />
         </Box>
-        <Certificate
+        <BuildingCertificate
           value={document.effective.published_certificate}
           published
           provenance={document.field_provenance}
@@ -406,7 +406,7 @@ const SavedBuildingDetailView = ({
         )}
         {model ? (
           <>
-            <Rows
+            <BuildingDetailRows
               rows={[
                 'modeled_energy_class',
                 'modeled_energy_e_value',
@@ -442,7 +442,7 @@ const SavedBuildingDetailView = ({
                       <Box component="h4">
                         <Copy name={`measure.${measure}`} />
                       </Box>
-                      <Rows
+                      <BuildingDetailRows
                         rows={Object.entries(quantities).map(
                           ([field, quantity]) => ({
                             field,
@@ -466,7 +466,7 @@ const SavedBuildingDetailView = ({
         <Box component="p">
           <Copy name="historical_notice" />
         </Box>
-        <Rows
+        <BuildingDetailRows
           rows={[
             ...(
               [
@@ -485,7 +485,7 @@ const SavedBuildingDetailView = ({
       <Section title="sources">
         {document.base && (
           <>
-            <Rows
+            <BuildingDetailRows
               rows={[
                 { field: 'resolved_at', value: document.base.resolved_at },
                 {
@@ -494,7 +494,7 @@ const SavedBuildingDetailView = ({
                 },
               ]}
             />
-            <Rows
+            <BuildingDetailRows
               rows={Object.entries(document.base.sources).flatMap(
                 ([field, source]) => [
                   { field, value: null, availability: source },
@@ -512,7 +512,7 @@ const SavedBuildingDetailView = ({
           <Box component="summary" sx={{ cursor: 'pointer' }}>
             <Copy name="availability_label" />
           </Box>
-          <Rows rows={availabilityRows(document.source_availability)} />
+          <BuildingDetailRows rows={availabilityRows(document.source_availability)} />
         </Box>
       </Section>
     </Box>

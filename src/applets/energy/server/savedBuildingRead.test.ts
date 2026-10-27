@@ -70,3 +70,150 @@ it('accepts no other keys, query options, mutations or cookie-only authorization
     expect(result.headers.get('Cache-Control')).toBe('no-store')
   }
 })
+it.each(['PUT', 'PATCH'])(
+  'forwards conditional %s, UTF-8 bodies and exact upstream status/ETag without cookies',
+  async (method) => {
+    const body = JSON.stringify({ schema_version: 1, display_name: 'åäö' })
+    const tag = '"ub1:00000000-0000-0000-0000-000000000001:2"'
+    let observed: {
+      path?: string
+      method?: string
+      headers?: http.IncomingHttpHeaders
+      body?: string
+    } = {}
+    const server = http.createServer((req, res) => {
+      const chunks: Buffer[] = []
+      req.on('data', (chunk) => chunks.push(chunk))
+      req.on('end', () => {
+        observed = {
+          path: req.url,
+          method: req.method,
+          headers: req.headers,
+          body: chunks.map((chunk) => chunk.toString()).join(''),
+        }
+        res.writeHead(method === 'PUT' ? 201 : 200, { ETag: tag })
+        res.end('{}')
+      })
+    })
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+    const previous = process.env.ENERGY_BUILDING_API_ORIGIN
+    process.env.ENERGY_BUILDING_API_ORIGIN = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+    try {
+      const conditional =
+        method === 'PUT' ? { 'If-None-Match': '*' } : { 'If-Match': tag }
+      const result = await handleDotKeySavedBuildingRead({
+        request: new Request(
+          'http://app/api/energy/saved-building?building_key=..',
+          {
+            method,
+            body,
+            headers: {
+              Authorization: 'Bearer synthetic-token',
+              Cookie: 'secret',
+              'Content-Type': 'application/json',
+              ...conditional,
+            },
+          }
+        ),
+      })
+      expect(result.status).toBe(method === 'PUT' ? 201 : 200)
+      expect(result.headers.get('etag')).toBe(tag)
+      expect(result.headers.get('cache-control')).toBe('no-store')
+      expect(observed).toMatchObject({
+        path: '/energy-data/user/buildings/..',
+        method,
+        body,
+      })
+      expect(observed.headers?.cookie).toBeUndefined()
+      expect(
+        observed.headers?.[method === 'PUT' ? 'if-none-match' : 'if-match']
+      ).toBe(method === 'PUT' ? '*' : tag)
+    } finally {
+      if (previous === undefined) delete process.env.ENERGY_BUILDING_API_ORIGIN
+      else process.env.ENERGY_BUILDING_API_ORIGIN = previous
+      await new Promise<void>((done) => server.close(() => done()))
+    }
+  }
+)
+it('canonical dot GET is anonymous, no-cache, and uses only the allowlisted canonical path', async () => {
+  let auth: string | undefined
+  let path: string | undefined
+  const server = http.createServer((req, res) => {
+    auth = req.headers.authorization
+    path = req.url
+    res.writeHead(409)
+    res.end('{}')
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  const previous = process.env.ENERGY_BUILDING_API_ORIGIN
+  process.env.ENERGY_BUILDING_API_ORIGIN = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+  try {
+    const result = await handleDotKeySavedBuildingRead({
+      request: new Request(
+        'http://app/api/energy/saved-building?building_key=.&kind=canonical',
+        { headers: { Authorization: 'Bearer ignored', Cookie: 'secret' } }
+      ),
+    })
+    expect(result.status).toBe(409)
+    expect(result.headers.get('cache-control')).toBe('no-cache')
+    expect(path).toBe('/energy-data/buildings/.')
+    expect(auth).toBeUndefined()
+  } finally {
+    if (previous === undefined) delete process.env.ENERGY_BUILDING_API_ORIGIN
+    else process.env.ENERGY_BUILDING_API_ORIGIN = previous
+    await new Promise<void>((done) => server.close(() => done()))
+  }
+})
+it('rejects missing/conflicting/weak preconditions, unsupported queries, oversized and malformed UTF-8 bodies before upstream', async () => {
+  for (const [headers, body, status] of [
+    [{}, '{}', 428],
+    [{ 'If-Match': 'W/"weak"' }, '{}', 400],
+    [{ 'If-Match': '"tag"', 'If-None-Match': '*' }, '{}', 400],
+    [{ 'If-None-Match': '*' }, 'x'.repeat(32 * 1024 + 1), 413],
+    [{ 'If-None-Match': '*' }, new Uint8Array([0xff]), 400],
+  ] as const) {
+    const result = await handleDotKeySavedBuildingRead({
+      request: new Request(
+        'http://app/api/energy/saved-building?building_key=.',
+        {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer synthetic',
+            ...headers,
+          },
+          body,
+        }
+      ),
+    })
+    expect(result.status).toBe(status)
+  }
+})
+it('marks bridge transport failure after write dispatch as uncertain rather than a rejected write', async () => {
+  const server = http.createServer((req) => req.socket.destroy())
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  const previous = process.env.ENERGY_BUILDING_API_ORIGIN
+  process.env.ENERGY_BUILDING_API_ORIGIN = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+  try {
+    const result = await handleDotKeySavedBuildingRead({
+      request: new Request(
+        'http://app/api/energy/saved-building?building_key=.',
+        {
+          method: 'PUT',
+          body: '{}',
+          headers: {
+            Authorization: 'Bearer synthetic',
+            'Content-Type': 'application/json',
+            'If-None-Match': '*',
+          },
+        }
+      ),
+    })
+    expect(result.status).toBe(503)
+    expect(result.headers.get('X-Energy-Write-Outcome')).toBe('unknown')
+  } finally {
+    if (previous === undefined) delete process.env.ENERGY_BUILDING_API_ORIGIN
+    else process.env.ENERGY_BUILDING_API_ORIGIN = previous
+    await new Promise<void>((done) => server.close(() => done()))
+  }
+})

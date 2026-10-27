@@ -172,7 +172,8 @@ const getLiveBrowserCommand = ({
 }
 
 const probeWebGL = async ({ browser }) => {
-  const page = await browser.newPage()
+  const context = await browser.newContext()
+  const page = await context.newPage()
   try {
     return await page.evaluate(() => {
       const canvas = document.createElement('canvas')
@@ -199,7 +200,7 @@ const probeWebGL = async ({ browser }) => {
       }
     })
   } finally {
-    await page.close()
+    await context.close()
   }
 }
 

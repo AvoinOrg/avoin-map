@@ -5,4 +5,6 @@ export const ServerRoute = createServerFileRoute(
   '/api/energy/saved-building'
 ).methods({
   GET: handleDotKeySavedBuildingRead,
+  PUT: handleDotKeySavedBuildingRead,
+  PATCH: handleDotKeySavedBuildingRead,
 })

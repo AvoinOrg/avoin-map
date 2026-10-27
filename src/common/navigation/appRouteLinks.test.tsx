@@ -606,3 +606,41 @@ describe('Luonnonmetsakartat route-key hrefs', () => {
     )
   })
 })
+
+describe('Energy creation route', () => {
+  it.each(['fi', 'en'])(
+    'uses the metadata key for %s main and standalone entry',
+    (locale) => {
+      const source = readFileSync(
+        path.join(
+          process.cwd(),
+          'src/routes/$locale/_map/(applets)/energy/create-building.tsx'
+        ),
+        'utf8'
+      )
+      expect(source).toContain('APP_ROUTE_KEYS.ENERGY_CREATE_BUILDING')
+      for (const standalone of [false, true]) {
+        const fullPath = `/$locale${standalone ? '' : '/energy'}/create-building`
+        const entries = collectAppRouteEntries({
+          creation: makeRoute({
+            id: 'creation',
+            fullPath,
+            metadata: {
+              key: APP_ROUTE_KEYS.ENERGY_CREATE_BUILDING,
+              appletNamespace: 'energy',
+              variant: 'canonical',
+            },
+          }),
+        })
+        expect(
+          resolveAppRouteHref({
+            router: makeRouter(),
+            entries,
+            routeKey: APP_ROUTE_KEYS.ENERGY_CREATE_BUILDING,
+            routeParams: { locale },
+          })
+        ).toBe(`/${locale}${standalone ? '' : '/energy'}/create-building`)
+      }
+    }
+  )
+})
