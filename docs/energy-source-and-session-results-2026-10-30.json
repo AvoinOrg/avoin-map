@@ -1,0 +1,132 @@
+{
+  "date": "2026-10-30",
+  "result": "9 selected observed cases PASS; independent feature review remains open",
+  "runner": "utils/scripts/energy-source-and-session-acceptance.mjs",
+  "runner_sha256": "718fb20a6d641b8f260704ed3e8c1a33d64e147e3cdae41fe5c37bcc24df883a",
+  "cases": [
+    {
+      "id": "REAL-EMPTY-OWNER-LOGIN",
+      "kind": "actual-local",
+      "observed_at": "2026-10-30T14:13:04.762Z",
+      "facts": {
+        "ordinarySandboxSubjectVerified": true
+      },
+      "status": "PASS",
+      "evidence": ".codex-orch/features/F107.3.2-live-auth-and-owner-collection-acceptance/source-and-session-20261030-final/results.json"
+    },
+    {
+      "id": "SOURCE-POSITIVE-CONDITIONAL-CREATE",
+      "kind": "actual-local",
+      "observed_at": "2026-10-30T14:13:17.654Z",
+      "facts": {
+        "source200": true,
+        "created201": true,
+        "currentSourceAvailable": true,
+        "strongTag": true,
+        "noStore": true
+      },
+      "status": "PASS",
+      "evidence": ".codex-orch/features/F107.3.2-live-auth-and-owner-collection-acceptance/source-and-session-20261030-final/results.json"
+    },
+    {
+      "id": "SOURCE-SAVE-UPDATE-STALE-TAG",
+      "kind": "actual-local",
+      "observed_at": "2026-10-30T14:13:18.521Z",
+      "facts": {
+        "conditionalUpdate200": true,
+        "currentSourceAvailable": true,
+        "staleUpdate412": true,
+        "noStore": true
+      },
+      "status": "PASS",
+      "evidence": ".codex-orch/features/F107.3.2-live-auth-and-owner-collection-acceptance/source-and-session-20261030-final/results.json"
+    },
+    {
+      "id": "SOURCE-BACKED-DETAIL-UI",
+      "kind": "actual-local",
+      "observed_at": "2026-10-30T14:13:19.128Z",
+      "facts": {
+        "actualSavedDetailVisible": true,
+        "sourceUnavailableMessageAbsent": true
+      },
+      "status": "PASS",
+      "evidence": ".codex-orch/features/F107.3.2-live-auth-and-owner-collection-acceptance/source-and-session-20261030-final/results.json"
+    },
+    {
+      "id": "FRESH-SESSION-SOURCE-READBACK",
+      "kind": "actual-local",
+      "observed_at": "2026-10-30T14:13:27.435Z",
+      "facts": {
+        "sameIdentityRevisionTag": true,
+        "currentSourceAvailable": true,
+        "personal42AndExplicitNull": true
+      },
+      "status": "PASS",
+      "evidence": ".codex-orch/features/F107.3.2-live-auth-and-owner-collection-acceptance/source-and-session-20261030-final/results.json"
+    },
+    {
+      "id": "SOURCE-RECORD-CROSS-OWNER-PRIVACY",
+      "kind": "actual-local",
+      "observed_at": "2026-10-30T14:14:02.163Z",
+      "facts": {
+        "otherOwner404": true,
+        "noStore": true
+      },
+      "status": "PASS",
+      "evidence": ".codex-orch/features/F107.3.2-live-auth-and-owner-collection-acceptance/source-and-session-20261030-final/results.json"
+    },
+    {
+      "id": "CONTROLLED-SOURCE-RECORD-CLEANUP",
+      "kind": "actual-local",
+      "observed_at": "2026-10-30T14:14:40.399Z",
+      "facts": {
+        "deleted204": true,
+        "subsequent404": true
+      },
+      "status": "PASS",
+      "evidence": ".codex-orch/features/F107.3.2-live-auth-and-owner-collection-acceptance/source-and-session-20261030-final/results.json"
+    },
+    {
+      "id": "REAL-CLOCK-OWN-SESSION-EXPIRY",
+      "kind": "controlled-own-browser-credential-lifetime; real provider, server and clock",
+      "observed_at": "2026-10-30T14:16:43.819Z",
+      "facts": {
+        "realClock": true,
+        "sameRealProviderIdentityBeforeExpiry": true,
+        "expiredSessionNull": true,
+        "userinfo401": true,
+        "privateListRemoved": true,
+        "sharedPolicyUnchanged": true
+      },
+      "status": "PASS",
+      "evidence": ".codex-orch/features/F107.3.2-live-auth-and-owner-collection-acceptance/expiry-20261030-final/results.json"
+    },
+    {
+      "id": "LATE-OWNER-A-ERROR-AFTER-OWNER-B-LOGIN",
+      "kind": "controlled delayed HTTP failure after actual owner transition",
+      "observed_at": "2026-10-30T14:10:22.745Z",
+      "facts": {
+        "heldActualOutgoing200": true,
+        "newOwnerPreserved": true,
+        "noOutgoingPrivateRows": true,
+        "newOwnerCollectionPreserved": true,
+        "delivery": "controlled late 503 delivered"
+      },
+      "status": "PASS",
+      "evidence": ".codex-orch/features/F107.3.2-live-auth-and-owner-collection-acceptance/late-error-20261030-v2/results.json"
+    }
+  ],
+  "isolated_server_expiry": {
+    "runner": "utils/scripts/start-auth-contract-smoke.ts",
+    "passed": true,
+    "clock": "real time",
+    "provider": "synthetic OIDC in isolated production auth instance",
+    "result": "session becomes null; session_token/session_data/account_data expire; existing scope/refresh/logout smoke passes"
+  },
+  "limits": [
+    "Browser lifetime is shortened only in the owned context; shared seven-day/provider policies and clocks are unchanged.",
+    "HTTP503 is a controlled delayed frontend test after actual owner transition, not an induced provider/backend outage.",
+    "Earlier failed harness observations remain in original ignored control ledgers; the source-and-session final run includes a superseded anonymous-control timeout. The focused expiry rerun passes after explicit page readiness and a cold-runtime timeout.",
+    "No full design/matrix, independent feature review or remote release GO is asserted."
+  ]
+}

@@ -375,6 +375,60 @@ const runSmoke = async () => {
       /better-auth\.account_data=;.*Max-Age=0/i
     )
 
+    // Exercise terminal expiry with real time and the production auth factory in
+    // a fresh stateless instance. No shared clock, runtime TTL or provider changes.
+    const terminalDeadline = Date.now() + 2500
+    const terminalCookie = await symmetricEncodeJWT(
+      {
+        ...sessionData,
+        session: {
+          ...(sessionData?.session as Record<string, unknown>),
+          expiresAt: new Date(terminalDeadline).toISOString(),
+        },
+      },
+      AUTH_SECRET,
+      'better-auth-session',
+      Number(sessionData?.exp) - Math.floor(Date.now() / 1000)
+    )
+    const terminalHeaders = {
+      cookie: replaceCookieValue({
+        cookieHeader: sessionCookieHeader,
+        cookieName: 'better-auth.session_data',
+        cookieValue: terminalCookie,
+      }),
+    }
+    const beforeExpiry = await postDeployAuth.handler(
+      new Request(`${AUTH_BASE_URL}/api/auth/get-session`, {
+        headers: terminalHeaders,
+      })
+    )
+    const beforeExpirySession = await beforeExpiry.json()
+    assert.equal(beforeExpiry.status, 200)
+    assert.equal(
+      new Date(beforeExpirySession.session.expiresAt).getTime(),
+      terminalDeadline
+    )
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.max(0, terminalDeadline - Date.now() + 150))
+    )
+    const afterExpiry = await postDeployAuth.handler(
+      new Request(`${AUTH_BASE_URL}/api/auth/get-session`, {
+        headers: terminalHeaders,
+      })
+    )
+    assert.equal(afterExpiry.status, 200)
+    assert.equal(await afterExpiry.json(), null)
+    const expiredCookies = getSetCookieHeaders(afterExpiry.headers).join('\n')
+    for (const name of ['session_token', 'session_data', 'account_data']) {
+      assert.match(
+        expiredCookies,
+        new RegExp(`better-auth\\.${name}=;.*Max-Age=0`, 'i')
+      )
+    }
+    console.log(
+      'Real-clock server session expiry and credential cleanup passed'
+    )
+
     const session = await getStartAuthSession({
       headers: {
         cookie: sessionCookieHeader,

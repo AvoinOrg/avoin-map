@@ -218,6 +218,33 @@ it('follows two opaque cursor pages, suppresses concurrent next, stops at null a
     jest.mocked(fetchSavedBuildingsPage).mock.calls[2][0].cursor
   ).toBeNull()
 })
+
+it('rejects an expired background snapshot before its overdue timer executes', async () => {
+  jest.useFakeTimers()
+  const a = auth('background-owner')
+  const view = render(<Harness session={a} />)
+  try {
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1)
+    })
+    expect(detail.data?.etag).toBe('"tag"')
+    const outgoing = scope!
+    // Suspended tabs can return with a newer wall clock before queued timers.
+    jest.setSystemTime(a.data!.session.expiresAt!.getTime() + 1)
+    view.rerender(<Harness session={{ ...a }} />)
+    expect(detail.data).toBeUndefined()
+    expect(detail.reauthenticationRequired).toBe(true)
+    expect(list.items).toEqual([])
+    expect(
+      outgoing.queryClient.getQueryCache().findAll({
+        predicate: (query) => query.queryKey[1] === outgoing.identity,
+      })
+    ).toHaveLength(0)
+  } finally {
+    view.unmount()
+    jest.useRealTimers()
+  }
+})
 it('deduplicates by saved_id in server order and uses the most recently observed duplicate', () => {
   const second = {
     ...page,
@@ -266,6 +293,34 @@ it('terminal unauthorized removes document/pages/ETag and requires core reauthen
   expect(screen.getByTestId('detail')).toHaveTextContent('none')
 })
 
+it('removes an already displayed detail, ETag, pages and cursor on terminal401 refresh', async () => {
+  jest
+    .mocked(fetchSavedBuildingsPage)
+    .mockResolvedValue({ ...page, next_cursor: 'private-cursor' })
+  render(<Harness session={auth('terminal-after-success')} />)
+  await screen.findByText(base.display_name!)
+  await waitFor(() => expect(list.hasNextPage).toBe(true))
+  const outgoing = scope!
+  expect(detail.data?.etag).toBe('"tag"')
+  jest
+    .mocked(fetchSavedBuilding)
+    .mockRejectedValueOnce(new SavedBuildingError('unauthenticated', 401))
+  await act(async () => {
+    await detail.refresh()
+  })
+  expect(detail.reauthenticationRequired).toBe(true)
+  expect(detail.data).toBeUndefined()
+  expect(list.items).toEqual([])
+  expect(list.next_cursor).toBeNull()
+  expect(
+    outgoing.queryClient
+      .getQueryCache()
+      .findAll({
+        predicate: (query) => query.queryKey[1] === outgoing.identity,
+      })
+  ).toHaveLength(0)
+})
+
 it('shares one list request across simultaneous card/collection observers alongside full detail', async () => {
   const Twin = () => {
     const a = useSavedBuildingsList({ limit: 20 })
@@ -289,3 +344,122 @@ it('shares one list request across simultaneous card/collection observers alongs
   expect(fetchSavedBuildingsPage).toHaveBeenCalledTimes(1)
   expect(fetchSavedBuilding).toHaveBeenCalledTimes(1)
 })
+
+// Isolated provider/query integration with synthetic auth and an actual clock.
+// This supplements real-provider browser credential expiry; it is not that test.
+it('expires a mounted private scope through real clock passage and fences a pending completion on focus', async () => {
+  const a = auth('bounded-lifetime')
+  a.data!.session.expiresAt = new Date(Date.now() + 1200)
+  const view = render(<Harness session={a} />)
+  await screen.findByText(base.display_name!)
+  const outgoing = scope!
+  let complete!: (value: { document: typeof base; etag: string }) => void
+  jest.mocked(fetchSavedBuilding).mockReturnValueOnce(
+    new Promise((resolve) => {
+      complete = resolve
+    })
+  )
+  let pending!: Promise<unknown>
+  act(() => {
+    pending = detail.refresh()
+  })
+  await waitFor(() => expect(complete).toBeDefined())
+  await waitFor(() => expect(detail.reauthenticationRequired).toBe(true), {
+    timeout: 4000,
+  })
+  expect(detail.data).toBeUndefined()
+  expect(list.items).toEqual([])
+  act(() => window.dispatchEvent(new Event('focus')))
+  await act(async () => {
+    complete({ document: base, etag: '"outgoing"' })
+    await pending
+  })
+  expect(
+    outgoing.queryClient
+      .getQueryCache()
+      .getAll()
+      .filter((query) => query.queryKey[1] === outgoing.identity)
+  ).toHaveLength(0)
+  expect(screen.getByTestId('detail')).toHaveTextContent('none')
+  // Same owner after real reauthentication has a different private incarnation.
+  const next = auth('bounded-lifetime')
+  next.data!.session.id = 'new-session'
+  view.rerender(<Harness session={next} />)
+  await screen.findByText(base.display_name!)
+  expect(scope).not.toBe(outgoing)
+})
+
+it.each(['first', 'next', 'detail'] as const)(
+  'fences uncancellable late %s successes and terminal errors while B remains mounted',
+  async (operation) => {
+    for (const failure of [false, true]) {
+      jest
+        .mocked(fetchSavedBuildingsPage)
+        .mockResolvedValue({ ...page, next_cursor: 'opaque-next' })
+      const view = render(<Harness session={auth(`A-${operation}`)} />)
+      await screen.findByText(base.display_name!)
+      let resolve!: (value: unknown) => void
+      let reject!: (error: unknown) => void
+      const held = new Promise((yes, no) => {
+        resolve = yes
+        reject = no
+      })
+      const calls =
+        operation === 'detail'
+          ? jest.mocked(fetchSavedBuilding)
+          : jest.mocked(fetchSavedBuildingsPage)
+      const beforeCalls = calls.mock.calls.length
+      if (operation === 'detail')
+        jest
+          .mocked(fetchSavedBuilding)
+          .mockReturnValueOnce(held as ReturnType<typeof fetchSavedBuilding>)
+      else
+        jest
+          .mocked(fetchSavedBuildingsPage)
+          .mockReturnValueOnce(
+            held as ReturnType<typeof fetchSavedBuildingsPage>
+          )
+      let pending!: Promise<unknown>
+      act(() => {
+        pending =
+          operation === 'detail'
+            ? detail.refresh()
+            : operation === 'next'
+              ? list.fetchNextPage()
+              : list.refresh()
+      })
+      await waitFor(() => expect(calls.mock.calls.length).toBe(beforeCalls + 1))
+      const oldScope = scope!
+      jest.mocked(fetchSavedBuildingsPage).mockResolvedValue(empty)
+      jest.mocked(fetchSavedBuilding).mockResolvedValue({
+        document: { ...base, display_name: 'B private view' },
+        etag: '"B"',
+      })
+      view.rerender(<Harness session={auth(`B-${operation}`)} />)
+      await screen.findByText('B private view')
+      const bScope = scope
+      await act(async () => {
+        if (failure) reject(new SavedBuildingError('unauthenticated', 401))
+        else
+          resolve(
+            operation === 'detail' ? { document: base, etag: '"A"' } : page
+          )
+        await pending
+      })
+      expect(scope).toBe(bScope)
+      expect(detail.reauthenticationRequired).toBe(false)
+      expect(detail.data?.etag).toBe('"B"')
+      expect(list.items).toEqual([])
+      expect(
+        oldScope.queryClient
+          .getQueryCache()
+          .getAll()
+          .filter((query) => query.queryKey[1] === oldScope.identity)
+      ).toHaveLength(0)
+      view.unmount()
+      jest
+        .mocked(fetchSavedBuilding)
+        .mockResolvedValue({ document: base, etag: '"tag"' })
+    }
+  }
+)

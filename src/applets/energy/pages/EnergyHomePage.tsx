@@ -1,5 +1,6 @@
 import EnergySavedBuildingsCard from 'applets/energy/components/savedBuildings/EnergySavedBuildingsCard'
 import EnergySavedBuildingsFooter from 'applets/energy/components/savedBuildings/EnergySavedBuildingsFooter'
+import { useSavedBuildingsList } from 'applets/energy/common/savedBuildings/queries'
 import EnergyAreaBackButton from 'applets/energy/components/EnergyAreaBackButton'
 import React from 'react'
 import EnergyAreaTileError from 'applets/energy/components/EnergyAreaTileError'
@@ -278,6 +279,13 @@ const INITIAL_BUILDING_INFO_SHELL_STATE: BuildingInfoShellState = {
 
 const EnergyHomePage = ({ locale: localeProp }: EnergyHomePageProps) => {
   const { t } = useTranslate('energiakartta')
+  // Shares the card's identity-scoped query; errors/loading never imply empty.
+  const savedBuildings = useSavedBuildingsList()
+  const hasSavedBuildings =
+    savedBuildings.status === 'authenticated' &&
+    savedBuildings.hasLoaded &&
+    !savedBuildings.error &&
+    savedBuildings.items.length > 0
   const params = useAppParams<{ locale?: string | string[] }>()
   const locale =
     localeProp ?? (typeof params.locale === 'string' ? params.locale : 'fi')
@@ -938,6 +946,14 @@ const EnergyHomePage = ({ locale: localeProp }: EnergyHomePageProps) => {
               lineHeight: '1.25rem',
               letterSpacing: '0.15em',
               textTransform: 'uppercase',
+              ...(hasSavedBuildings && {
+                position: 'absolute',
+                width: '1px',
+                height: '1px',
+                overflow: 'hidden',
+                clipPath: 'inset(50%)',
+                whiteSpace: 'nowrap',
+              }),
             }}
           >
             <TText keyName="sidebar.front_page.heading" ns="energiakartta" />
@@ -947,7 +963,9 @@ const EnergyHomePage = ({ locale: localeProp }: EnergyHomePageProps) => {
             component="p"
             sx={{
               m: 0,
-              mt: { mobile: '3rem', desktop: '3.75rem' },
+              mt: hasSavedBuildings
+                ? { mobile: '2.375rem', desktop: '1rem' }
+                : { mobile: '3rem', desktop: '3.75rem' },
               maxWidth: { mobile: '100%', desktop: '18.1875rem' },
               color: '#111111',
               fontSize: '0.75rem',
@@ -964,7 +982,9 @@ const EnergyHomePage = ({ locale: localeProp }: EnergyHomePageProps) => {
 
           <Box
             sx={{
-              mt: { mobile: '4rem', desktop: '6.875rem' },
+              mt: hasSavedBuildings
+                ? '4.125rem'
+                : { mobile: '4rem', desktop: '6.875rem' },
               display: 'flex',
               flexDirection: 'column',
               gap: '2.25rem',

@@ -1,0 +1,3228 @@
+{
+  "feature": "F107.3.2-live-auth-and-owner-collection-acceptance",
+  "recorded_at": "2026-10-29T19:46:20.880759+00:00",
+  "feature_status": "INCOMPLETE; no review or feature completion commit",
+  "evidence_policy": "PASS is limited to the named observed subcase and its method. controlled-fault is not a genuine backend permission/provider-outage/expiry result. Historical failed harness assertions remain FAIL and are explained, not promoted to product failures or deleted.",
+  "runtime_doctor": {
+    "run": "20261029-185612-160107-runtime_doctor-F107.3.2-live-auth-and-owner-collection-acceptance",
+    "caller_session": 14713,
+    "exit_code": 143,
+    "exit_json_present": false,
+    "new_completed_report": false,
+    "verdict": "incomplete invocation; no current runtime verdict"
+  },
+  "status_only_observations": {
+    "observed_at": "2026-10-29T19:02:22Z",
+    "kind": "actual-local",
+    "frontend_route_status": 200,
+    "state_readiness_status": 200,
+    "state_no_store": true,
+    "missing_bearer_status": 401,
+    "missing_bearer_no_store": true
+  },
+  "final_runner_sha256": "0ea429877caca3629b254f4dc9b1712786d44996033cd1842d275d2f76727b12",
+  "runs": [
+    {
+      "branch": "energiakartta",
+      "frontend_commit": "fec68d2a60abf6a1ae626d53f278f8e883e971dd",
+      "recorded_base": "95e24d757fef470103b2037576641e79f294e497",
+      "backend_source": "a089e350f174b96e0c18daafaafad91b76dbfbe7",
+      "backend_source_basis": "supplied runtime handoff; separate process corroboration required",
+      "app": "http://localhost:6900",
+      "api": "http://localhost:6903",
+      "topology": "browser-direct; literal dot keys use same-origin bridge",
+      "owner": "populated-owner",
+      "viewport": {
+        "width": 1440,
+        "height": 1080
+      },
+      "cases": [
+        {
+          "id": "AUTH-CANCEL",
+          "observed_at": "2026-10-29T19:01:37.083Z",
+          "kind": "actual-local",
+          "expected": "Keyboard opens real provider; duplicate activation disabled; close permits retry",
+          "facts": {
+            "realProvider": true,
+            "disabled": true,
+            "cancellationFeedback": true,
+            "privateContentAbsent": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "AUTH-LOGIN",
+          "observed_at": "2026-10-29T19:01:51.316Z",
+          "kind": "actual-local",
+          "expected": "Real ordinary-owner login returns to Energy home and exact provider subject",
+          "facts": {
+            "userinfo200": true,
+            "exactSubject": true,
+            "intendedHome": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "JOURNEY-SEQUENCE",
+          "observed_at": "2026-10-29T19:01:57.149Z",
+          "kind": "actual-local",
+          "expected": "Saved-card tip precedes reachable account tip; previous/next and completion work",
+          "status": "FAIL",
+          "error": "bounded interaction timeout",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "HOME",
+          "observed_at": "2026-10-29T19:02:22.299Z",
+          "kind": "actual-local",
+          "expected": "Successful collection establishes honest loaded count or empty state",
+          "facts": {
+            "expectedCountVisible": true,
+            "cardWidth320": true,
+            "noHorizontalOverflow": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "COLLECTION",
+          "observed_at": "2026-10-29T19:02:23.253Z",
+          "kind": "actual-local",
+          "expected": "Collection keeps loaded server order and shares the home query",
+          "facts": {
+            "expectedRows": true,
+            "sharedFirstRequest": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "PAGINATION",
+          "observed_at": "2026-10-29T19:02:25.026Z",
+          "kind": "actual-local",
+          "expected": "Next page uses exact cursor; 20+3 unique ordered rows; exhausted action disappears",
+          "facts": {
+            "disabledDuringRead": true,
+            "exactlyOneNextRead": true,
+            "cursorUnchanged": true,
+            "unique": true,
+            "sorted": false,
+            "exhausted": true,
+            "actionAbsent": true
+          },
+          "status": "FAIL",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "PAGES-RESTART",
+          "observed_at": "2026-10-29T19:02:46.076Z",
+          "kind": "actual-local",
+          "expected": "Refresh drops old cursor chain and starts at page one",
+          "facts": {
+            "oneFirstPage": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "DETAIL-ROW",
+          "observed_at": "2026-10-29T19:02:57.303Z",
+          "kind": "actual-local",
+          "expected": "Real row opens exact canonical key; personal and historical provenance remain distinct",
+          "status": "FAIL",
+          "error": "assertion or interaction failed",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "DETAIL-RELOAD",
+          "observed_at": "2026-10-29T19:02:57.347Z",
+          "kind": "actual-local",
+          "expected": "Reload and back/forward preserve same saved identity, personal values and tag",
+          "status": "FAIL",
+          "error": "assertion or interaction failed",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "TRANSPORT",
+          "observed_at": "2026-10-29T19:03:42.990Z",
+          "kind": "actual-local",
+          "expected": "Actual browser-direct reads use Bearer, no cookies, whole encoding and private no-store/visible ETag",
+          "status": "FAIL",
+          "error": "assertion or interaction failed",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "REAL-READ-ERRORS",
+          "observed_at": "2026-10-29T19:03:42.999Z",
+          "kind": "actual-local",
+          "expected": "Safe malformed cursor is422 and absent owner key404; both no-store",
+          "facts": {
+            "invalid422": true,
+            "invalidNoStore": true,
+            "missing404": true,
+            "missingNoStore": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "NEW-SESSION",
+          "observed_at": "2026-10-29T19:03:43.417Z",
+          "kind": "actual-local",
+          "expected": "Sign-out invalidates core; genuinely new real session rereads unchanged approved state",
+          "status": "FAIL",
+          "error": "assertion or interaction failed",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "STORAGE",
+          "observed_at": "2026-10-29T19:03:58.488Z",
+          "kind": "actual-local",
+          "expected": "Only UI journey metadata persists; no private response operands in web storage",
+          "facts": {
+            "noKeys": true,
+            "noBearer": true,
+            "noRowsOrTags": true,
+            "noCursors": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        }
+      ],
+      "diagnostics": {
+        "page_errors": 0,
+        "console_errors": 3,
+        "private_failed_requests": 0,
+        "private_mutations": 0
+      },
+      "evidence": ".codex-orch/features/F107.3.2-live-auth-and-owner-collection-acceptance/local-coder-desktop-20261029/results.json",
+      "run_id": "local-coder-desktop-20261029",
+      "interpretation": "Initial harness: previous-page control incorrectly assumed for single-page tips; response history included refreshed page-one copies; row selector used a Node-undefined location; manual probes polluted fetch-option spy. These failures are preserved, not product-defect claims."
+    },
+    {
+      "branch": "energiakartta",
+      "frontend_commit": "fec68d2a60abf6a1ae626d53f278f8e883e971dd",
+      "recorded_base": "95e24d757fef470103b2037576641e79f294e497",
+      "backend_source": "a089e350f174b96e0c18daafaafad91b76dbfbe7",
+      "backend_source_basis": "supplied runtime handoff; separate process corroboration required",
+      "app": "http://localhost:6900",
+      "api": "http://localhost:6903",
+      "topology": "browser-direct; literal dot keys use same-origin bridge",
+      "owner": "empty-owner",
+      "viewport": {
+        "width": 1440,
+        "height": 1080
+      },
+      "cases": [
+        {
+          "id": "AUTH-CANCEL",
+          "observed_at": "2026-10-29T19:06:32.005Z",
+          "kind": "actual-local",
+          "expected": "Keyboard opens real provider; duplicate activation disabled; close permits retry",
+          "facts": {
+            "realProvider": true,
+            "disabled": true,
+            "cancellationFeedback": true,
+            "privateContentAbsent": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "empty-owner"
+          ]
+        },
+        {
+          "id": "AUTH-LOGIN",
+          "observed_at": "2026-10-29T19:06:55.402Z",
+          "kind": "actual-local",
+          "expected": "Real ordinary-owner login returns to Energy home and exact provider subject",
+          "facts": {
+            "userinfo200": true,
+            "exactSubject": true,
+            "intendedHome": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "empty-owner"
+          ]
+        },
+        {
+          "id": "JOURNEY-SEQUENCE",
+          "observed_at": "2026-10-29T19:07:05.285Z",
+          "kind": "actual-local",
+          "expected": "Saved-card tip precedes reachable account tip; keyboard next and completion work",
+          "facts": {
+            "sequential": true,
+            "keyboardCompletion": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "empty-owner"
+          ]
+        },
+        {
+          "id": "HOME",
+          "observed_at": "2026-10-29T19:07:06.614Z",
+          "kind": "actual-local",
+          "expected": "Successful collection establishes honest loaded count or empty state",
+          "facts": {
+            "expectedCountVisible": true,
+            "cardWidth320": true,
+            "noHorizontalOverflow": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "empty-owner"
+          ]
+        },
+        {
+          "id": "COLLECTION",
+          "observed_at": "2026-10-29T19:07:08.648Z",
+          "kind": "actual-local",
+          "expected": "Collection keeps loaded server order and shares the home query",
+          "facts": {
+            "expectedRows": true,
+            "sharedFirstRequest": false
+          },
+          "status": "FAIL",
+          "owner_labels": [
+            "empty-owner"
+          ]
+        },
+        {
+          "id": "STORAGE",
+          "observed_at": "2026-10-29T19:07:11.071Z",
+          "kind": "actual-local",
+          "expected": "Only UI journey metadata persists; no private response operands in web storage",
+          "facts": {
+            "noKeys": true,
+            "noBearer": true,
+            "noRowsOrTags": true,
+            "noCursors": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "empty-owner"
+          ]
+        }
+      ],
+      "diagnostics": {
+        "page_errors": 0,
+        "console_errors": 0,
+        "private_failed_requests": 0,
+        "private_mutations": 0
+      },
+      "evidence": ".codex-orch/features/F107.3.2-live-auth-and-owner-collection-acceptance/local-coder-desktop-empty-20261029/results.json",
+      "run_id": "local-coder-desktop-empty-20261029",
+      "interpretation": "Collection response observer had not finished when immediate empty UI was checked; later runner awaits the observer. Empty UI itself was observed."
+    },
+    {
+      "branch": "energiakartta",
+      "frontend_commit": "fec68d2a60abf6a1ae626d53f278f8e883e971dd",
+      "recorded_base": "95e24d757fef470103b2037576641e79f294e497",
+      "backend_source": "a089e350f174b96e0c18daafaafad91b76dbfbe7",
+      "backend_source_basis": "supplied runtime handoff; separate process corroboration required",
+      "app": "http://localhost:6900",
+      "api": "http://localhost:6903",
+      "topology": "browser-direct; literal dot keys use same-origin bridge",
+      "owner": "populated-owner",
+      "viewport": {
+        "width": 1440,
+        "height": 1080
+      },
+      "cases": [
+        {
+          "id": "AUTH-CANCEL",
+          "observed_at": "2026-10-29T19:10:15.484Z",
+          "kind": "actual-local",
+          "expected": "Keyboard opens real provider; duplicate activation disabled; close permits retry",
+          "status": "FAIL",
+          "error": "assertion or interaction failed",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "AUTH-LOGIN",
+          "observed_at": "2026-10-29T19:10:27.664Z",
+          "kind": "actual-local",
+          "expected": "Real ordinary-owner login returns to Energy home and exact provider subject",
+          "facts": {
+            "userinfo200": true,
+            "exactSubject": true,
+            "intendedHome": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "JOURNEY-SEQUENCE",
+          "observed_at": "2026-10-29T19:10:38.415Z",
+          "kind": "actual-local",
+          "expected": "Saved-card tip precedes reachable account tip; keyboard next and completion work",
+          "facts": {
+            "sequential": true,
+            "keyboardCompletion": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "HOME",
+          "observed_at": "2026-10-29T19:10:38.900Z",
+          "kind": "actual-local",
+          "expected": "Successful collection establishes honest loaded count or empty state",
+          "facts": {
+            "expectedCountVisible": true,
+            "cardWidth320": true,
+            "noHorizontalOverflow": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "COLLECTION",
+          "observed_at": "2026-10-29T19:10:49.547Z",
+          "kind": "actual-local",
+          "expected": "Collection exposes the home query data; successful empty differs from error",
+          "facts": {
+            "expectedRows": true,
+            "successfulReadObserved": true,
+            "firstPageResponsesObserved": 1
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "PAGINATION",
+          "observed_at": "2026-10-29T19:10:50.923Z",
+          "kind": "actual-local",
+          "expected": "Next page uses exact cursor; 20+3 unique ordered rows; exhausted action disappears",
+          "facts": {
+            "disabledDuringRead": true,
+            "exactlyOneNextRead": true,
+            "cursorUnchanged": true,
+            "unique": true,
+            "sorted": true,
+            "uiOrderMatches": true,
+            "exhausted": true,
+            "actionAbsent": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "PAGES-RESTART",
+          "observed_at": "2026-10-29T19:11:12.246Z",
+          "kind": "actual-local",
+          "expected": "Refresh drops old cursor chain and starts at page one",
+          "facts": {
+            "oneFirstPage": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "DETAIL-ROW",
+          "observed_at": "2026-10-29T19:11:23.347Z",
+          "kind": "actual-local",
+          "expected": "Real row opens exact canonical key; personal and historical provenance remain distinct",
+          "facts": {
+            "status200": true,
+            "exactKey": true,
+            "historicalOnly": true,
+            "explicitNull": true,
+            "personal42": true,
+            "strongTag": true,
+            "noStore": true,
+            "historyLabel": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "DETAIL-RELOAD",
+          "observed_at": "2026-10-29T19:11:51.330Z",
+          "kind": "actual-local",
+          "expected": "Reload and back/forward preserve same saved identity, personal values and tag",
+          "status": "FAIL",
+          "error": "assertion or interaction failed",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "TRANSPORT",
+          "observed_at": "2026-10-29T19:12:37.417Z",
+          "kind": "actual-local",
+          "expected": "Actual browser-direct reads use Bearer, no cookies, whole encoding and private no-store/visible ETag",
+          "facts": {
+            "bearer": true,
+            "noCookie": true,
+            "exactEncoding": true,
+            "noStore": true,
+            "tagExposed": true,
+            "allowedActualOrigin": true,
+            "exposesTag": true,
+            "browserFetchOptions": true,
+            "noAge": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "REAL-READ-ERRORS",
+          "observed_at": "2026-10-29T19:12:45.098Z",
+          "kind": "actual-local",
+          "expected": "Safe malformed cursor is422 and absent owner key404; both no-store",
+          "facts": {
+            "invalid422": true,
+            "invalidNoStore": true,
+            "missing404": true,
+            "missingNoStore": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "FAULT-DETAIL-503",
+          "observed_at": "2026-10-29T19:12:47.337Z",
+          "kind": "controlled-fault",
+          "expected": "Distinct error feedback; only recoverable failure retains explicitly stale detail",
+          "status": "FAIL",
+          "error": "assertion or interaction failed",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "FAULT-DETAIL-403",
+          "observed_at": "2026-10-29T19:12:53.896Z",
+          "kind": "controlled-fault",
+          "expected": "Distinct error feedback; only recoverable failure retains explicitly stale detail",
+          "status": "FAIL",
+          "error": "assertion or interaction failed",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "FAULT-DETAIL-404",
+          "observed_at": "2026-10-29T19:13:10.073Z",
+          "kind": "controlled-fault",
+          "expected": "Distinct error feedback; only recoverable failure retains explicitly stale detail",
+          "status": "FAIL",
+          "error": "assertion or interaction failed",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "FAULT-DETAIL-422",
+          "observed_at": "2026-10-29T19:13:26.093Z",
+          "kind": "controlled-fault",
+          "expected": "Distinct error feedback; only recoverable failure retains explicitly stale detail",
+          "status": "FAIL",
+          "error": "assertion or interaction failed",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "FAULT-DETAIL-200",
+          "observed_at": "2026-10-29T19:13:42.108Z",
+          "kind": "controlled-fault",
+          "expected": "Distinct error feedback; only recoverable failure retains explicitly stale detail",
+          "status": "FAIL",
+          "error": "assertion or interaction failed",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "FAULT-PAGE-FAILURE",
+          "observed_at": "2026-10-29T19:13:58.265Z",
+          "kind": "controlled-fault",
+          "expected": "Later page503 retains current-owner20; invalid cursor422 restarts at page one",
+          "status": "FAIL",
+          "error": "assertion or interaction failed",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "NEW-SESSION",
+          "observed_at": "2026-10-29T19:14:45.082Z",
+          "kind": "actual-local",
+          "expected": "Sign-out invalidates core; genuinely new real session rereads unchanged approved state",
+          "facts": {
+            "signout200": true,
+            "userinfo401": true,
+            "newSession": true,
+            "sameIdentity": true,
+            "sameRevision": true,
+            "sameTag": true,
+            "samePersonal": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "RACE-NEXT-PAGE-A-B",
+          "observed_at": "2026-10-29T19:15:36.908Z",
+          "kind": "actual-local",
+          "expected": "Hold actual A page two, sign out and log in B in the same context, then release A",
+          "facts": {
+            "actualHeld200": true,
+            "actualBSubject": true,
+            "noAPayload": true,
+            "BRemainsEmpty": true,
+            "crossOwner404": true,
+            "noStore": true,
+            "outgoingDelivery": "response released; no outgoing data rendered"
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner",
+            "empty-owner"
+          ]
+        },
+        {
+          "id": "STORAGE",
+          "observed_at": "2026-10-29T19:16:50.063Z",
+          "kind": "actual-local",
+          "expected": "Only UI journey metadata persists; no private response operands in web storage",
+          "facts": {
+            "noKeys": true,
+            "noBearer": true,
+            "noRowsOrTags": true,
+            "noCursors": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        }
+      ],
+      "diagnostics": {
+        "page_errors": 0,
+        "console_errors": 10,
+        "private_failed_requests": 1,
+        "private_mutations": 0
+      },
+      "evidence": ".codex-orch/features/F107.3.2-live-auth-and-owner-collection-acceptance/local-coder-desktop-final-20261029/results.json",
+      "run_id": "local-coder-desktop-final-20261029",
+      "interpretation": "Historical directory name is not a final acceptance verdict. Controlled errors used the old alert-child locator; cancellation/reload assertions timed out in this concurrent run. Subsequent focused errors and independent reload reads distinguish evidence."
+    },
+    {
+      "branch": "energiakartta",
+      "frontend_commit": "fec68d2a60abf6a1ae626d53f278f8e883e971dd",
+      "recorded_base": "95e24d757fef470103b2037576641e79f294e497",
+      "backend_source": "a089e350f174b96e0c18daafaafad91b76dbfbe7",
+      "backend_source_basis": "supplied runtime handoff; separate process corroboration required",
+      "app": "http://localhost:6900",
+      "api": "http://localhost:6903",
+      "topology": "browser-direct; literal dot keys use same-origin bridge",
+      "owner": "populated-owner",
+      "viewport": {
+        "width": 1440,
+        "height": 1080
+      },
+      "cases": [
+        {
+          "id": "AUTH-CANCEL",
+          "observed_at": "2026-10-29T19:04:41.379Z",
+          "kind": "actual-local",
+          "expected": "Keyboard opens real provider; duplicate activation disabled; close permits retry",
+          "facts": {
+            "realProvider": true,
+            "disabled": true,
+            "cancellationFeedback": true,
+            "privateContentAbsent": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "AUTH-LOGIN",
+          "observed_at": "2026-10-29T19:04:50.307Z",
+          "kind": "actual-local",
+          "expected": "Real ordinary-owner login returns to Energy home and exact provider subject",
+          "facts": {
+            "userinfo200": true,
+            "exactSubject": true,
+            "intendedHome": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "JOURNEY-SEQUENCE",
+          "observed_at": "2026-10-29T19:04:57.385Z",
+          "kind": "actual-local",
+          "expected": "Saved-card tip precedes reachable account tip; keyboard next and completion work",
+          "facts": {
+            "sequential": true,
+            "keyboardCompletion": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "HOME",
+          "observed_at": "2026-10-29T19:04:57.709Z",
+          "kind": "actual-local",
+          "expected": "Successful collection establishes honest loaded count or empty state",
+          "facts": {
+            "expectedCountVisible": true,
+            "cardWidth320": true,
+            "noHorizontalOverflow": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "COLLECTION",
+          "observed_at": "2026-10-29T19:05:09.408Z",
+          "kind": "actual-local",
+          "expected": "Collection keeps loaded server order and shares the home query",
+          "facts": {
+            "expectedRows": true,
+            "sharedFirstRequest": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "PAGINATION",
+          "observed_at": "2026-10-29T19:05:10.438Z",
+          "kind": "actual-local",
+          "expected": "Next page uses exact cursor; 20+3 unique ordered rows; exhausted action disappears",
+          "facts": {
+            "disabledDuringRead": true,
+            "exactlyOneNextRead": true,
+            "cursorUnchanged": true,
+            "unique": true,
+            "sorted": false,
+            "exhausted": true,
+            "actionAbsent": true
+          },
+          "status": "FAIL",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "PAGES-RESTART",
+          "observed_at": "2026-10-29T19:05:31.823Z",
+          "kind": "actual-local",
+          "expected": "Refresh drops old cursor chain and starts at page one",
+          "facts": {
+            "oneFirstPage": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "DETAIL-ROW",
+          "observed_at": "2026-10-29T19:05:42.834Z",
+          "kind": "actual-local",
+          "expected": "Real row opens exact canonical key; personal and historical provenance remain distinct",
+          "facts": {
+            "status200": true,
+            "exactKey": true,
+            "historicalOnly": true,
+            "explicitNull": true,
+            "personal42": true,
+            "strongTag": true,
+            "noStore": true,
+            "historyLabel": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "DETAIL-RELOAD",
+          "observed_at": "2026-10-29T19:06:06.188Z",
+          "kind": "actual-local",
+          "expected": "Reload and back/forward preserve same saved identity, personal values and tag",
+          "facts": {
+            "sameIdentity": true,
+            "sameRevision": true,
+            "samePersonal": true,
+            "sameTag": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "TRANSPORT",
+          "observed_at": "2026-10-29T19:06:42.574Z",
+          "kind": "actual-local",
+          "expected": "Actual browser-direct reads use Bearer, no cookies, whole encoding and private no-store/visible ETag",
+          "facts": {
+            "bearer": true,
+            "noCookie": true,
+            "exactEncoding": true,
+            "noStore": true,
+            "tagExposed": true,
+            "browserFetchOptions": false,
+            "noAge": true
+          },
+          "status": "FAIL",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "REAL-READ-ERRORS",
+          "observed_at": "2026-10-29T19:06:42.641Z",
+          "kind": "actual-local",
+          "expected": "Safe malformed cursor is422 and absent owner key404; both no-store",
+          "facts": {
+            "invalid422": true,
+            "invalidNoStore": true,
+            "missing404": true,
+            "missingNoStore": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "NEW-SESSION",
+          "observed_at": "2026-10-29T19:06:43.570Z",
+          "kind": "actual-local",
+          "expected": "Sign-out invalidates core; genuinely new real session rereads unchanged approved state",
+          "facts": {
+            "signout200": true,
+            "userinfo401": true,
+            "newSession": true,
+            "sameIdentity": true,
+            "sameRevision": true,
+            "sameTag": true,
+            "samePersonal": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "STORAGE",
+          "observed_at": "2026-10-29T19:07:32.796Z",
+          "kind": "actual-local",
+          "expected": "Only UI journey metadata persists; no private response operands in web storage",
+          "facts": {
+            "noKeys": true,
+            "noBearer": true,
+            "noRowsOrTags": true,
+            "noCursors": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        }
+      ],
+      "diagnostics": {
+        "page_errors": 0,
+        "console_errors": 3,
+        "private_failed_requests": 0,
+        "private_mutations": 0
+      },
+      "evidence": ".codex-orch/features/F107.3.2-live-auth-and-owner-collection-acceptance/local-coder-desktop-retry-20261029/results.json",
+      "run_id": "local-coder-desktop-retry-20261029",
+      "interpretation": "Ordering check still concatenated refreshed page-one copies. Manual probes still polluted fetch-option spy. Later cursor-chain and production-only spy checks replace those assertions."
+    },
+    {
+      "branch": "energiakartta",
+      "frontend_commit": "fec68d2a60abf6a1ae626d53f278f8e883e971dd",
+      "recorded_base": "95e24d757fef470103b2037576641e79f294e497",
+      "backend_source": "a089e350f174b96e0c18daafaafad91b76dbfbe7",
+      "backend_source_basis": "supplied runtime handoff; separate process corroboration required",
+      "app": "http://localhost:6900",
+      "api": "http://localhost:6903",
+      "topology": "browser-direct; literal dot keys use same-origin bridge",
+      "owner": "populated-owner",
+      "viewport": {
+        "width": 1440,
+        "height": 1080
+      },
+      "cases": [
+        {
+          "id": "AUTH-LOGIN",
+          "observed_at": "2026-10-29T19:18:28.592Z",
+          "kind": "actual-local",
+          "expected": "Real ordinary-owner login returns to Energy home and exact provider subject",
+          "facts": {
+            "userinfo200": true,
+            "exactSubject": true,
+            "intendedHome": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "FAULT-DETAIL-503",
+          "observed_at": "2026-10-29T19:19:08.520Z",
+          "kind": "controlled-fault",
+          "expected": "Distinct error feedback; only recoverable failure retains explicitly stale detail",
+          "facts": {
+            "correctFeedback": true,
+            "correctRetention": true,
+            "explicitStale": true,
+            "noEmpty": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "FAULT-DETAIL-403",
+          "observed_at": "2026-10-29T19:19:09.253Z",
+          "kind": "controlled-fault",
+          "expected": "Distinct error feedback; only recoverable failure retains explicitly stale detail",
+          "facts": {
+            "correctFeedback": true,
+            "correctRetention": true,
+            "explicitStale": true,
+            "noEmpty": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "FAULT-DETAIL-404",
+          "observed_at": "2026-10-29T19:19:20.470Z",
+          "kind": "controlled-fault",
+          "expected": "Distinct error feedback; only recoverable failure retains explicitly stale detail",
+          "facts": {
+            "correctFeedback": true,
+            "correctRetention": true,
+            "explicitStale": true,
+            "noEmpty": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "FAULT-DETAIL-422",
+          "observed_at": "2026-10-29T19:19:31.500Z",
+          "kind": "controlled-fault",
+          "expected": "Distinct error feedback; only recoverable failure retains explicitly stale detail",
+          "facts": {
+            "correctFeedback": true,
+            "correctRetention": true,
+            "explicitStale": true,
+            "noEmpty": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "FAULT-DETAIL-200",
+          "observed_at": "2026-10-29T19:19:43.010Z",
+          "kind": "controlled-fault",
+          "expected": "Distinct error feedback; only recoverable failure retains explicitly stale detail",
+          "facts": {
+            "correctFeedback": true,
+            "correctRetention": true,
+            "explicitStale": true,
+            "noEmpty": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "FAULT-DETAIL-0",
+          "observed_at": "2026-10-29T19:19:54.465Z",
+          "kind": "controlled-fault",
+          "expected": "Distinct error feedback; only recoverable failure retains explicitly stale detail",
+          "facts": {
+            "correctFeedback": true,
+            "correctRetention": true,
+            "explicitStale": true,
+            "noEmpty": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "FAULT-DETAIL-missing-tag",
+          "observed_at": "2026-10-29T19:20:05.704Z",
+          "kind": "controlled-fault",
+          "expected": "Distinct error feedback; only recoverable failure retains explicitly stale detail",
+          "facts": {
+            "correctFeedback": true,
+            "correctRetention": true,
+            "explicitStale": true,
+            "noEmpty": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "GUARDED-REAL-401-REFRESH",
+          "observed_at": "2026-10-29T19:20:28.314Z",
+          "kind": "controlled-fault",
+          "expected": "One controlled missing-Bearer request yields real401; real core refresh and a single successful GET retry",
+          "facts": {
+            "actual401": true,
+            "exactlyTwoGets": false,
+            "actualRefresh200": true,
+            "tokenRotated": true,
+            "recoveredDetail": true
+          },
+          "status": "FAIL",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "FAULT-PAGE-FAILURE",
+          "observed_at": "2026-10-29T19:20:51.559Z",
+          "kind": "controlled-fault",
+          "expected": "Later page503 retains current-owner20; invalid cursor422 restarts at page one",
+          "facts": {
+            "retained20": true,
+            "invalidCursorFeedback": true,
+            "restartPageOne": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "STORAGE",
+          "observed_at": "2026-10-29T19:21:42.991Z",
+          "kind": "actual-local",
+          "expected": "Only UI journey metadata persists; no private response operands in web storage",
+          "facts": {
+            "noKeys": true,
+            "noBearer": true,
+            "noRowsOrTags": true,
+            "noCursors": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        }
+      ],
+      "diagnostics": {
+        "page_errors": 0,
+        "console_errors": 8,
+        "private_failed_requests": 1,
+        "private_mutations": 0
+      },
+      "evidence": ".codex-orch/features/F107.3.2-live-auth-and-owner-collection-acceptance/local-coder-errors-final-20261029/results.json",
+      "run_id": "local-coder-errors-final-20261029",
+      "interpretation": "Controlled error/later-page cases pass. The combined guarded-refresh observation included additional reads; a clean focused refresh run separately proves exactly two GET attempts. Directory name is not feature GO."
+    },
+    {
+      "branch": "energiakartta",
+      "frontend_commit": "fec68d2a60abf6a1ae626d53f278f8e883e971dd",
+      "recorded_base": "95e24d757fef470103b2037576641e79f294e497",
+      "backend_source": "a089e350f174b96e0c18daafaafad91b76dbfbe7",
+      "backend_source_basis": "supplied runtime handoff; separate process corroboration required",
+      "app": "http://localhost:6900",
+      "api": "http://localhost:6903",
+      "topology": "browser-direct; literal dot keys use same-origin bridge",
+      "owner": "populated-owner",
+      "viewport": {
+        "width": 1440,
+        "height": 1080
+      },
+      "cases": [
+        {
+          "id": "AUTH-LOGIN",
+          "observed_at": "2026-10-29T19:14:13.467Z",
+          "kind": "actual-local",
+          "expected": "Real ordinary-owner login returns to Energy home and exact provider subject",
+          "facts": {
+            "userinfo200": true,
+            "exactSubject": true,
+            "intendedHome": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "FAULT-DETAIL-503",
+          "observed_at": "2026-10-29T19:15:08.633Z",
+          "kind": "controlled-fault",
+          "expected": "Distinct error feedback; only recoverable failure retains explicitly stale detail",
+          "status": "FAIL",
+          "error": "assertion or interaction failed",
+          "feedback": [
+            "temporarily unavailable",
+            "could not be verified"
+          ],
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "FAULT-DETAIL-403",
+          "observed_at": "2026-10-29T19:15:15.638Z",
+          "kind": "controlled-fault",
+          "expected": "Distinct error feedback; only recoverable failure retains explicitly stale detail",
+          "status": "FAIL",
+          "error": "assertion or interaction failed",
+          "feedback": [],
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "FAULT-DETAIL-404",
+          "observed_at": "2026-10-29T19:15:32.025Z",
+          "kind": "controlled-fault",
+          "expected": "Distinct error feedback; only recoverable failure retains explicitly stale detail",
+          "status": "FAIL",
+          "error": "assertion or interaction failed",
+          "feedback": [],
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "FAULT-DETAIL-422",
+          "observed_at": "2026-10-29T19:15:48.886Z",
+          "kind": "controlled-fault",
+          "expected": "Distinct error feedback; only recoverable failure retains explicitly stale detail",
+          "status": "FAIL",
+          "error": "assertion or interaction failed",
+          "feedback": [],
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "FAULT-DETAIL-200",
+          "observed_at": "2026-10-29T19:16:06.458Z",
+          "kind": "controlled-fault",
+          "expected": "Distinct error feedback; only recoverable failure retains explicitly stale detail",
+          "status": "FAIL",
+          "error": "assertion or interaction failed",
+          "feedback": [],
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "FAULT-PAGE-FAILURE",
+          "observed_at": "2026-10-29T19:16:26.601Z",
+          "kind": "controlled-fault",
+          "expected": "Later page503 retains current-owner20; invalid cursor422 restarts at page one",
+          "status": "FAIL",
+          "error": "assertion or interaction failed",
+          "feedback": [
+            "temporarily unavailable"
+          ],
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "STORAGE",
+          "observed_at": "2026-10-29T19:17:16.488Z",
+          "kind": "actual-local",
+          "expected": "Only UI journey metadata persists; no private response operands in web storage",
+          "facts": {
+            "noKeys": true,
+            "noBearer": true,
+            "noRowsOrTags": true,
+            "noCursors": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        }
+      ],
+      "diagnostics": {
+        "page_errors": 0,
+        "console_errors": 6,
+        "private_failed_requests": 0,
+        "private_mutations": 0
+      },
+      "evidence": ".codex-orch/features/F107.3.2-live-auth-and-owner-collection-acceptance/local-coder-errors-retry-20261029/results.json",
+      "run_id": "local-coder-errors-retry-20261029",
+      "interpretation": "Diagnostic harness preserved standard-feedback categories, confirming the alert-child locator issue; fixed with alert text containment."
+    },
+    {
+      "branch": "energiakartta",
+      "frontend_commit": "fec68d2a60abf6a1ae626d53f278f8e883e971dd",
+      "recorded_base": "95e24d757fef470103b2037576641e79f294e497",
+      "backend_source": "a089e350f174b96e0c18daafaafad91b76dbfbe7",
+      "backend_source_basis": "supplied runtime handoff; separate process corroboration required",
+      "runner_sha256": "f6fd0db149d77a8e2042f260e51bc4a21775617041ab35bce8bfff0dfdab359a",
+      "app": "http://localhost:6900",
+      "api": "http://localhost:6903",
+      "topology": "browser-direct; literal dot keys use same-origin bridge",
+      "owner": "empty-owner",
+      "viewport": {
+        "width": 1440,
+        "height": 1080
+      },
+      "cases": [
+        {
+          "id": "AUTH-LOGIN",
+          "observed_at": "2026-10-29T19:31:30.580Z",
+          "kind": "actual-local",
+          "expected": "Real ordinary-owner login returns to Energy home and exact provider subject",
+          "facts": {
+            "authorizationObserved": false,
+            "userinfo200": true,
+            "exactSubject": true,
+            "intendedHome": true
+          },
+          "status": "FAIL",
+          "owner_labels": [
+            "empty-owner"
+          ]
+        },
+        {
+          "id": "JOURNEY-SEQUENCE",
+          "observed_at": "2026-10-29T19:31:54.575Z",
+          "kind": "actual-local",
+          "expected": "Saved-card tip precedes reachable account tip; keyboard next and completion work",
+          "facts": {
+            "sequential": true,
+            "keyboardCompletion": true,
+            "accountFocused": true,
+            "completedDoesNotReplayAfterReload": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "empty-owner"
+          ]
+        },
+        {
+          "id": "HOME",
+          "observed_at": "2026-10-29T19:32:05.467Z",
+          "kind": "actual-local",
+          "expected": "Successful collection establishes honest loaded count or empty state",
+          "facts": {
+            "expectedCountVisible": true,
+            "cardWidth320": true,
+            "noHorizontalOverflow": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "empty-owner"
+          ]
+        },
+        {
+          "id": "COLLECTION",
+          "observed_at": "2026-10-29T19:32:13.925Z",
+          "kind": "actual-local",
+          "expected": "Collection exposes the home query data; successful empty differs from error",
+          "facts": {
+            "expectedRows": true,
+            "successfulReadObserved": true,
+            "firstPageResponsesObserved": 3
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "empty-owner"
+          ]
+        },
+        {
+          "id": "STORAGE",
+          "observed_at": "2026-10-29T19:32:14.569Z",
+          "kind": "actual-local",
+          "expected": "Only UI journey metadata persists; no private response operands in web storage",
+          "facts": {
+            "noKeys": true,
+            "noBearer": true,
+            "noRowsOrTags": true,
+            "noCursors": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "empty-owner"
+          ]
+        }
+      ],
+      "phase": "all",
+      "extended": false,
+      "auth_entry": "controlled popup-blocked same-window fallback",
+      "diagnostics": {
+        "page_errors": 0,
+        "console_errors": 0,
+        "private_failed_requests": 0,
+        "private_mutations": 0
+      },
+      "preflights": [
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "noStore": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "noStore": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "noStore": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        }
+      ],
+      "evidence": ".codex-orch/features/F107.3.2-live-auth-and-owner-collection-acceptance/local-coder-fallback-20261029/results.json",
+      "run_id": "local-coder-fallback-20261029",
+      "interpretation": "Real same-window login/subject/intended return succeeded, but Node response-body observation was lost during navigation. A private awaited browser binding now captures only boolean authorization facts before navigation; the subsequent fallback run passes."
+    },
+    {
+      "branch": "energiakartta",
+      "frontend_commit": "fec68d2a60abf6a1ae626d53f278f8e883e971dd",
+      "recorded_base": "95e24d757fef470103b2037576641e79f294e497",
+      "backend_source": "a089e350f174b96e0c18daafaafad91b76dbfbe7",
+      "backend_source_basis": "supplied runtime handoff; separate process corroboration required",
+      "runner_sha256": "8d0ff7b668a47a143d1311ac23d614ffae4f92dfed5aee0fb51bf3815bfb2e24",
+      "app": "http://localhost:6900",
+      "api": "http://localhost:6903",
+      "topology": "browser-direct; literal dot keys use same-origin bridge",
+      "owner": "empty-owner",
+      "viewport": {
+        "width": 1440,
+        "height": 1080
+      },
+      "cases": [
+        {
+          "id": "AUTH-LOGIN",
+          "observed_at": "2026-10-29T19:33:07.397Z",
+          "kind": "actual-local",
+          "expected": "Real ordinary-owner login returns to Energy home and exact provider subject",
+          "facts": {
+            "authorizationObserved": true,
+            "configuredIssuer": true,
+            "configuredClient": true,
+            "sandboxAudience": true,
+            "pkceS256": true,
+            "exactCallback": true,
+            "mockAuthOff": true,
+            "userinfo200": true,
+            "exactSubject": true,
+            "intendedHome": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "empty-owner"
+          ]
+        },
+        {
+          "id": "JOURNEY-SEQUENCE",
+          "observed_at": "2026-10-29T19:33:25.643Z",
+          "kind": "actual-local",
+          "expected": "Saved-card tip precedes reachable account tip; keyboard next and completion work",
+          "facts": {
+            "sequential": true,
+            "keyboardCompletion": true,
+            "accountFocused": true,
+            "completedDoesNotReplayAfterReload": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "empty-owner"
+          ]
+        },
+        {
+          "id": "HOME",
+          "observed_at": "2026-10-29T19:33:39.442Z",
+          "kind": "actual-local",
+          "expected": "Successful collection establishes honest loaded count or empty state",
+          "facts": {
+            "expectedCountVisible": true,
+            "cardWidth320": true,
+            "noHorizontalOverflow": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "empty-owner"
+          ]
+        },
+        {
+          "id": "COLLECTION",
+          "observed_at": "2026-10-29T19:33:41.828Z",
+          "kind": "actual-local",
+          "expected": "Collection exposes the home query data; successful empty differs from error",
+          "facts": {
+            "expectedRows": true,
+            "successfulReadObserved": true,
+            "firstPageResponsesObserved": 3
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "empty-owner"
+          ]
+        },
+        {
+          "id": "STORAGE",
+          "observed_at": "2026-10-29T19:33:47.217Z",
+          "kind": "actual-local",
+          "expected": "Only UI journey metadata persists; no private response operands in web storage",
+          "facts": {
+            "noKeys": true,
+            "noBearer": true,
+            "noRowsOrTags": true,
+            "noCursors": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "empty-owner"
+          ]
+        }
+      ],
+      "phase": "all",
+      "extended": false,
+      "auth_entry": "controlled popup-blocked same-window fallback",
+      "diagnostics": {
+        "page_errors": 0,
+        "console_errors": 0,
+        "private_failed_requests": 0,
+        "private_mutations": 0
+      },
+      "preflights": [
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "noStore": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "noStore": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "noStore": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        }
+      ],
+      "evidence": ".codex-orch/features/F107.3.2-live-auth-and-owner-collection-acceptance/local-coder-fallback-final-20261029/results.json",
+      "run_id": "local-coder-fallback-final-20261029",
+      "interpretation": "Observed coder execution; not independent review or a whole-dimension acceptance claim."
+    },
+    {
+      "branch": "energiakartta",
+      "frontend_commit": "fec68d2a60abf6a1ae626d53f278f8e883e971dd",
+      "recorded_base": "95e24d757fef470103b2037576641e79f294e497",
+      "backend_source": "a089e350f174b96e0c18daafaafad91b76dbfbe7",
+      "backend_source_basis": "supplied runtime handoff; separate process corroboration required",
+      "app": "http://localhost:6900",
+      "api": "http://localhost:6903",
+      "topology": "browser-direct; literal dot keys use same-origin bridge",
+      "owner": "empty-owner",
+      "viewport": {
+        "width": 380,
+        "height": 844
+      },
+      "cases": [
+        {
+          "id": "AUTH-CANCEL",
+          "observed_at": "2026-10-29T19:04:01.365Z",
+          "kind": "actual-local",
+          "expected": "Keyboard opens real provider; duplicate activation disabled; close permits retry",
+          "facts": {
+            "realProvider": true,
+            "disabled": true,
+            "cancellationFeedback": true,
+            "privateContentAbsent": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "empty-owner"
+          ]
+        },
+        {
+          "id": "AUTH-LOGIN",
+          "observed_at": "2026-10-29T19:04:08.613Z",
+          "kind": "actual-local",
+          "expected": "Real ordinary-owner login returns to Energy home and exact provider subject",
+          "facts": {
+            "userinfo200": true,
+            "exactSubject": true,
+            "intendedHome": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "empty-owner"
+          ]
+        },
+        {
+          "id": "JOURNEY-SEQUENCE",
+          "observed_at": "2026-10-29T19:04:13.407Z",
+          "kind": "actual-local",
+          "expected": "Saved-card tip precedes reachable account tip; keyboard next and completion work",
+          "facts": {
+            "sequential": true,
+            "keyboardCompletion": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "empty-owner"
+          ]
+        },
+        {
+          "id": "HOME",
+          "observed_at": "2026-10-29T19:04:13.672Z",
+          "kind": "actual-local",
+          "expected": "Successful collection establishes honest loaded count or empty state",
+          "facts": {
+            "expectedCountVisible": true,
+            "cardWidth320": true,
+            "noHorizontalOverflow": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "empty-owner"
+          ]
+        },
+        {
+          "id": "COLLECTION",
+          "observed_at": "2026-10-29T19:04:14.169Z",
+          "kind": "actual-local",
+          "expected": "Collection keeps loaded server order and shares the home query",
+          "facts": {
+            "expectedRows": true,
+            "sharedFirstRequest": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "empty-owner"
+          ]
+        },
+        {
+          "id": "STORAGE",
+          "observed_at": "2026-10-29T19:04:14.540Z",
+          "kind": "actual-local",
+          "expected": "Only UI journey metadata persists; no private response operands in web storage",
+          "facts": {
+            "noKeys": true,
+            "noBearer": true,
+            "noRowsOrTags": true,
+            "noCursors": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "empty-owner"
+          ]
+        }
+      ],
+      "diagnostics": {
+        "page_errors": 0,
+        "console_errors": 0,
+        "private_failed_requests": 0,
+        "private_mutations": 0
+      },
+      "evidence": ".codex-orch/features/F107.3.2-live-auth-and-owner-collection-acceptance/local-coder-mobile-empty-20261029/results.json",
+      "run_id": "local-coder-mobile-empty-20261029",
+      "interpretation": "Observed coder execution; not independent review or a whole-dimension acceptance claim."
+    },
+    {
+      "branch": "energiakartta",
+      "frontend_commit": "fec68d2a60abf6a1ae626d53f278f8e883e971dd",
+      "recorded_base": "95e24d757fef470103b2037576641e79f294e497",
+      "backend_source": "a089e350f174b96e0c18daafaafad91b76dbfbe7",
+      "backend_source_basis": "supplied runtime handoff; separate process corroboration required",
+      "runner_sha256": "f8ff122cfc4d03365505ac82b7ebd7d60af41d987169aa59ad772275f3dd7e40",
+      "app": "http://localhost:6900",
+      "api": "http://localhost:6903",
+      "topology": "browser-direct; literal dot keys use same-origin bridge",
+      "owner": "populated-owner",
+      "viewport": {
+        "width": 380,
+        "height": 844
+      },
+      "cases": [
+        {
+          "id": "AUTH-CANCEL",
+          "observed_at": "2026-10-29T19:28:23.428Z",
+          "kind": "actual-local",
+          "expected": "Keyboard opens real provider; duplicate activation disabled; close permits retry",
+          "facts": {
+            "realProvider": true,
+            "disabled": true,
+            "cancellationFeedback": true,
+            "privateContentAbsent": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "AUTH-LOGIN",
+          "observed_at": "2026-10-29T19:28:29.845Z",
+          "kind": "actual-local",
+          "expected": "Real ordinary-owner login returns to Energy home and exact provider subject",
+          "facts": {
+            "authorizationObserved": true,
+            "configuredIssuer": true,
+            "configuredClient": true,
+            "sandboxAudience": true,
+            "pkceS256": true,
+            "exactCallback": true,
+            "mockAuthOff": true,
+            "userinfo200": true,
+            "exactSubject": true,
+            "intendedHome": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "JOURNEY-SEQUENCE",
+          "observed_at": "2026-10-29T19:28:35.622Z",
+          "kind": "actual-local",
+          "expected": "Saved-card tip precedes reachable account tip; keyboard next and completion work",
+          "facts": {
+            "sequential": true,
+            "keyboardCompletion": true,
+            "accountFocused": true,
+            "completedDoesNotReplayAfterReload": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "HOME",
+          "observed_at": "2026-10-29T19:28:40.913Z",
+          "kind": "actual-local",
+          "expected": "Successful collection establishes honest loaded count or empty state",
+          "facts": {
+            "expectedCountVisible": true,
+            "cardWidth320": true,
+            "noHorizontalOverflow": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "COLLECTION",
+          "observed_at": "2026-10-29T19:28:54.656Z",
+          "kind": "actual-local",
+          "expected": "Collection exposes the home query data; successful empty differs from error",
+          "facts": {
+            "expectedRows": true,
+            "successfulReadObserved": true,
+            "firstPageResponsesObserved": 1
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "PAGINATION",
+          "observed_at": "2026-10-29T19:28:55.316Z",
+          "kind": "actual-local",
+          "expected": "Next page uses exact cursor; 20+3 unique ordered rows; exhausted action disappears",
+          "facts": {
+            "disabledDuringRead": false,
+            "exactlyOneNextRead": true,
+            "cursorUnchanged": true,
+            "unique": true,
+            "sorted": true,
+            "uiOrderMatches": true,
+            "exhausted": true,
+            "actionAbsent": true
+          },
+          "status": "FAIL",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "PAGES-RESTART",
+          "observed_at": "2026-10-29T19:29:17.146Z",
+          "kind": "actual-local",
+          "expected": "Refresh drops old cursor chain and starts at page one",
+          "facts": {
+            "oneFirstPage": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "DETAIL-ROW",
+          "observed_at": "2026-10-29T19:29:28.236Z",
+          "kind": "actual-local",
+          "expected": "Real row opens exact canonical key; personal and historical provenance remain distinct",
+          "facts": {
+            "status200": true,
+            "exactKey": true,
+            "historicalOnly": true,
+            "explicitNull": true,
+            "personal42": true,
+            "strongTag": true,
+            "noStore": true,
+            "historyLabel": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "DETAIL-RELOAD",
+          "observed_at": "2026-10-29T19:29:50.035Z",
+          "kind": "actual-local",
+          "expected": "Reload and back/forward preserve same saved identity, personal values and tag",
+          "facts": {
+            "sameIdentity": true,
+            "sameRevision": true,
+            "samePersonal": true,
+            "sameTag": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "TRANSPORT",
+          "observed_at": "2026-10-29T19:30:16.765Z",
+          "kind": "actual-local",
+          "expected": "Actual browser-direct reads use Bearer, no cookies, whole encoding and private no-store/visible ETag",
+          "facts": {
+            "bearer": true,
+            "noCookie": true,
+            "exactEncoding": true,
+            "noStore": true,
+            "tagExposed": true,
+            "allowedActualOrigin": true,
+            "exposesTag": true,
+            "browserPreflightObserved": true,
+            "browserFetchOptions": true,
+            "noAge": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "REAL-READ-ERRORS",
+          "observed_at": "2026-10-29T19:30:16.807Z",
+          "kind": "actual-local",
+          "expected": "Safe malformed cursor is422 and absent owner key404; both no-store",
+          "facts": {
+            "invalid422": true,
+            "invalidNoStore": true,
+            "missing404": true,
+            "missingNoStore": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "NEW-SESSION",
+          "observed_at": "2026-10-29T19:30:17.322Z",
+          "kind": "actual-local",
+          "expected": "Sign-out invalidates core; genuinely new real session rereads unchanged approved state",
+          "facts": {
+            "signout200": true,
+            "userinfo401": true,
+            "newSession": true,
+            "sameIdentity": true,
+            "sameRevision": true,
+            "sameTag": true,
+            "samePersonal": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "STORAGE",
+          "observed_at": "2026-10-29T19:30:48.367Z",
+          "kind": "actual-local",
+          "expected": "Only UI journey metadata persists; no private response operands in web storage",
+          "facts": {
+            "noKeys": true,
+            "noBearer": true,
+            "noRowsOrTags": true,
+            "noCursors": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        }
+      ],
+      "phase": "all",
+      "extended": false,
+      "auth_entry": "popup",
+      "diagnostics": {
+        "page_errors": 0,
+        "console_errors": 3,
+        "private_failed_requests": 0,
+        "private_mutations": 0
+      },
+      "preflights": [
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        }
+      ],
+      "evidence": ".codex-orch/features/F107.3.2-live-auth-and-owner-collection-acceptance/local-coder-mobile-final-20261029/results.json",
+      "run_id": "local-coder-mobile-final-20261029",
+      "interpretation": "Read cases except an immediate disabled-state sample pass. The button was sampled before a render; subsequent actual-response hold and awaited disabled assertion make the concurrency check deterministic. Original false sample is preserved."
+    },
+    {
+      "branch": "energiakartta",
+      "frontend_commit": "fec68d2a60abf6a1ae626d53f278f8e883e971dd",
+      "recorded_base": "95e24d757fef470103b2037576641e79f294e497",
+      "backend_source": "a089e350f174b96e0c18daafaafad91b76dbfbe7",
+      "backend_source_basis": "supplied runtime handoff; separate process corroboration required",
+      "app": "http://localhost:6900",
+      "api": "http://localhost:6903",
+      "topology": "browser-direct; literal dot keys use same-origin bridge",
+      "owner": "populated-owner",
+      "viewport": {
+        "width": 380,
+        "height": 844
+      },
+      "cases": [
+        {
+          "id": "AUTH-CANCEL",
+          "observed_at": "2026-10-29T19:08:02.197Z",
+          "kind": "actual-local",
+          "expected": "Keyboard opens real provider; duplicate activation disabled; close permits retry",
+          "facts": {
+            "realProvider": true,
+            "disabled": true,
+            "cancellationFeedback": true,
+            "privateContentAbsent": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "AUTH-LOGIN",
+          "observed_at": "2026-10-29T19:08:09.946Z",
+          "kind": "actual-local",
+          "expected": "Real ordinary-owner login returns to Energy home and exact provider subject",
+          "facts": {
+            "userinfo200": true,
+            "exactSubject": true,
+            "intendedHome": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "JOURNEY-SEQUENCE",
+          "observed_at": "2026-10-29T19:08:15.422Z",
+          "kind": "actual-local",
+          "expected": "Saved-card tip precedes reachable account tip; keyboard next and completion work",
+          "facts": {
+            "sequential": true,
+            "keyboardCompletion": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "HOME",
+          "observed_at": "2026-10-29T19:08:15.648Z",
+          "kind": "actual-local",
+          "expected": "Successful collection establishes honest loaded count or empty state",
+          "facts": {
+            "expectedCountVisible": true,
+            "cardWidth320": true,
+            "noHorizontalOverflow": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "COLLECTION",
+          "observed_at": "2026-10-29T19:08:25.916Z",
+          "kind": "actual-local",
+          "expected": "Collection exposes the home query data; successful empty differs from error",
+          "facts": {
+            "expectedRows": true,
+            "successfulReadObserved": true,
+            "firstPageResponsesObserved": 1
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "PAGINATION",
+          "observed_at": "2026-10-29T19:08:26.637Z",
+          "kind": "actual-local",
+          "expected": "Next page uses exact cursor; 20+3 unique ordered rows; exhausted action disappears",
+          "facts": {
+            "disabledDuringRead": true,
+            "exactlyOneNextRead": true,
+            "cursorUnchanged": true,
+            "unique": true,
+            "sorted": true,
+            "uiOrderMatches": true,
+            "exhausted": true,
+            "actionAbsent": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "PAGES-RESTART",
+          "observed_at": "2026-10-29T19:08:48.683Z",
+          "kind": "actual-local",
+          "expected": "Refresh drops old cursor chain and starts at page one",
+          "facts": {
+            "oneFirstPage": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "DETAIL-ROW",
+          "observed_at": "2026-10-29T19:08:59.739Z",
+          "kind": "actual-local",
+          "expected": "Real row opens exact canonical key; personal and historical provenance remain distinct",
+          "facts": {
+            "status200": true,
+            "exactKey": true,
+            "historicalOnly": true,
+            "explicitNull": true,
+            "personal42": true,
+            "strongTag": true,
+            "noStore": true,
+            "historyLabel": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "DETAIL-RELOAD",
+          "observed_at": "2026-10-29T19:09:22.189Z",
+          "kind": "actual-local",
+          "expected": "Reload and back/forward preserve same saved identity, personal values and tag",
+          "facts": {
+            "sameIdentity": true,
+            "sameRevision": true,
+            "samePersonal": true,
+            "sameTag": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "TRANSPORT",
+          "observed_at": "2026-10-29T19:09:49.503Z",
+          "kind": "actual-local",
+          "expected": "Actual browser-direct reads use Bearer, no cookies, whole encoding and private no-store/visible ETag",
+          "facts": {
+            "bearer": true,
+            "noCookie": true,
+            "exactEncoding": true,
+            "noStore": true,
+            "tagExposed": true,
+            "allowedActualOrigin": true,
+            "exposesTag": true,
+            "browserFetchOptions": true,
+            "noAge": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "REAL-READ-ERRORS",
+          "observed_at": "2026-10-29T19:09:49.512Z",
+          "kind": "actual-local",
+          "expected": "Safe malformed cursor is422 and absent owner key404; both no-store",
+          "facts": {
+            "invalid422": true,
+            "invalidNoStore": true,
+            "missing404": true,
+            "missingNoStore": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "FAULT-DETAIL-503",
+          "observed_at": "2026-10-29T19:09:49.826Z",
+          "kind": "controlled-fault",
+          "expected": "Distinct error feedback; only recoverable failure retains explicitly stale detail",
+          "status": "FAIL",
+          "error": "assertion or interaction failed",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "FAULT-DETAIL-403",
+          "observed_at": "2026-10-29T19:09:55.361Z",
+          "kind": "controlled-fault",
+          "expected": "Distinct error feedback; only recoverable failure retains explicitly stale detail",
+          "status": "FAIL",
+          "error": "assertion or interaction failed",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "FAULT-DETAIL-404",
+          "observed_at": "2026-10-29T19:10:11.599Z",
+          "kind": "controlled-fault",
+          "expected": "Distinct error feedback; only recoverable failure retains explicitly stale detail",
+          "status": "FAIL",
+          "error": "assertion or interaction failed",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "FAULT-DETAIL-422",
+          "observed_at": "2026-10-29T19:10:29.929Z",
+          "kind": "controlled-fault",
+          "expected": "Distinct error feedback; only recoverable failure retains explicitly stale detail",
+          "status": "FAIL",
+          "error": "assertion or interaction failed",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "FAULT-DETAIL-200",
+          "observed_at": "2026-10-29T19:10:47.413Z",
+          "kind": "controlled-fault",
+          "expected": "Distinct error feedback; only recoverable failure retains explicitly stale detail",
+          "status": "FAIL",
+          "error": "assertion or interaction failed",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "FAULT-PAGE-FAILURE",
+          "observed_at": "2026-10-29T19:11:03.634Z",
+          "kind": "controlled-fault",
+          "expected": "Later page503 retains current-owner20; invalid cursor422 restarts at page one",
+          "status": "FAIL",
+          "error": "assertion or interaction failed",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "NEW-SESSION",
+          "observed_at": "2026-10-29T19:11:40.432Z",
+          "kind": "actual-local",
+          "expected": "Sign-out invalidates core; genuinely new real session rereads unchanged approved state",
+          "facts": {
+            "signout200": true,
+            "userinfo401": true,
+            "newSession": true,
+            "sameIdentity": true,
+            "sameRevision": true,
+            "sameTag": true,
+            "samePersonal": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "STORAGE",
+          "observed_at": "2026-10-29T19:12:48.211Z",
+          "kind": "actual-local",
+          "expected": "Only UI journey metadata persists; no private response operands in web storage",
+          "facts": {
+            "noKeys": true,
+            "noBearer": true,
+            "noRowsOrTags": true,
+            "noCursors": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        }
+      ],
+      "diagnostics": {
+        "page_errors": 0,
+        "console_errors": 9,
+        "private_failed_requests": 0,
+        "private_mutations": 0
+      },
+      "evidence": ".codex-orch/features/F107.3.2-live-auth-and-owner-collection-acceptance/local-coder-mobile-populated-20261029/results.json",
+      "run_id": "local-coder-mobile-populated-20261029",
+      "interpretation": "Read cases pass. Controlled error assertions searched for a child element although the error was a direct alert text node; corrected later. Guarded refresh was added after this runner had loaded."
+    },
+    {
+      "branch": "energiakartta",
+      "frontend_commit": "fec68d2a60abf6a1ae626d53f278f8e883e971dd",
+      "recorded_base": "95e24d757fef470103b2037576641e79f294e497",
+      "backend_source": "a089e350f174b96e0c18daafaafad91b76dbfbe7",
+      "backend_source_basis": "supplied runtime handoff; separate process corroboration required",
+      "runner_sha256": "3ee587cbb688b03940667d3b460ce53c7de44b8523d8b216fdde849a220fd764",
+      "app": "http://localhost:6900",
+      "api": "http://localhost:6903",
+      "topology": "browser-direct; literal dot keys use same-origin bridge",
+      "owner": "populated-owner",
+      "viewport": {
+        "width": 380,
+        "height": 844
+      },
+      "cases": [
+        {
+          "id": "AUTH-CANCEL",
+          "observed_at": "2026-10-29T19:34:13.365Z",
+          "kind": "actual-local",
+          "expected": "Keyboard opens real provider; duplicate activation disabled; close permits retry",
+          "facts": {
+            "realProvider": true,
+            "disabled": true,
+            "cancellationFeedback": true,
+            "privateContentAbsent": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "AUTH-LOGIN",
+          "observed_at": "2026-10-29T19:34:23.103Z",
+          "kind": "actual-local",
+          "expected": "Real ordinary-owner login returns to Energy home and exact provider subject",
+          "facts": {
+            "authorizationObserved": true,
+            "configuredIssuer": true,
+            "configuredClient": true,
+            "sandboxAudience": true,
+            "pkceS256": true,
+            "exactCallback": true,
+            "mockAuthOff": true,
+            "userinfo200": true,
+            "exactSubject": true,
+            "intendedHome": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "JOURNEY-SEQUENCE",
+          "observed_at": "2026-10-29T19:34:29.101Z",
+          "kind": "actual-local",
+          "expected": "Saved-card tip precedes reachable account tip; keyboard next and completion work",
+          "facts": {
+            "sequential": true,
+            "keyboardCompletion": true,
+            "accountFocused": true,
+            "completedDoesNotReplayAfterReload": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "HOME",
+          "observed_at": "2026-10-29T19:34:35.823Z",
+          "kind": "actual-local",
+          "expected": "Successful collection establishes honest loaded count or empty state",
+          "facts": {
+            "expectedCountVisible": true,
+            "cardWidth320": true,
+            "noHorizontalOverflow": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "COLLECTION",
+          "observed_at": "2026-10-29T19:34:45.870Z",
+          "kind": "actual-local",
+          "expected": "Collection exposes the home query data; successful empty differs from error",
+          "facts": {
+            "expectedRows": true,
+            "successfulReadObserved": true,
+            "firstPageResponsesObserved": 1
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "PAGINATION",
+          "observed_at": "2026-10-29T19:34:46.417Z",
+          "kind": "actual-local",
+          "expected": "Next page uses exact cursor; 20+3 unique ordered rows; exhausted action disappears",
+          "facts": {
+            "disabledDuringRead": true,
+            "delayedActual200": true,
+            "exactlyOneNextRead": true,
+            "cursorUnchanged": true,
+            "unique": true,
+            "sorted": true,
+            "uiOrderMatches": true,
+            "exhausted": true,
+            "actionAbsent": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "PAGES-RESTART",
+          "observed_at": "2026-10-29T19:35:08.473Z",
+          "kind": "actual-local",
+          "expected": "Refresh drops old cursor chain and starts at page one",
+          "facts": {
+            "oneFirstPage": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "DETAIL-ROW",
+          "observed_at": "2026-10-29T19:35:19.646Z",
+          "kind": "actual-local",
+          "expected": "Real row opens exact canonical key; personal and historical provenance remain distinct",
+          "facts": {
+            "status200": true,
+            "exactKey": true,
+            "historicalOnly": true,
+            "explicitNull": true,
+            "personal42": true,
+            "strongTag": true,
+            "noStore": true,
+            "historyLabel": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "DETAIL-RELOAD",
+          "observed_at": "2026-10-29T19:35:41.806Z",
+          "kind": "actual-local",
+          "expected": "Reload and back/forward preserve same saved identity, personal values and tag",
+          "facts": {
+            "sameIdentity": true,
+            "sameRevision": true,
+            "samePersonal": true,
+            "sameTag": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "TRANSPORT",
+          "observed_at": "2026-10-29T19:36:08.556Z",
+          "kind": "actual-local",
+          "expected": "Actual browser-direct reads use Bearer, no cookies, whole encoding and private no-store/visible ETag",
+          "facts": {
+            "bearer": true,
+            "noCookie": true,
+            "exactEncoding": true,
+            "noStore": true,
+            "tagExposed": true,
+            "allowedActualOrigin": true,
+            "exposesTag": true,
+            "browserPreflightObserved": true,
+            "browserFetchOptions": true,
+            "noAge": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "REAL-READ-ERRORS",
+          "observed_at": "2026-10-29T19:36:08.570Z",
+          "kind": "actual-local",
+          "expected": "Safe malformed cursor is422 and absent owner key404; both no-store",
+          "facts": {
+            "invalid422": true,
+            "invalidNoStore": true,
+            "missing404": true,
+            "missingNoStore": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "VALIDATORS-DOT-NEGATIVE",
+          "observed_at": "2026-10-29T19:36:09.007Z",
+          "kind": "actual-local",
+          "expected": "Conditional private GET returns200, never304; absent literal dot bridge reads return404/no-store",
+          "facts": {
+            "conditional200": true,
+            "sameTag": true,
+            "noStore": true,
+            "dot404": true,
+            "parent404": true,
+            "privateBridgeNoStore": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "NEW-SESSION",
+          "observed_at": "2026-10-29T19:36:19.848Z",
+          "kind": "actual-local",
+          "expected": "Sign-out invalidates core; genuinely new real session rereads unchanged approved state",
+          "facts": {
+            "signout200": true,
+            "userinfo401": true,
+            "newSession": true,
+            "sameIdentity": true,
+            "sameRevision": true,
+            "sameTag": true,
+            "samePersonal": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "STORAGE",
+          "observed_at": "2026-10-29T19:36:51.459Z",
+          "kind": "actual-local",
+          "expected": "Only UI journey metadata persists; no private response operands in web storage",
+          "facts": {
+            "noKeys": true,
+            "noBearer": true,
+            "noRowsOrTags": true,
+            "noCursors": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        }
+      ],
+      "phase": "all",
+      "extended": false,
+      "auth_entry": "popup",
+      "diagnostics": {
+        "page_errors": 0,
+        "console_errors": 5,
+        "private_failed_requests": 0,
+        "private_mutations": 0
+      },
+      "preflights": [
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "noStore": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "noStore": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "noStore": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 204,
+          "allowedOrigin": true,
+          "noStore": false,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "noStore": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "noStore": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "noStore": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "noStore": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "noStore": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "noStore": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "noStore": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "noStore": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "noStore": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "noStore": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        }
+      ],
+      "evidence": ".codex-orch/features/F107.3.2-live-auth-and-owner-collection-acceptance/local-coder-mobile-verified-20261029/results.json",
+      "run_id": "local-coder-mobile-verified-20261029",
+      "interpretation": "Observed coder execution; not independent review or a whole-dimension acceptance claim."
+    },
+    {
+      "branch": "energiakartta",
+      "frontend_commit": "fec68d2a60abf6a1ae626d53f278f8e883e971dd",
+      "recorded_base": "95e24d757fef470103b2037576641e79f294e497",
+      "backend_source": "a089e350f174b96e0c18daafaafad91b76dbfbe7",
+      "backend_source_basis": "supplied runtime handoff; separate process corroboration required",
+      "runner_sha256": "0ea429877caca3629b254f4dc9b1712786d44996033cd1842d275d2f76727b12",
+      "app": "http://localhost:6900",
+      "api": "http://localhost:6903",
+      "topology": "browser-direct; literal dot keys use same-origin bridge",
+      "owner": "populated-owner",
+      "viewport": {
+        "width": 1440,
+        "height": 1080
+      },
+      "cases": [
+        {
+          "id": "AUTH-LOGIN",
+          "observed_at": "2026-10-29T19:42:13.138Z",
+          "kind": "actual-local",
+          "expected": "Real ordinary-owner login returns to Energy home and exact provider subject",
+          "facts": {
+            "authorizationObserved": true,
+            "configuredIssuer": true,
+            "configuredClient": true,
+            "sandboxAudience": true,
+            "pkceS256": true,
+            "exactCallback": true,
+            "mockAuthOff": true,
+            "userinfo200": true,
+            "exactSubject": true,
+            "intendedHome": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "DETAIL-PROJECTION-LOCALE",
+          "observed_at": "2026-10-29T19:43:03.834Z",
+          "kind": "actual-local",
+          "expected": "Effective personal42/null have user provenance in the UI; FI/EN resolve labels and preserve exact saved identity",
+          "facts": {
+            "effective42": true,
+            "explicitUnknown": true,
+            "userOrigin": true,
+            "UI42": true,
+            "UIUnknown": true,
+            "englishResolved": true,
+            "finnishResolved": true,
+            "exactKey": true,
+            "sameIdentity": true,
+            "sameTag": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "VALIDATORS-DOT-NEGATIVE",
+          "observed_at": "2026-10-29T19:43:49.657Z",
+          "kind": "actual-local",
+          "expected": "Conditional private GET returns200, never304; absent literal dot bridge reads return404/no-store",
+          "facts": {
+            "conditional200": true,
+            "sameTag": true,
+            "noStore": true,
+            "dot404": true,
+            "parent404": true,
+            "privateBridgeNoStore": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "GUARDED-REAL-401-REFRESH",
+          "observed_at": "2026-10-29T19:44:00.515Z",
+          "kind": "controlled-fault",
+          "expected": "One controlled missing-Bearer request yields real401; real core refresh and a single successful GET retry",
+          "facts": {
+            "actual401": true,
+            "exactlyTwoGets": true,
+            "requestCount": 2,
+            "parsedResponsesCompletingDuringCase": [
+              200
+            ],
+            "actualRefresh200": true,
+            "tokenRotated": true,
+            "recoveredDetail": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "STORAGE",
+          "observed_at": "2026-10-29T19:44:30.314Z",
+          "kind": "actual-local",
+          "expected": "Only UI journey metadata persists; no private response operands in web storage",
+          "facts": {
+            "noKeys": true,
+            "noBearer": true,
+            "noRowsOrTags": true,
+            "noCursors": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        }
+      ],
+      "phase": "refresh",
+      "extended": true,
+      "auth_entry": "popup",
+      "diagnostics": {
+        "page_errors": 0,
+        "console_errors": 3,
+        "private_failed_requests": 0,
+        "private_mutations": 0
+      },
+      "preflights": [
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "noStore": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "noStore": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "noStore": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "noStore": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "noStore": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "noStore": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "noStore": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 204,
+          "allowedOrigin": true,
+          "noStore": false,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 204,
+          "allowedOrigin": true,
+          "noStore": false,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "noStore": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        }
+      ],
+      "evidence": ".codex-orch/features/F107.3.2-live-auth-and-owner-collection-acceptance/local-coder-projection-20261029/results.json",
+      "run_id": "local-coder-projection-20261029",
+      "interpretation": "Observed coder execution; not independent review or a whole-dimension acceptance claim."
+    },
+    {
+      "branch": "energiakartta",
+      "frontend_commit": "fec68d2a60abf6a1ae626d53f278f8e883e971dd",
+      "recorded_base": "95e24d757fef470103b2037576641e79f294e497",
+      "backend_source": "a089e350f174b96e0c18daafaafad91b76dbfbe7",
+      "backend_source_basis": "supplied runtime handoff; separate process corroboration required",
+      "runner_sha256": "7a3a1b050ccd60e2f73cbc32be604dd19e595f26f026a0780a359236083a84b1",
+      "app": "http://localhost:6900",
+      "api": "http://localhost:6903",
+      "topology": "browser-direct; literal dot keys use same-origin bridge",
+      "owner": "populated-owner",
+      "viewport": {
+        "width": 1440,
+        "height": 1080
+      },
+      "cases": [
+        {
+          "id": "AUTH-LOGIN",
+          "observed_at": "2026-10-29T19:23:44.820Z",
+          "kind": "actual-local",
+          "expected": "Real ordinary-owner login returns to Energy home and exact provider subject",
+          "facts": {
+            "authorizationObserved": true,
+            "configuredIssuer": true,
+            "configuredClient": true,
+            "sandboxAudience": true,
+            "pkceS256": true,
+            "exactCallback": true,
+            "mockAuthOff": true,
+            "userinfo200": true,
+            "exactSubject": true,
+            "intendedHome": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "RACE-NEXT-PAGE-A-B",
+          "observed_at": "2026-10-29T19:24:26.797Z",
+          "kind": "actual-local",
+          "expected": "Hold actual A response, sign out and log in B in the same context, then release A",
+          "facts": {
+            "actualHeld200": true,
+            "actualBSubject": true,
+            "noAPayload": true,
+            "BRemainsEmpty": true,
+            "crossOwner404": true,
+            "noStore": true,
+            "heldCookieHeader": "absent",
+            "outgoingDelivery": "response released; no outgoing data rendered"
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner",
+            "empty-owner"
+          ]
+        },
+        {
+          "id": "RACE-DETAIL-A-B",
+          "observed_at": "2026-10-29T19:25:29.917Z",
+          "kind": "actual-local",
+          "expected": "Hold actual A response, sign out and log in B in the same context, then release A",
+          "facts": {
+            "actualHeld200": true,
+            "actualBSubject": true,
+            "noAPayload": true,
+            "BRemainsEmpty": true,
+            "crossOwner404": true,
+            "noStore": true,
+            "heldCookieHeader": "absent",
+            "outgoingDelivery": "response released; no outgoing data rendered"
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner",
+            "empty-owner"
+          ]
+        },
+        {
+          "id": "RACE-TOKEN-A-B",
+          "observed_at": "2026-10-29T19:26:44.555Z",
+          "kind": "actual-local",
+          "expected": "Hold actual A response, sign out and log in B in the same context, then release A",
+          "facts": {
+            "actualHeld200": true,
+            "actualBSubject": true,
+            "noAPayload": true,
+            "BRemainsEmpty": true,
+            "crossOwner404": true,
+            "noStore": true,
+            "heldCookieHeader": "absent",
+            "outgoingDelivery": "response released; no outgoing data rendered"
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner",
+            "empty-owner"
+          ]
+        },
+        {
+          "id": "STORAGE",
+          "observed_at": "2026-10-29T19:27:40.279Z",
+          "kind": "actual-local",
+          "expected": "Only UI journey metadata persists; no private response operands in web storage",
+          "facts": {
+            "noKeys": true,
+            "noBearer": true,
+            "noRowsOrTags": true,
+            "noCursors": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        }
+      ],
+      "diagnostics": {
+        "page_errors": 0,
+        "console_errors": 3,
+        "private_failed_requests": 2,
+        "private_mutations": 0
+      },
+      "preflights": [
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 204,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 204,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 204,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 204,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 204,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 204,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 204,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 204,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        }
+      ],
+      "evidence": ".codex-orch/features/F107.3.2-live-auth-and-owner-collection-acceptance/local-coder-races-20261029/results.json",
+      "run_id": "local-coder-races-20261029",
+      "interpretation": "Observed coder execution; not independent review or a whole-dimension acceptance claim."
+    },
+    {
+      "branch": "energiakartta",
+      "frontend_commit": "fec68d2a60abf6a1ae626d53f278f8e883e971dd",
+      "recorded_base": "95e24d757fef470103b2037576641e79f294e497",
+      "backend_source": "a089e350f174b96e0c18daafaafad91b76dbfbe7",
+      "backend_source_basis": "supplied runtime handoff; separate process corroboration required",
+      "runner_sha256": "675b64171c557305ff93534bd16f87d966e0ad14aceb7f12bc25b5b6e37706b1",
+      "app": "http://localhost:6900",
+      "api": "http://localhost:6903",
+      "topology": "browser-direct; literal dot keys use same-origin bridge",
+      "owner": "populated-owner",
+      "viewport": {
+        "width": 1440,
+        "height": 1080
+      },
+      "cases": [
+        {
+          "id": "AUTH-LOGIN",
+          "observed_at": "2026-10-29T19:22:00.898Z",
+          "kind": "actual-local",
+          "expected": "Real ordinary-owner login returns to Energy home and exact provider subject",
+          "facts": {
+            "authorizationObserved": true,
+            "configuredIssuer": true,
+            "configuredClient": true,
+            "sandboxAudience": true,
+            "pkceS256": true,
+            "exactCallback": true,
+            "mockAuthOff": true,
+            "userinfo200": true,
+            "exactSubject": true,
+            "intendedHome": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "GUARDED-REAL-401-REFRESH",
+          "observed_at": "2026-10-29T19:22:43.345Z",
+          "kind": "controlled-fault",
+          "expected": "One controlled missing-Bearer request yields real401; real core refresh and a single successful GET retry",
+          "facts": {
+            "actual401": true,
+            "exactlyTwoGets": true,
+            "requestCount": 2,
+            "observedStatuses": [
+              200,
+              200
+            ],
+            "actualRefresh200": true,
+            "tokenRotated": true,
+            "recoveredDetail": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        },
+        {
+          "id": "STORAGE",
+          "observed_at": "2026-10-29T19:23:12.144Z",
+          "kind": "actual-local",
+          "expected": "Only UI journey metadata persists; no private response operands in web storage",
+          "facts": {
+            "noKeys": true,
+            "noBearer": true,
+            "noRowsOrTags": true,
+            "noCursors": true
+          },
+          "status": "PASS",
+          "owner_labels": [
+            "populated-owner"
+          ]
+        }
+      ],
+      "diagnostics": {
+        "page_errors": 0,
+        "console_errors": 1,
+        "private_failed_requests": 0,
+        "private_mutations": 0
+      },
+      "preflights": [
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 204,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 204,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        },
+        {
+          "status": 200,
+          "allowedOrigin": true,
+          "allowsAuthorization": true,
+          "allowsGET": true
+        }
+      ],
+      "evidence": ".codex-orch/features/F107.3.2-live-auth-and-owner-collection-acceptance/local-coder-refresh-20261029/results.json",
+      "run_id": "local-coder-refresh-20261029",
+      "interpretation": "Observed coder execution; not independent review or a whole-dimension acceptance claim."
+    }
+  ],
+  "regression": {
+    "kind": "unit-regression",
+    "suites": 4,
+    "tests": 62,
+    "skips": 0,
+    "result": "PASS",
+    "auth": "mocked; not live provider evidence"
+  },
+  "open_gates": [
+    {
+      "id": "CURRENT-SOURCE",
+      "status": "BLOCKED",
+      "kind": "supplied-observation",
+      "actual": "Two canonical503 probes; Main exact-key SQLSTATE57014/10-second timeout; missing Main building_key index. Backend/source owner remedy and approved current-source owner read required."
+    },
+    {
+      "id": "TERMINAL-EXPIRY",
+      "status": "NOT_RUN",
+      "actual": "No supported bounded natural terminal-expiry capability delivered; current core session lifetime is seven days. No shared TTL/clock/provider changes authorized."
+    },
+    {
+      "id": "RUNTIME-RECEIPT",
+      "status": "BLOCKED",
+      "actual": "Both current scoped doctor runs terminated143 without exit.json; manager framework reconciliation/current process receipt required."
+    },
+    {
+      "id": "REMAINING-LOCAL-MATRIX",
+      "status": "NOT_RUN",
+      "actual": "Provider/core error return, full late-error/refresh/signout-failure/loading race matrix, dismiss/interrupted onboarding and full FI/EN/design/zero/current-source cases remain open; see runbook."
+    },
+    {
+      "id": "REMOTE-F107.9",
+      "status": "NOT_RUN",
+      "actual": "Remote release, state/source/ETL/host lifecycle and final write/reopen/report gate retained unchanged."
+    },
+    {
+      "id": "INDEPENDENT-REVIEW-COMMIT",
+      "status": "NOT_RUN",
+      "actual": "Reviewer acceptance and manager distinct non-empty feature commit require all revised mandatory local criteria."
+    }
+  ]
+}

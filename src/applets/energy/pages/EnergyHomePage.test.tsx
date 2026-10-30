@@ -63,8 +63,18 @@ jest.mock(
     useSavedBuildings: () => ({ status: 'unauthenticated' }),
   })
 )
+let mockSavedBuildings = {
+  status: 'unauthenticated',
+  hasLoaded: false,
+  items: [] as unknown[],
+  error: null as unknown,
+}
+jest.mock(
+  'applets/energy/components/savedBuildings/EnergySavedBuildingsCard',
+  () => () => null
+)
 jest.mock('applets/energy/common/savedBuildings/queries', () => ({
-  useSavedBuildingsList: () => ({ status: 'unauthenticated' }),
+  useSavedBuildingsList: () => mockSavedBuildings,
 }))
 jest.mock('#/common/auth/sessionContext', () => ({
   useAuthSession: () => ({ status: 'unauthenticated', data: null }),
@@ -387,6 +397,12 @@ describe('EnergyHomePage', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
+    mockSavedBuildings = {
+      status: 'unauthenticated',
+      hasLoaded: false,
+      items: [],
+      error: null,
+    }
     resetUIStore()
     mockBuildingInfoPanelsByBuildingKey.clear()
     mockMissingLabelsByBuildingKey.clear()
@@ -403,6 +419,43 @@ describe('EnergyHomePage', () => {
     useAppletStore.getState().resetEnergyCertificateClassFilters()
     useAppletStore.getState().clearSelectedBuilding()
   })
+
+  it.each([
+    ['populated', 'authenticated', true, [{}], null, true],
+    ['empty', 'authenticated', true, [], null, false],
+    ['loading', 'loading', false, [], null, false],
+    [
+      'error with retained rows',
+      'authenticated',
+      true,
+      [{}],
+      new Error('unavailable'),
+      false,
+    ],
+    ['signed out with old rows', 'unauthenticated', true, [{}], null, false],
+  ])(
+    'uses the compact populated introduction only after a verified successful %s read',
+    (_label, status, hasLoaded, items, error, compact) => {
+      mockSavedBuildings = {
+        status: status as string,
+        hasLoaded: hasLoaded as boolean,
+        items: items as unknown[],
+        error,
+      }
+      renderPage()
+      const heading = screen.getByRole('heading', {
+        name: 'sidebar.front_page.heading',
+      })
+      const style = getComputedStyle(heading)
+      expect(style.position === 'absolute').toBe(compact)
+      // MUI transforms numeric 1 sizing to 100%; the clipped heading must not
+      // create an invisible full-size box in the sidebar's scrollable content.
+      if (compact) {
+        expect(style.width).toBe('1px')
+        expect(style.height).toBe('1px')
+      }
+    }
+  )
 
   it.each([
     ['desktop', false],
