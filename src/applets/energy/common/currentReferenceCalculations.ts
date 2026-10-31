@@ -510,17 +510,18 @@ const resolveFactor = ({
   })
 }
 
-export const applyCurrentReferenceFactor = ({
-  energyKwhPerYear,
+// Basis-neutral factor arithmetic; legacy diagnostic field names remain stable.
+export const applyCurrentReferenceFactorToEnergy = ({
+  energyKwh,
   factorPerMwh,
   component,
 }: {
-  energyKwhPerYear: unknown
+  energyKwh: unknown
   factorPerMwh: unknown
   component: CurrentReferenceComponent
 }): CurrentReferenceAppliedFactorResult => {
   const energy = validateNonNegativeFiniteNumber({
-    value: energyKwhPerYear,
+    value: energyKwh,
     field:
       component === 'electricity'
         ? 'electricityEnergyKwhPerYear'
@@ -566,6 +567,21 @@ export const applyCurrentReferenceFactor = ({
     amount,
   }
 }
+
+export const applyCurrentReferenceFactor = ({
+  energyKwhPerYear,
+  factorPerMwh,
+  component,
+}: {
+  energyKwhPerYear: unknown
+  factorPerMwh: unknown
+  component: CurrentReferenceComponent
+}): CurrentReferenceAppliedFactorResult =>
+  applyCurrentReferenceFactorToEnergy({
+    energyKwh: energyKwhPerYear,
+    factorPerMwh,
+    component,
+  })
 
 export const aggregateCompleteCurrentReferenceTotal = ({
   electricity,
