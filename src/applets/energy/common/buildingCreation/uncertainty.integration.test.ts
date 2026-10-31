@@ -1,7 +1,9 @@
 /** @jest-environment node */
 // Delayed delivery/response loss is a test-client seam; persisted reads use the
-// real doctor-managed backend. Run once after the ordinary integration test.
+// real doctor-managed disposable backend. Run separately from the ordinary
+// integration test; both checks clean their exact synthetic owner/key rows.
 import fs from 'node:fs'
+import { deleteFixtureBuilding } from './deleteBuilding.fixture'
 import { CreationController } from './controller'
 import { fetchCanonicalBuilding } from './client'
 import { SavedBuildingsScope } from '../savedBuildings/lifecycle'
@@ -47,17 +49,46 @@ integrationTest(
       validate: () => [],
       render: () => null,
     })
+    const read = () =>
+      fetchSavedBuilding({
+        origin: runtime.origin,
+        buildingKey: key,
+        personalSchemaVersion: 2,
+        signal: new AbortController().signal,
+        fetch: nativeFetch,
+        ...scope.lease(),
+      })
+    const cleanup = async () => {
+      let existing: Awaited<ReturnType<typeof read>>
+      try {
+        existing = await read()
+      } catch (error) {
+        if ((error as { status?: number }).status === 404) return
+        throw error
+      }
+      expect(
+        await deleteFixtureBuilding({
+          origin: runtime.origin,
+          buildingKey: key,
+          token: runtime.tokens[1],
+          etag: existing.etag,
+        })
+      ).toBe(204)
+      await expect(read()).rejects.toMatchObject({ status: 404 })
+    }
     let release!: () => void
     const gate = new Promise<void>((done) => {
       release = done
     })
     let commit: Promise<Response> | null = null
     try {
+      await cleanup()
       const canonical = await fetchCanonicalBuilding({
         origin: runtime.origin,
         buildingKey: key,
         signal: new AbortController().signal,
       })
+      expect(canonical.schema_version).toBe(1)
       controller.confirm(canonical)
       await controller.loadBaseline(key)
       expect(controller.get(key)!.baselineStatus).toBe('absent')
@@ -87,12 +118,9 @@ integrationTest(
       release()
       expect((await commit!)!.status).toBe(201)
       global.fetch = nativeFetch
-      const persisted = await fetchSavedBuilding({
-        origin: runtime.origin,
-        buildingKey: key,
-        signal: new AbortController().signal,
-        ...scope.lease(),
-      })
+      const persisted = await read()
+      expect(persisted.document.schema_version).toBe(2)
+      expect(persisted.document).toHaveProperty('document_schema_version', 2)
       expect(persisted.document.overrides.floor_area).toBe(77)
       expect(controller.get(key)!.mutation).toBe('outcome-unknown')
       await controller.reloadForReconciliation(key)
@@ -102,7 +130,11 @@ integrationTest(
       release?.()
       if (commit) await commit.catch(() => {})
       global.fetch = nativeFetch
-      scope.clear()
+      try {
+        await cleanup()
+      } finally {
+        scope.clear()
+      }
     }
   },
   30_000

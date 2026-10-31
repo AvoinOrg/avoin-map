@@ -3,11 +3,11 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { fetchSavedBuilding, fetchSavedBuildingsPage } from './client'
 import { useSavedBuildings } from './SavedBuildingsProvider'
 import { SavedBuildingError } from './errors'
-import type { SavedBuildingPageV1, SavedBuildingSummaryV1 } from './schema'
+import type { SavedBuildingPage, SavedBuildingSummary } from './schema'
 
-export const flattenSavedBuildingPages = (pages: SavedBuildingPageV1[]) => {
+export const flattenSavedBuildingPages = (pages: SavedBuildingPage[]) => {
   const positions = new Map<string, number>()
-  const items: SavedBuildingSummaryV1[] = []
+  const items: SavedBuildingSummary[] = []
   for (const page of pages)
     for (const item of page.items) {
       const index = positions.get(item.saved_id)
@@ -25,7 +25,7 @@ export const useSavedBuilding = (buildingKey: string | null) => {
   const { scope, origin, client, ...context } = useSavedBuildings()
   const queryKey = useMemo(
     () =>
-      ['energy-owner-detail', scope?.identity, origin, buildingKey] as const,
+      ['energy-owner-detail', scope?.identity, origin, buildingKey, 2] as const,
     [scope?.identity, origin, buildingKey]
   )
   const query = useQuery(
@@ -50,6 +50,7 @@ export const useSavedBuilding = (buildingKey: string | null) => {
               fetchSavedBuilding({
                 ...options,
                 origin: origin!,
+                personalSchemaVersion: 2,
                 buildingKey: buildingKey!,
               }),
           })
@@ -101,6 +102,7 @@ export const useSavedBuildingsList = ({
     scope?.identity,
     origin,
     limit,
+    2,
   ] as const
   const query = useInfiniteQuery(
     {
@@ -115,6 +117,7 @@ export const useSavedBuildingsList = ({
             fetchSavedBuildingsPage({
               ...options,
               origin: origin!,
+              personalSchemaVersion: 2,
               limit,
               cursor: pageParam,
             }),

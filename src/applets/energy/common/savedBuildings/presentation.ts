@@ -1,9 +1,10 @@
+import { formatEuroCents } from '../buildingCreation/property/inputs'
 import type {
   AvailabilityV1,
   CodeLabelV1,
   DetailsV1,
   FieldProvenanceV1,
-  SavedBuildingV1,
+  SavedBuilding,
 } from './schema'
 
 export type SavedDetailRow = {
@@ -46,7 +47,10 @@ const units: Partial<Record<keyof DetailsV1, string>> = {
 
 // A presentation projection only. The backend's effective values and provenance
 // remain authoritative; no overlay, model recalculation or historical fallback.
-export const createSavedBuildingPresentation = (document: SavedBuildingV1) => {
+export const createSavedBuildingPresentation = (
+  document: SavedBuilding,
+  language = 'en'
+) => {
   const details = SAVED_DETAIL_FIELDS.map(
     (field): SavedDetailRow => ({
       field,
@@ -78,7 +82,27 @@ export const createSavedBuildingPresentation = (document: SavedBuildingV1) => {
         ? 'unknown'
         : 'provided',
   } as const
-  return { details, resident }
+  const personal: SavedDetailRow[] = Object.entries(
+    document.effective.scenario_inputs
+  )
+    .filter(([field]) => field !== 'resident_count')
+    .map(([field, value]) => ({
+      field,
+      value:
+        value && typeof value === 'object'
+          ? 'grade' in value
+            ? `${value.grade} (${value.scale})`
+            : value.year
+          : field === 'annual_maintenance_charge_eur_cents' &&
+              typeof value === 'number'
+            ? formatEuroCents(value, language)
+            : value,
+      unit:
+        field === 'annual_maintenance_charge_eur_cents' ? 'EUR/a' : undefined,
+      provenance: document.field_provenance[`scenario_inputs.${field}`],
+      availability: document.source_availability[`scenario_inputs.${field}`],
+    }))
+  return { details, resident, personal }
 }
 
 export const SAVED_FIELD_LABELS = new Set([
@@ -104,6 +128,13 @@ export const SAVED_FIELD_LABELS = new Set([
   'ventilation_description',
   'ventilation_category',
   'resident_count',
+  'personal_energy_class',
+  'personal_energy_class_date',
+  'apartment_studio_count',
+  'apartment_two_room_count',
+  'apartment_three_room_count',
+  'apartment_four_plus_room_count',
+  'annual_maintenance_charge_eur_cents',
   'certificate_id',
   'building_identifier',
   'version',

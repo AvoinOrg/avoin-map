@@ -1,6 +1,7 @@
 /** @jest-environment node */
 // Explicit opt-in runtime proof. Doctor owns the private fixture manifest/server.
 import fs from 'node:fs'
+import { deleteFixtureBuilding } from './deleteBuilding.fixture'
 import {
   fetchCanonicalBuilding,
   buildingUrl,
@@ -50,7 +51,29 @@ const options = (owner = 0) => ({
   assertCurrent: () => {},
 })
 const read = (key: string, owner = 0) =>
-  fetchSavedBuilding({ ...options(owner), buildingKey: key })
+  fetchSavedBuilding({
+    ...options(owner),
+    buildingKey: key,
+    personalSchemaVersion: 2,
+  })
+const cleanup = async (key: string, owner: number) => {
+  let existing: Awaited<ReturnType<typeof read>>
+  try {
+    existing = await read(key, owner)
+  } catch (error) {
+    if ((error as { status?: number }).status === 404) return
+    throw error
+  }
+  expect(
+    await deleteFixtureBuilding({
+      origin: runtime.origin,
+      buildingKey: key,
+      token: runtime.tokens[owner],
+      etag: existing.etag,
+    })
+  ).toBe(204)
+  await expect(read(key, owner)).rejects.toMatchObject({ status: 404 })
+}
 // Independent conditional HTTP probes, alongside the production-controller saves below.
 const write = async (key: string, request: MutationRequest, owner = 0) => {
   const response = await fetch(
@@ -68,6 +91,7 @@ const write = async (key: string, request: MutationRequest, owner = 0) => {
     }
   )
   if (response.status === 412) throw new CreationError('conflict', 412)
+  expect(response.status).toBe(request.method === 'PUT' ? 201 : 200)
   return validateMutationResult({
     value: await response.json(),
     etag: response.headers.get('etag'),
@@ -112,30 +136,9 @@ integrationTest(
         signal: options().signal,
       })
       expect(canonical.building_key).toBe(key)
+      expect(canonical.schema_version).toBe(1)
       // Fixtures are doctor-designated test-owned keys; cleanup only those exact owners/keys.
-      for (const owner of [0, 1]) {
-        try {
-          const existing = await read(key, owner)
-          const url =
-            runtime.origin +
-            '/energy-data/user/buildings/' +
-            encodeURIComponent(key)
-          if (key !== '.' && key !== '..')
-            await nativeFetch(url, {
-              method: 'DELETE',
-              headers: {
-                Authorization: `Bearer ${runtime.tokens[owner]}`,
-                'If-Match': existing.etag,
-              },
-            })
-          else
-            throw new Error(
-              'Doctor must provide initially absent dot-key fixtures on repeat runs'
-            )
-        } catch (error) {
-          if ((error as { status?: number }).status !== 404) throw error
-        }
-      }
+      for (const owner of [0, 1]) await cleanup(key, owner)
       jest.mocked(getAuthAccessTokenForSession).mockResolvedValue({
         ok: true,
         accessToken: runtime.tokens[0],
@@ -146,191 +149,197 @@ integrationTest(
         isCurrent: () => true,
         invalidateAuth: () => {},
       })
-      const controller = new CreationController(scope, runtime.origin)
-      controller.registerSection({
-        id: 'property',
-        paths: ['overrides.floor_area'],
-        available: true,
-        validate: () => [],
-        render: () => null,
-      })
-      controller.registerSection({
-        id: 'systems',
-        paths: ['overrides.ventilation_description'],
-        available: true,
-        validate: () => [],
-        render: () => null,
-      })
-      controller.registerSection({
-        id: 'utilities',
-        paths: [
-          'scenario_inputs.resident_count',
-          'overrides.ventilation_type_id',
-        ],
-        available: true,
-        validate: () => [],
-        render: () => null,
-      })
-      controller.confirm(canonical)
-      await controller.loadBaseline(key)
-      expect(controller.get(key)!.baselineStatus).toBe('absent')
-      controller.editSection({
-        key,
-        section: 'property',
-        intent: { set: { 'overrides.floor_area': 0 } },
-      })
-      controller.editSection({
-        key,
-        section: 'systems',
-        intent: {
-          set: { 'overrides.ventilation_description': 'synthetic local note' },
-        },
-      })
-      await controller.saveSection({ key, section: 'property' })
-      expect(controller.get(key)!.mutation).toBe('accepted')
-      const first = await read(key)
-      expect(first.document.overrides.floor_area).toBe(0)
-      expect(first.document.overrides).not.toHaveProperty(
-        'ventilation_description'
-      )
-      expect(first.etag).toBe(`"ub1:${first.document.saved_id}:1"`)
-      await expect(read(key, 1)).rejects.toMatchObject({ status: 404 })
-      await controller.saveSection({ key, section: 'systems' })
-      const second = await read(key)
-      expect(second.document.overrides).toMatchObject({
-        floor_area: 0,
-        ventilation_description: 'synthetic local note',
-      })
-      await expect(
-        write(key, {
-          method: 'PATCH',
-          etag: first.etag,
-          body: { set: { overrides: { floor_area: 42 } } },
+      try {
+        const controller = new CreationController(scope, runtime.origin)
+        controller.registerSection({
+          id: 'property',
+          paths: ['overrides.floor_area'],
+          available: true,
+          validate: () => [],
+          render: () => null,
         })
-      ).rejects.toMatchObject({ kind: 'conflict', status: 412 })
-      // A clean, previously saved sibling must adopt a concurrent writer's value.
-      await write(key, {
-        method: 'PATCH',
-        etag: second.etag,
-        body: { set: { overrides: { floor_area: 50 } } },
-      })
-      controller.editSection({
-        key,
-        section: 'systems',
-        intent: {
-          set: { 'overrides.ventilation_description': 'recovered local note' },
-        },
-      })
-      await controller.saveSection({ key, section: 'systems' })
-      expect(controller.get(key)!.mutation).toBe('conflict')
-      await controller.reloadForReconciliation(key)
-      controller.reconcile({ key, keepEdits: dirtyPaths(controller.get(key)!) })
-      expect(controller.get(key)!.values['overrides.floor_area']).toBe(50)
-      expect(
-        sectionStatus(controller.get(key)!, controller.registration('property'))
-          .dirty
-      ).toBe(false)
-      await controller.saveSection({ key, section: 'systems' })
-      expect((await read(key)).document.overrides).toMatchObject({
-        floor_area: 50,
-        ventilation_description: 'recovered local note',
-      })
-      controller.editSection({
-        key,
-        section: 'property',
-        intent: { set: { 'overrides.floor_area': null } },
-      })
-      await controller.saveSection({ key, section: 'property' })
-      expect((await read(key)).document.overrides.floor_area).toBeNull()
-      controller.resetSection({ key, section: 'property' })
-      await controller.saveSection({ key, section: 'property' })
-      const reset = await read(key)
-      expect(reset.document.overrides).not.toHaveProperty('floor_area')
-      expect(reset.document.overrides.ventilation_description).toBe(
-        'recovered local note'
-      )
-      // Compare the production preview with pinned production projection rules.
-      controller.editSection({
-        key,
-        section: 'systems',
-        intent: { set: { 'overrides.ventilation_description': null } },
-      })
-      await controller.saveSection({ key, section: 'systems' })
-      for (const residentCount of [2, null, undefined]) {
+        controller.registerSection({
+          id: 'systems',
+          paths: ['overrides.ventilation_description'],
+          available: true,
+          validate: () => [],
+          render: () => null,
+        })
+        controller.registerSection({
+          id: 'utilities',
+          paths: [
+            'scenario_inputs.resident_count',
+            'overrides.ventilation_type_id',
+          ],
+          available: true,
+          validate: () => [],
+          render: () => null,
+        })
+        controller.confirm(canonical)
+        await controller.loadBaseline(key)
+        expect(controller.get(key)!.baselineStatus).toBe('absent')
         controller.editSection({
           key,
-          section: 'utilities',
-          intent:
-            residentCount === undefined
-              ? {
-                  unset: [
-                    'scenario_inputs.resident_count',
-                    'overrides.ventilation_type_id',
-                  ],
-                }
-              : {
-                  set: {
-                    'scenario_inputs.resident_count': residentCount,
-                    'overrides.ventilation_type_id': null,
-                  },
-                },
+          section: 'property',
+          intent: { set: { 'overrides.floor_area': 0 } },
         })
-        const preview = createPreview(controller.get(key)!)
-        await controller.saveSection({ key, section: 'utilities' })
-        const persisted = (await read(key)).document
-        expect(persisted.effective.details.ventilation_category).toBe(
-          preview.details.ventilation_category
-        )
-        expect(
-          persisted.field_provenance['details.ventilation_category']
-        ).toMatchObject(preview.provenance['details.ventilation_category'])
-        expect(
-          persisted.field_provenance['scenario_inputs.resident_count']
-        ).toMatchObject(preview.provenance['scenario_inputs.resident_count'])
-      }
-      // Induce response loss only AFTER a real production-handler commit.
-      const transport = global.fetch
-      let loseResponse = true
-      global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-        const response = await transport(input, init)
-        if (loseResponse && init?.method === 'PATCH') {
-          loseResponse = false
-          await response.arrayBuffer()
-          throw new Error('Controlled loss after real commit')
-        }
-        return response
-      }) as typeof fetch
-      controller.editSection({
-        key,
-        section: 'property',
-        intent: { set: { 'overrides.floor_area': 55 } },
-      })
-      try {
+        controller.editSection({
+          key,
+          section: 'systems',
+          intent: {
+            set: { 'overrides.ventilation_description': 'synthetic local note' },
+          },
+        })
         await controller.saveSection({ key, section: 'property' })
+        expect(controller.get(key)!.mutation).toBe('accepted')
+        const first = await read(key)
+        expect(first.document.schema_version).toBe(2)
+        expect(first.document).toHaveProperty('document_schema_version', 2)
+        expect(first.document.overrides.floor_area).toBe(0)
+        expect(first.document.overrides).not.toHaveProperty(
+          'ventilation_description'
+        )
+        expect(first.etag).toBe(`"ub1:${first.document.saved_id}:1"`)
+        await expect(read(key, 1)).rejects.toMatchObject({ status: 404 })
+        await controller.saveSection({ key, section: 'systems' })
+        const second = await read(key)
+        expect(second.document.overrides).toMatchObject({
+          floor_area: 0,
+          ventilation_description: 'synthetic local note',
+        })
+        await expect(
+          write(key, {
+            method: 'PATCH',
+            etag: first.etag,
+            body: { schema_version: 2, set: { overrides: { floor_area: 42 } } },
+          })
+        ).rejects.toMatchObject({ kind: 'conflict', status: 412 })
+        // A clean, previously saved sibling must adopt a concurrent writer's value.
+        await write(key, {
+          method: 'PATCH',
+          etag: second.etag,
+          body: { schema_version: 2, set: { overrides: { floor_area: 50 } } },
+        })
+        controller.editSection({
+          key,
+          section: 'systems',
+          intent: {
+            set: { 'overrides.ventilation_description': 'recovered local note' },
+          },
+        })
+        await controller.saveSection({ key, section: 'systems' })
+        expect(controller.get(key)!.mutation).toBe('conflict')
+        await controller.reloadForReconciliation(key)
+        controller.reconcile({ key, keepEdits: dirtyPaths(controller.get(key)!) })
+        expect(controller.get(key)!.values['overrides.floor_area']).toBe(50)
+        expect(
+          sectionStatus(controller.get(key)!, controller.registration('property'))
+            .dirty
+        ).toBe(false)
+        await controller.saveSection({ key, section: 'systems' })
+        expect((await read(key)).document.overrides).toMatchObject({
+          floor_area: 50,
+          ventilation_description: 'recovered local note',
+        })
+        controller.editSection({
+          key,
+          section: 'property',
+          intent: { set: { 'overrides.floor_area': null } },
+        })
+        await controller.saveSection({ key, section: 'property' })
+        expect((await read(key)).document.overrides.floor_area).toBeNull()
+        controller.resetSection({ key, section: 'property' })
+        await controller.saveSection({ key, section: 'property' })
+        const reset = await read(key)
+        expect(reset.document.overrides).not.toHaveProperty('floor_area')
+        expect(reset.document.overrides.ventilation_description).toBe(
+          'recovered local note'
+        )
+        // Compare the production preview with pinned production projection rules.
+        controller.editSection({
+          key,
+          section: 'systems',
+          intent: { set: { 'overrides.ventilation_description': null } },
+        })
+        await controller.saveSection({ key, section: 'systems' })
+        for (const residentCount of [2, null, undefined]) {
+          controller.editSection({
+            key,
+            section: 'utilities',
+            intent:
+              residentCount === undefined
+                ? {
+                    unset: [
+                      'scenario_inputs.resident_count',
+                      'overrides.ventilation_type_id',
+                    ],
+                  }
+                : {
+                    set: {
+                      'scenario_inputs.resident_count': residentCount,
+                      'overrides.ventilation_type_id': null,
+                    },
+                  },
+          })
+          const preview = createPreview(controller.get(key)!)
+          await controller.saveSection({ key, section: 'utilities' })
+          const persisted = (await read(key)).document
+          expect(persisted.effective.details.ventilation_category).toBe(
+            preview.details.ventilation_category
+          )
+          expect(
+            persisted.field_provenance['details.ventilation_category']
+          ).toMatchObject(preview.provenance['details.ventilation_category'])
+          expect(
+            persisted.field_provenance['scenario_inputs.resident_count']
+          ).toMatchObject(preview.provenance['scenario_inputs.resident_count'])
+        }
+        // Induce response loss only AFTER a real production-handler commit.
+        const transport = global.fetch
+        let loseResponse = true
+        global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+          const response = await transport(input, init)
+          if (loseResponse && init?.method === 'PATCH') {
+            loseResponse = false
+            await response.arrayBuffer()
+            throw new Error('Controlled loss after real commit')
+          }
+          return response
+        }) as typeof fetch
+        controller.editSection({
+          key,
+          section: 'property',
+          intent: { set: { 'overrides.floor_area': 55 } },
+        })
+        try {
+          await controller.saveSection({ key, section: 'property' })
+        } finally {
+          global.fetch = transport
+        }
+        expect(controller.get(key)!.mutation).toBe('outcome-unknown')
+        expect((await read(key)).document.overrides.floor_area).toBe(55)
+        await expect(
+          controller.saveSection({ key, section: 'property' })
+        ).rejects.toThrow()
+        await controller.reloadForReconciliation(key)
+        expect(controller.reconciliationStatus(key)).toBe('matching')
+        controller.reconcile({ key, keepEdits: [] })
+        expect(controller.get(key)!.mutation).toBe('accepted')
+        const other = await write(
+          key,
+          {
+            method: 'PUT',
+            etag: null,
+            body: { schema_version: 2, scenario_inputs: { resident_count: 2 } },
+          },
+          1
+        )
+        expect(other.document.saved_id).not.toBe(reset.document.saved_id)
+        expect((await read(key)).document.scenario_inputs).toEqual({})
       } finally {
-        global.fetch = transport
+        scope.clear()
+        for (const owner of [0, 1]) await cleanup(key, owner)
       }
-      expect(controller.get(key)!.mutation).toBe('outcome-unknown')
-      expect((await read(key)).document.overrides.floor_area).toBe(55)
-      await expect(
-        controller.saveSection({ key, section: 'property' })
-      ).rejects.toThrow()
-      await controller.reloadForReconciliation(key)
-      expect(controller.reconciliationStatus(key)).toBe('matching')
-      controller.reconcile({ key, keepEdits: [] })
-      expect(controller.get(key)!.mutation).toBe('accepted')
-      const other = await write(
-        key,
-        {
-          method: 'PUT',
-          etag: null,
-          body: { schema_version: 1, scenario_inputs: { resident_count: 2 } },
-        },
-        1
-      )
-      expect(other.document.saved_id).not.toBe(reset.document.saved_id)
-      expect((await read(key)).document.scenario_inputs).toEqual({})
-      scope.clear()
     }
   },
   120_000

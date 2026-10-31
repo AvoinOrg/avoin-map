@@ -1,4 +1,8 @@
 import { z } from 'zod'
+import {
+  PersonalEnergyClassV2Schema,
+  PersonalEstimateYearV2Schema,
+} from '../savedBuildings/schema'
 
 // Closed NEW-input contract, distinct from the deliberately permissive read DTOs.
 const text = (max: number, multiline = false) =>
@@ -37,6 +41,27 @@ export const writeFields = {
     .regex(/^[0-8]$/)
     .nullable(),
   'overrides.ventilation_description': text(4000, true).nullable(),
+  'scenario_inputs.personal_energy_class':
+    PersonalEnergyClassV2Schema.nullable(),
+  'scenario_inputs.personal_energy_class_date':
+    PersonalEstimateYearV2Schema.nullable(),
+  'scenario_inputs.apartment_studio_count': quantity(1_000_000)
+    .int()
+    .nullable(),
+  'scenario_inputs.apartment_two_room_count': quantity(1_000_000)
+    .int()
+    .nullable(),
+  'scenario_inputs.apartment_three_room_count': quantity(1_000_000)
+    .int()
+    .nullable(),
+  'scenario_inputs.apartment_four_plus_room_count': quantity(1_000_000)
+    .int()
+    .nullable(),
+  'scenario_inputs.annual_maintenance_charge_eur_cents': quantity(
+    99_999_999_999
+  )
+    .int()
+    .nullable(),
   'scenario_inputs.resident_count': z
     .number()
     .int()
@@ -69,7 +94,12 @@ export const validateValues = (
       !writeFields[path].safeParse(value).success ||
       (path === 'overrides.construction_year' &&
         typeof value === 'number' &&
-        value > year + 5)
+        value > year + 5) ||
+      (path === 'scenario_inputs.personal_energy_class_date' &&
+        value !== null &&
+        typeof value === 'object' &&
+        'year' in value &&
+        Number(value.year) > year)
     )
       invalid.push(path)
   }
@@ -83,7 +113,9 @@ export const sameValue = ({
   a: PersonalValues
   b: PersonalValues
   path: WritablePath
-}) => Object.hasOwn(a, path) === Object.hasOwn(b, path) && a[path] === b[path]
+}) =>
+  Object.hasOwn(a, path) === Object.hasOwn(b, path) &&
+  equalPersonalValue(a[path], b[path])
 export const nestValues = (values: PersonalValues) => {
   const result: {
     display_name?: string | null
@@ -110,3 +142,24 @@ export const encodeWriteBody = (body: unknown) => {
     throw new Error('Personal document exceeds 32 KiB')
   return encoded
 }
+
+// Atomic values have closed scalar members; compare independently of allocation/order.
+export const equalPersonalValue = (a: unknown, b: unknown): boolean => {
+  if (a === b) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
+  const left = a as Record<string, unknown>,
+    right = b as Record<string, unknown>
+  return (
+    Object.keys(left).length === Object.keys(right).length &&
+    Object.keys(left).every(
+      (key) => Object.hasOwn(right, key) && left[key] === right[key]
+    )
+  )
+}
+export const snapshotValues = (values: PersonalValues): PersonalValues =>
+  Object.fromEntries(
+    Object.entries(values).map(([path, value]) => [
+      path,
+      value && typeof value === 'object' ? Object.freeze({ ...value }) : value,
+    ])
+  )

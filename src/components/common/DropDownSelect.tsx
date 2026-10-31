@@ -34,6 +34,9 @@ export type DropDownValueChangeHandler = (
 type ComponentSxArrayItem = Exclude<NonNullable<AppSxProps>, readonly unknown[]>
 
 type Props = {
+  id?: string
+  ariaInvalid?: boolean
+  ariaDescribedby?: string
   value: unknown
   options: SelectOption[]
   onChange: DropDownValueChangeHandler
@@ -365,6 +368,9 @@ const DropDownSelectItemContent = ({
 }
 
 const DropDownSelect = ({
+  id,
+  ariaInvalid,
+  ariaDescribedby,
   value,
   options,
   onChange,
@@ -526,13 +532,16 @@ const DropDownSelect = ({
           }}
         >
           <BaseSelect.Trigger
+            id={id}
+            aria-invalid={ariaInvalid || undefined}
+            aria-describedby={ariaDescribedby}
             aria-label={ariaLabel ?? label}
             aria-labelledby={ariaLabel == null && labelId ? labelId : undefined}
             render={(triggerProps, triggerState) => (
               <Box
                 component="button"
                 {...triggerProps}
-                id={selectId}
+                id={id ?? selectId}
                 autoFocus={autoFocus}
                 onKeyDown={(event) => {
                   triggerProps.onKeyDown?.(event)
@@ -625,8 +634,10 @@ const DropDownSelect = ({
       ) : (
         <Box
           component="div"
-          id={selectId}
+          id={id ?? selectId}
           role="combobox"
+          aria-invalid={ariaInvalid || undefined}
+          aria-describedby={ariaDescribedby}
           aria-label={ariaLabel ?? label}
           aria-labelledby={ariaLabel == null && labelId ? labelId : undefined}
           aria-expanded={false}

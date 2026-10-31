@@ -6,7 +6,7 @@ import SavedItemListItem from '#/components/common/SavedItem/SavedItemListItem'
 import { savedBuildingRouteOptions } from 'applets/energy/common/savedBuildings/navigation'
 import type {
   BuildingSummaryV1,
-  SavedBuildingSummaryV1,
+  SavedBuildingSummary,
 } from 'applets/energy/common/savedBuildings/schema'
 
 const PolymorphicBox = Box as React.ElementType
@@ -21,11 +21,7 @@ export const summaryAddress = (summary: BuildingSummaryV1 | null) =>
     .filter(Boolean)
     .join(', ')
 
-const SavedBuildingSummaryItem = ({
-  item,
-}: {
-  item: SavedBuildingSummaryV1
-}) => {
+const SavedBuildingSummaryItem = ({ item }: { item: SavedBuildingSummary }) => {
   const { t } = useTranslate('energiakartta')
   const current = summaryAddress(item.current_summary)
   const historical = summaryAddress(item.last_known_summary)

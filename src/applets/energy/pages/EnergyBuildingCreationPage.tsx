@@ -290,7 +290,14 @@ const EnergyBuildingCreationPage = () => {
       )}
     </>
   )
-  const panel = canonical && details && (!mobile || sidebarOpen)
+  const activeRegistration = active ? controller?.registration(active) : null
+  const ActiveForm = activeRegistration?.available
+    ? activeRegistration.render
+    : null
+  const propertyPanel =
+    canonical && overview && ActiveForm && status === 'authenticated'
+  const panel =
+    canonical && (propertyPanel || details) && (!mobile || sidebarOpen)
   const flowSx = {
     '& > div': { bgcolor: 'transparent', border: 0, boxShadow: 'none', py: 0 },
   }
@@ -306,11 +313,11 @@ const EnergyBuildingCreationPage = () => {
         runtimeOptions={{
           visiblePanels: panel ? ['main'] : [],
           panelLayout: 'single',
-          desktopMainPanelWidth: '400px',
+          desktopMainPanelWidth: propertyPanel ? '380px' : '400px',
           replaceBaseSidebar: mobile || !detailFitsBesideSidebar,
           layoutMode:
             !mobile && !detailFitsBesideSidebar ? 'fullscreen' : 'default',
-          mobileMode: 'stacked',
+          mobileMode: propertyPanel ? 'buttons' : 'stacked',
           mobileStackPlacement: 'after',
           activePanel: 'main',
         }}
@@ -471,9 +478,10 @@ const EnergyBuildingCreationPage = () => {
                           <CreationSections
                             buildingKey={canonical.building_key}
                             active={active}
-                            onSelect={setActive}
-                            onBack={() => setActive(null)}
-                            onCancel={cancel}
+                            onSelect={(id) => {
+                              setDetails(false)
+                              setActive(id)
+                            }}
                           />
                         </>
                       )}
@@ -498,10 +506,11 @@ const EnergyBuildingCreationPage = () => {
                     }}
                   />
                 </NodeFlowContainer>
-                {canonical && (
+                {canonical && !propertyPanel && (
                   <CreationRecovery buildingKey={canonical.building_key} />
                 )}
-                {draft?.error &&
+                {!propertyPanel &&
+                  draft?.error &&
                   !['conflict', 'outcome-unknown'].includes(draft.mutation) && (
                     <Box role="alert" sx={{ mt: 2 }}>
                       <Copy name={`error.${draft.error.kind}`} />
@@ -528,16 +537,48 @@ const EnergyBuildingCreationPage = () => {
             <Box
               sx={{
                 height: '100%',
-                overflow: 'auto',
+                overflow: propertyPanel ? 'visible' : 'auto',
                 bgcolor: '#fff',
-                p: 3,
+                p: propertyPanel ? 0 : 3,
                 boxSizing: 'border-box',
               }}
             >
-              <Button onClick={() => setDetails(false)}>
-                <Copy name="back" />
-              </Button>
-              <CanonicalBuildingDetail canonical={canonical} />
+              {propertyPanel && ActiveForm && active ? (
+                <>
+                  <ActiveForm
+                    key={canonical.building_key}
+                    buildingKey={canonical.building_key}
+                    sectionId={active}
+                    onBack={() => setActive(null)}
+                    onCancel={cancel}
+                  />
+                  <Box sx={{ px: 3, bgcolor: '#f4f4f4' }}>
+                    <CreationRecovery buildingKey={canonical.building_key} />
+                  </Box>
+                  <Box
+                    sx={{
+                      bgcolor: '#f4f4f4',
+                      px: 4,
+                      pb: 8,
+                      display: detailFitsBesideSidebar ? 'none' : 'block',
+                    }}
+                  >
+                    <CreationSections
+                      numberedOnly
+                      buildingKey={canonical.building_key}
+                      active={active}
+                      onSelect={setActive}
+                    />
+                  </Box>
+                </>
+              ) : (
+                <>
+                  <Button onClick={() => setDetails(false)}>
+                    <Copy name="back" />
+                  </Button>
+                  <CanonicalBuildingDetail canonical={canonical} />
+                </>
+              )}
             </Box>
           </IntoSidebarPanelExtensionPanelSlot>
         )}

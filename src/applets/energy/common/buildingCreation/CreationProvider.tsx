@@ -65,6 +65,12 @@ export const useCreationSection = ({
     edit: (
       intent: Parameters<CreationController['editSection']>[0]['intent']
     ) => result.controller?.editSection({ key, section, intent }),
+    buffer: (
+      input: Omit<
+        Parameters<CreationController['editBuffer']>[0],
+        'key' | 'section'
+      >
+    ) => result.controller?.editBuffer({ key, section, ...input }),
     save: () => result.controller?.saveSection({ key, section }),
     reset: () => result.controller?.resetSection({ key, section }),
     discard: () => result.controller?.discardSectionEdits({ key, section }),

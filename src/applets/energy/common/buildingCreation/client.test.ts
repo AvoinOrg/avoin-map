@@ -65,7 +65,9 @@ test('strong ETag must exactly agree with saved UUID and revision', () => {
 test('whole-key encoding preserves slash, reserved characters, Unicode, leading zeroes and dot keys', () => {
   for (const key of ['a/b', 'a/share', '%', '?', '#', 'åäö', '0001'])
     expect(buildingUrl({ origin: 'http://local.test', buildingKey: key })).toBe(
-      'http://local.test/energy-data/user/buildings/' + encodeURIComponent(key)
+      'http://local.test/energy-data/user/buildings/' +
+        encodeURIComponent(key) +
+        '?personal_schema_version=2'
     )
   for (const key of ['.', '..'])
     expect(

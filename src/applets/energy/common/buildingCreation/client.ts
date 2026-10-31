@@ -1,7 +1,7 @@
 import { isBuildingKey, parseSavedBuilding } from '../savedBuildings/contract'
 import {
   CanonicalBuildingV1Schema,
-  type SavedBuildingV1,
+  type SavedBuilding,
 } from '../savedBuildings/schema'
 import { resolveBuildingApiOrigin } from '../savedBuildings/config'
 import { type WritablePath } from './fields'
@@ -19,6 +19,9 @@ export type CreationFailure =
   | 'precondition'
   | 'too-large'
   | 'outcome-unknown'
+  | 'personal-document-version-conflict'
+  | 'personal-schema-upgrade-required'
+  | 'purpose-catalog-unavailable'
 export class CreationError extends Error {
   constructor(
     readonly kind: CreationFailure,
@@ -44,14 +47,17 @@ export const buildingUrl = ({
       '/api/energy/saved-building?' +
       new URLSearchParams({
         building_key: buildingKey,
-        ...(canonical ? { kind: 'canonical' } : {}),
+        ...(canonical
+          ? { kind: 'canonical' }
+          : { personal_schema_version: '2' }),
       })
     )
   return (
     resolved +
     '/energy-data/' +
     (canonical ? 'buildings/' : 'user/buildings/') +
-    encodeURIComponent(buildingKey)
+    encodeURIComponent(buildingKey) +
+    (canonical ? '' : '?personal_schema_version=2')
   )
 }
 export const statusKind = (status: number): CreationFailure =>
@@ -113,11 +119,12 @@ export const validateMutationResult = ({
   buildingKey: string
 }) => {
   const document = parseSavedBuilding({ value, buildingKey })
+  if (document.schema_version !== 2) throw new CreationError('contract')
   if (etag !== `"ub1:${document.saved_id}:${document.revision}"`)
     throw new CreationError('contract')
   return { document, etag }
 }
-export type AcceptedBuilding = { document: SavedBuildingV1; etag: string }
+export type AcceptedBuilding = { document: SavedBuilding; etag: string }
 export type MutationRequest = {
   method: 'PUT' | 'PATCH'
   body: unknown

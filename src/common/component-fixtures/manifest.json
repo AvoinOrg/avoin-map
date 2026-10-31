@@ -3021,5 +3021,40 @@
         "label": "focused"
       }
     ]
+  },
+  {
+    "id": "field-status",
+    "label": "Field status and help",
+    "description": "Caller-supplied source/personal/unknown/error state and keyboard-help trigger.",
+    "sourceGlobs": [
+      "src/components/common/FieldStatus.tsx",
+      "src/common/component-fixtures/fixtures/FieldStatusFixture.tsx"
+    ],
+    "states": [
+      {
+        "id": "source",
+        "label": "source"
+      },
+      {
+        "id": "personal",
+        "label": "personal"
+      },
+      {
+        "id": "unknown",
+        "label": "unknown"
+      },
+      {
+        "id": "missing",
+        "label": "missing"
+      },
+      {
+        "id": "invalid",
+        "label": "invalid"
+      },
+      {
+        "id": "help-open",
+        "label": "help-open"
+      }
+    ]
   }
 ]

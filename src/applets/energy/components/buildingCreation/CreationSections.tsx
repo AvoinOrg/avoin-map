@@ -16,31 +16,29 @@ export const CreationSections = ({
   buildingKey,
   active,
   onSelect,
-  onBack,
-  onCancel,
+  numberedOnly = false,
 }: {
+  numberedOnly?: boolean
   buildingKey: string
   active: SectionId | null
   onSelect: (id: SectionId) => void
-  onBack: () => void
-  onCancel: () => void
 }) => {
   const { controller, draft } = useCreationDraft(buildingKey)
   const { t } = useTranslate('energiakartta')
-  const registration = active ? controller?.registration(active) : null
-  const Render = registration?.available ? registration.render : null
   return (
     <>
-      <Box component="p" sx={{ mx: '1rem', mt: '1.5rem', mb: '2rem' }}>
-        <CreationCopy name="sections_intro" />
-      </Box>
+      {!numberedOnly && (
+        <Box component="p" sx={{ mx: '1rem', mt: '1.5rem', mb: '2rem' }}>
+          <CreationCopy name="sections_intro" />
+        </Box>
+      )}
       <Box
         component="nav"
         aria-label={t('creation.sections')}
         sx={{
           display: 'flex',
-          flexDirection: active ? 'row' : 'column',
-          gap: active ? 1 : '1.5rem',
+          flexDirection: numberedOnly ? 'row' : 'column',
+          gap: numberedOnly ? 1 : '1.5rem',
           flexWrap: 'wrap',
           mt: 0,
           mb: '1.5rem',
@@ -67,22 +65,23 @@ export const CreationSections = ({
                 onClick={() => onSelect(id)}
                 sx={{
                   minWidth: 26,
-                  width: 26,
-                  height: 26,
+                  width: numberedOnly ? 40 : 26,
+                  height: numberedOnly ? 40 : 26,
                   p: 0,
                   fontSize: '1rem',
-                  bgcolor: id === active ? '#b9d8b8' : '#fff',
+                  bgcolor: id === active ? '#075cff' : '#ddd',
+                  color: id === active ? '#fff' : '#555',
                   borderRadius: '50%',
                   '&:disabled, &[data-disabled]': {
                     opacity: 1,
-                    bgcolor: '#fff',
+                    bgcolor: numberedOnly ? '#ddd' : '#fff',
                     color: '#777',
                   },
                 }}
               >
                 {index + 1}
               </Button>
-              {!active && (
+              {!numberedOnly && (
                 <Box sx={{ flex: 1 }}>
                   <CreationCopy name={`section.${id}`} />
                   <Box
@@ -101,9 +100,17 @@ export const CreationSections = ({
                             ? 'saved'
                             : status.dirty
                               ? 'unsaved'
-                              : 'incomplete'
+                              : 'not_saved'
                       }
                     />
+                    {status?.completion && (
+                      <Box>
+                        <TText
+                          ns="energiakartta"
+                          keyName={`property.completion.${status.completion.completeness}`}
+                        />
+                      </Box>
+                    )}
                   </Box>
                 </Box>
               )}
@@ -111,25 +118,6 @@ export const CreationSections = ({
           )
         })}
       </Box>
-      {Render && (
-        <>
-          <Box component="h2" tabIndex={-1} sx={{ fontSize: '1rem' }}>
-            <CreationCopy name={`section.${active}`} />
-          </Box>
-          <Render
-            buildingKey={buildingKey}
-            sectionId={active!}
-            onBack={onBack}
-            onCancel={onCancel}
-          />
-          <Button onClick={onBack}>
-            <CreationCopy name="back" />
-          </Button>
-          <Button onClick={onCancel}>
-            <CreationCopy name="cancel" />
-          </Button>
-        </>
-      )}
       {!active && (
         <Button
           disabled={

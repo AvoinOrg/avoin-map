@@ -1,7 +1,7 @@
 # Energy building creation boundary
 
 This module owns private in-memory drafts and conditional saves for the Energy
-creation page. It does not implement the four forms, lookup, or a report engine.
+creation page. Property is registered by F107.5; systems/utilities/renovations, lookup and reports remain separate features.
 Use this interface for F107.4.2 and F107.5–F107.9; do not create another draft store
 or call a write transport from a form.
 
@@ -38,60 +38,67 @@ remain unchanged and are not recalculated from personal values.
 ## Registration and rendering
 
 Stable section order: `property`, `systems`, `utilities`, `renovations`.
-All four are unavailable/incomplete until their owning module registers a real
-form. Register the module above the creation route, not only after opening a form.
-For example, a future form provider may use:
+`PropertyRegistration` registers exactly the eleven property paths beneath
+CreationProvider, before route form mounts. Other steps remain unavailable until
+their owning modules register. Property owns purpose/year; systems owns the
+existing registry `floor_area` (m²) and `heating_method` required dependencies.
+These are not heated/net/gross quantities or heating energy source; unresolved
+new HVAC quantities remain with F107.6/backend F004.3.
 
-```tsx
-const controller = useCreationController()
-useEffect(() => controller?.registerSection({
-  id: 'property',
-  paths: ['overrides.floor_area'], // Only this sibling's supported fields.
-  available: true,
-  validate: values => [], // Supply actual form validation; no fake production registration.
-  render: PropertyForm,
-}), [controller])
-```
-
-This example describes integration, not an authorized current property form.
 Registration rejects unknown/read-only/container/wildcard paths, duplicate owners,
 duplicate paths and cross-section edits. Three registry memberships are backend
 validation; the structural client must not invent a registry catalog.
-`CreationSections` renders the registered component with `buildingKey`, `sectionId`,
+The active sidebar panel renders the registered component with `buildingKey`, `sectionId`,
 `onBack`, `onCancel`, and numbered navigation. Unregistering a renderer retains
 edits. Back returns to overview; cancel uses the same page route guard.
 
 ```tsx
 const section = useCreationSection({ key: buildingKey, section: 'property' })
-section.edit({ set: { 'overrides.floor_area': 0 } })
-section.edit({ set: { 'overrides.floor_area': null } }) // explicit personal unknown
-section.edit({ unset: ['overrides.floor_area'] })       // current-source fallback
+section.edit({ set: { 'scenario_inputs.apartment_studio_count': 0 } })
+section.edit({ set: { 'overrides.construction_year': null } }) // explicit personal unknown
+section.edit({ unset: ['overrides.construction_year'] }) // current-source fallback
 await section.save() // explicit user intent only
-section.discard()    // restore that section's accepted saved values
-section.reset()      // remove only owned personal leaves; name clears to null
+section.discard() // restore that section's accepted saved values
+section.reset() // remove only owned personal leaves; name clears to null
 ```
 
 `useCreationDraft` exposes the canonical base, accepted owner document/ETag,
 sparse working values, field edit generations, mutation state, reconciliation
 observation and unsaved preview. `useCreationSection` additionally exposes
 availability, touched, local validation errors, dirty, saved and complete
-separately. A section is complete only following an accepted explicit section
-save and valid current local state. Canonical prefill and interaction alone do
-not count. V1 persists no section-completion markers: after a fresh session,
-previous section-completion history is unknown, rather than invented.
+separately, plus `canSave`, scoped raw buffers and current completeness. An
+accepted persisted baseline labels unchanged personal answers saved after reopen.
+`acceptedSections` is only a receipt for an explicitly accepted save in this
+controller lifetime; it is never reconstructed from backend input status.
+Property completeness follows `property-required-inputs-2026-10-29`: purpose,
+construction year, systems-owned floor_area and heating_method. Optional personal
+class/year/residents/counts/charge/name never enter the denominator. Persisted v2
+input_status is current evidence, not durable section-save history. Unsaved
+required edits use one pure projection with separate missing/unavailable lists;
+unavailable takes precedence, source prefill counts, and area zero is present.
+A partial saved draft remains incomplete/unavailable. Preview never creates a row.
+
+`editBuffer` retains invalid raw text/partial class choices in this same draft,
+including remounts/reselection. Buffers participate in dirty guards, local errors,
+reset/discard, generation fencing, reconciliation and session purge. They never
+become persistence payloads. Atomic class/year objects are copied and frozen;
+structural equality distinguishes absence, null and known values. Historical
+read values survive unrelated PATCH; validation applies to submitted new intent.
+
 Backend field errors are sanitized paths on `draft.error.fields`.
 
 ## Saves, reset and concurrency
 
 The write transport is private to the controller. `saveSection` checks ownership,
-registration/availability, validation, dirty intent, canonical confirmation,
+registration/availability, validation, explicit intent, canonical confirmation,
 ordinary owner-read state and the per-key lane. Initial save sends PUT with
-`If-None-Match: *`, schema 1 and only that section's changed sparse values.
+`If-None-Match: *`, schema 2 and only that section's changed sparse values.
 Existing saves send PATCH with the accepted exact strong `If-Match`, nested set,
 leaf unset and optional top-level display name. No section-only replacement PUT
 exists. PATCH omission preserves siblings, explicit null blocks fallback, zero
 is retained where allowed, and unset removes presence. Reset of a never-saved
-draft remains local and cannot create an empty record. Reset of saved values
+draft remains local. A separate explicit Save after authenticated absence may
+create a valid empty/source-only partial record; a clean existing row is a no-op. Reset of saved values
 requires a subsequent explicit section save. Display-name clear is null.
 
 Only one write per key is permitted. Other sections can still edit locally.
@@ -136,6 +143,14 @@ a new trusted session starts from fresh owner reads and conditional safety.
 
 ## Transport and verification
 
+Personal detail/list/mutations explicitly select `personal_schema_version=2`;
+canonical/base remains v1. Query/read identities include the representation
+version. v1 parsers/legacy reads remain intact, and no lossy v1 write retry exists.
+Existing stored v1 is promoted only by an explicit conditional v2 mutation.
+Purpose discovery validates the adopted seven-code catalog pin, uses actual
+localized labels and no-store, and has an explicit retryable unavailable state.
+Catalog outage does not block unrelated sparse writes or reset.
+
 Ordinary whole keys use one encodeURIComponent boundary; dot keys use the fixed
 same-origin raw Node HTTP(S) bridge. That bridge permits only `.`/`..`, canonical
 GET and owner GET/PUT/PATCH, validates origin and conditional headers, strips
@@ -150,3 +165,18 @@ skipped by ordinary Jest discovery. They must run separately;
 synthetic sessions/introspection/canonical fixtures are not real Zitadel or live
 source/owner/deployed durability acceptance. Ordinary-user deployed cases stay
 with F107.3.2/F107.9. No extra product save control exists for adapter testing.
+
+Both named probes require a doctor-verified disposable reviewed-v2 runtime.
+Canonical reads stay v1; personal reads/writes and conditional DELETE cleanup
+explicitly select v2. Independent PUT/PATCH bodies include `schema_version: 2`.
+Cleanup is limited to the manifest's synthetic owners/keys (plus the designated
+`delayed-building` uncertainty fixture), asserts DELETE 204 and a fresh GET 404,
+and runs on completion/failure so both checks can be repeated. The test-only raw
+Node cleanup helper preserves dot-key paths without adding DELETE to the
+production bridge. Never point these mutation-bearing tests at ordinary sandbox
+state or the real-auth candidate database.
+
+```sh
+yarn test --runInBand --runTestsByPath src/applets/energy/common/buildingCreation/integration.test.ts
+yarn test --runInBand --runTestsByPath src/applets/energy/common/buildingCreation/uncertainty.integration.test.ts
+```

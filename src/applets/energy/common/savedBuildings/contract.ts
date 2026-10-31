@@ -1,9 +1,11 @@
 import { SavedBuildingError } from './errors'
 import {
   SavedBuildingV1Schema,
+  SavedBuildingV2Schema,
+  SavedBuildingPageV2Schema,
   SavedBuildingPageV1Schema,
-  type SavedBuildingV1,
-  type SavedBuildingSummaryV1,
+  type SavedBuilding,
+  type SavedBuildingSummary,
 } from './schema'
 
 export const isBuildingKey = (value: unknown): value is string => {
@@ -20,7 +22,7 @@ export const isBuildingKey = (value: unknown): value is string => {
   }
 }
 
-const assertIdentity = (item: SavedBuildingV1 | SavedBuildingSummaryV1) => {
+const assertIdentity = (item: SavedBuilding | SavedBuildingSummary) => {
   const source = 'base' in item ? item.base : item.current_summary
   if (
     !isBuildingKey(item.building_key) ||
@@ -42,7 +44,14 @@ export const parseSavedBuilding = ({
   value: unknown
   buildingKey: string
 }) => {
-  const result = SavedBuildingV1Schema.safeParse(value)
+  const result = (
+    typeof value === 'object' &&
+    value !== null &&
+    'schema_version' in value &&
+    value.schema_version === 2
+      ? SavedBuildingV2Schema
+      : SavedBuildingV1Schema
+  ).safeParse(value)
   if (!result.success || result.data.building_key !== buildingKey)
     throw new SavedBuildingError('contract')
   assertIdentity(result.data)
@@ -68,17 +77,33 @@ export const parseSavedBuilding = ({
     )
       throw new SavedBuildingError('contract')
   }
-  if (
-    Object.hasOwn(document.scenario_inputs, 'resident_count') &&
-    document.effective.scenario_inputs.resident_count !==
-      document.scenario_inputs.resident_count
-  )
-    throw new SavedBuildingError('contract')
+  for (const [field, personal] of Object.entries(document.scenario_inputs)) {
+    const effective = (
+      document.effective.scenario_inputs as Record<string, unknown>
+    )[field]
+    const provenance = document.field_provenance[`scenario_inputs.${field}`]
+    if (
+      JSON.stringify(effective) !== JSON.stringify(personal) ||
+      (document.schema_version === 2 &&
+        (provenance?.origin !== 'user' ||
+          provenance.is_override !== true ||
+          provenance.status !==
+            (personal === null ? 'user_unknown' : 'available')))
+    )
+      throw new SavedBuildingError('contract')
+  }
   return document
 }
 
 export const parseSavedBuildingPage = (value: unknown) => {
-  const result = SavedBuildingPageV1Schema.safeParse(value)
+  const result = (
+    typeof value === 'object' &&
+    value !== null &&
+    'schema_version' in value &&
+    value.schema_version === 2
+      ? SavedBuildingPageV2Schema
+      : SavedBuildingPageV1Schema
+  ).safeParse(value)
   if (!result.success) throw new SavedBuildingError('contract')
   result.data.items.forEach(assertIdentity)
   return result.data

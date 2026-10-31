@@ -31,17 +31,24 @@ export const handleDotKeySavedBuildingRead = async ({
     return new Response('{}', { status, headers })
   }
   const key = search.get('building_key')
+  const version = search.get('personal_schema_version')
   if (
     !['GET', 'PUT', 'PATCH'].includes(request.method) ||
     (canonical && request.method !== 'GET')
   )
     return failure(405)
   if (
+    (canonical && version !== null) ||
+    search.getAll('personal_schema_version').length > 1 ||
+    (version !== null && !['1', '2'].includes(version)) ||
     (key !== '.' && key !== '..') ||
     search.getAll('building_key').length !== 1 ||
     search.getAll('kind').length > 1 ||
     (search.has('kind') && !canonical) ||
-    [...search.keys()].some((name) => !['building_key', 'kind'].includes(name))
+    [...search.keys()].some(
+      (name) =>
+        !['building_key', 'kind', 'personal_schema_version'].includes(name)
+    )
   )
     return failure(422)
   const forwarded: Record<string, string> = { Accept: 'application/json' }
@@ -122,7 +129,8 @@ export const handleDotKeySavedBuildingRead = async ({
           path:
             '/energy-data/' +
             (canonical ? 'buildings/' : 'user/buildings/') +
-            encodeURIComponent(key),
+            encodeURIComponent(key) +
+            (version ? '?personal_schema_version=' + version : ''),
           headers: forwarded,
           signal: request.signal,
         },

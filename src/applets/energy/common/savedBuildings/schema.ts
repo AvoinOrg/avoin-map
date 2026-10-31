@@ -459,3 +459,118 @@ export const SavedBuildingPageV1Schema = z.strictObject({
   next_cursor: z.union([z.string(), z.null()]),
 })
 export type SavedBuildingPageV1 = z.infer<typeof SavedBuildingPageV1Schema>
+
+// Reviewed F004.2 b5999d4 personal representation. Canonical/base remains v1.
+export const PersonalEnergyClassV2Schema = z.strictObject({
+  grade: z.enum(['A', 'B', 'C', 'D', 'E', 'F', 'G']),
+  scale: z.union([z.literal(2013), z.literal(2018)]),
+})
+export const PersonalEstimateYearV2Schema = z.strictObject({
+  precision: z.literal('year'),
+  year: z.number().int().min(1).max(9999),
+})
+const apartmentCount = z
+  .number()
+  .int()
+  .min(0)
+  .max(1_000_000)
+  .nullable()
+  .optional()
+export const ScenarioInputsV2Schema = ScenarioInputsV1Schema.extend({
+  personal_energy_class: PersonalEnergyClassV2Schema.nullable().optional(),
+  personal_energy_class_date:
+    PersonalEstimateYearV2Schema.nullable().optional(),
+  apartment_studio_count: apartmentCount,
+  apartment_two_room_count: apartmentCount,
+  apartment_three_room_count: apartmentCount,
+  apartment_four_plus_room_count: apartmentCount,
+  annual_maintenance_charge_eur_cents: z
+    .number()
+    .int()
+    .min(0)
+    .max(99_999_999_999)
+    .nullable()
+    .optional(),
+  resident_count: z.number().int().min(1).max(10_000).nullable().optional(),
+})
+export const PROPERTY_REQUIRED_PATHS = [
+  'details.main_purpose',
+  'details.construction_year',
+  'details.floor_area',
+  'details.heating_method',
+] as const
+export const PropertyInputStatusV2Schema = z
+  .strictObject({
+    policy_version: z.literal('property-required-inputs-2026-10-29'),
+    saveable: z.literal(true),
+    completeness: z.enum(['complete', 'incomplete', 'unavailable']),
+    missing_paths: z.array(z.enum(PROPERTY_REQUIRED_PATHS)),
+    unavailable_paths: z.array(z.enum(PROPERTY_REQUIRED_PATHS)),
+  })
+  .refine((status) => {
+    const all = [...status.missing_paths, ...status.unavailable_paths]
+    return (
+      new Set(all).size === all.length &&
+      status.completeness ===
+        (status.unavailable_paths.length
+          ? 'unavailable'
+          : status.missing_paths.length
+            ? 'incomplete'
+            : 'complete')
+    )
+  })
+const personalProvenanceKeys = new Set([
+  ...Object.keys(DetailsV1Schema.shape).map((key) => `details.${key}`),
+  ...Object.keys(IdentityV1Schema.shape).map((key) => `identity.${key}`),
+  ...Object.keys(ScenarioInputsV2Schema.shape).map(
+    (key) => `scenario_inputs.${key}`
+  ),
+  'display_name',
+])
+const privateLabelV2Schema = z
+  .string()
+  .refine((value) => [...value].length <= 120)
+  .nullable()
+export const SavedBuildingV2Schema = SavedBuildingV1Schema.extend({
+  schema_version: z.literal(2),
+  document_schema_version: z.union([z.literal(1), z.literal(2)]),
+  display_name: privateLabelV2Schema,
+  scenario_inputs: ScenarioInputsV2Schema,
+  field_provenance: z.record(
+    z.string().refine((key) => personalProvenanceKeys.has(key)),
+    FieldProvenanceV1Schema
+  ),
+  source_availability: z.record(
+    z
+      .string()
+      .refine(
+        (key) =>
+          personalProvenanceKeys.has(key) ||
+          ['geometry', 'source_observed_at'].includes(key)
+      ),
+    AvailabilityV1Schema
+  ),
+  effective: EffectiveV1Schema.extend({
+    scenario_inputs: ScenarioInputsV2Schema,
+  }),
+  input_status: z.strictObject({ property: PropertyInputStatusV2Schema }),
+})
+export type SavedBuildingV2 = z.infer<typeof SavedBuildingV2Schema>
+export const SavedBuildingSummaryV2Schema = SavedBuildingSummaryV1Schema.extend(
+  {
+    schema_version: z.literal(2),
+    document_schema_version: z.union([z.literal(1), z.literal(2)]),
+    display_name: privateLabelV2Schema,
+  }
+)
+export const SavedBuildingPageV2Schema = SavedBuildingPageV1Schema.extend({
+  schema_version: z.literal(2),
+  items: z.array(SavedBuildingSummaryV2Schema),
+})
+export type SavedBuilding = SavedBuildingV1 | SavedBuildingV2
+export type SavedBuildingSummary =
+  | SavedBuildingSummaryV1
+  | z.infer<typeof SavedBuildingSummaryV2Schema>
+export type SavedBuildingPage =
+  | SavedBuildingPageV1
+  | z.infer<typeof SavedBuildingPageV2Schema>

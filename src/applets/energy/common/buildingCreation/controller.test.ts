@@ -1,5 +1,11 @@
 /** @jest-environment node */
 import {
+  PROPERTY_PATHS,
+  propertyCompletion,
+  validateProperty,
+} from './property/model'
+import { catalogFixture } from './property/catalog.fixture'
+import {
   CreationController,
   createPreview,
   dirtyPaths,
@@ -15,7 +21,7 @@ import {
 } from './fields'
 import { SavedBuildingsScope } from '../savedBuildings/lifecycle'
 import {
-  sourceBackedSavedBuilding,
+  personalV2SavedBuilding,
   historicalSavedBuilding,
 } from '../savedBuildings/__fixtures__/documents'
 import { getAuthAccessTokenForSession } from '#/common/auth/client'
@@ -23,7 +29,7 @@ import { CreationError } from './client'
 jest.mock('#/common/auth/client', () => ({
   getAuthAccessTokenForSession: jest.fn(),
 }))
-const canonical = () => sourceBackedSavedBuilding().base!
+const canonical = () => personalV2SavedBuilding().base!
 const registration = (
   id: SectionRegistration['id'],
   paths: SectionRegistration['paths']
@@ -35,7 +41,7 @@ const registration = (
   render: () => null,
 })
 const documentFor = (values: PersonalValues = {}, revision = 1) => {
-  const document = sourceBackedSavedBuilding()
+  const document = personalV2SavedBuilding()
   document.revision = revision
   document.overrides = {}
   document.scenario_inputs = {}
@@ -53,9 +59,15 @@ const documentFor = (values: PersonalValues = {}, revision = 1) => {
         status: value === null ? 'user_unknown' : 'available',
         is_override: true,
       }
-    } else if (path === 'scenario_inputs.resident_count') {
-      document.scenario_inputs.resident_count = value as number | null
-      document.effective.scenario_inputs.resident_count = value as number | null
+    } else if (path.startsWith('scenario_inputs.')) {
+      const field = path.slice(16)
+      Object.assign(document.scenario_inputs, { [field]: value })
+      Object.assign(document.effective.scenario_inputs, { [field]: value })
+      document.field_provenance[path] = {
+        origin: 'user',
+        is_override: true,
+        status: value === null ? 'user_unknown' : 'available',
+      }
     }
   }
   return document
@@ -225,7 +237,7 @@ test('initial section PUT excludes sibling dirty values; later PATCH/reset prese
   expect(request?.method).toBe('PUT')
   expect(request?.headers).toMatchObject({ 'If-None-Match': '*' })
   expect(JSON.parse(request!.body as string)).toEqual({
-    schema_version: 1,
+    schema_version: 2,
     overrides: { floor_area: 0 },
   })
   await expect(
@@ -357,7 +369,12 @@ test.each([
     })
     expect(
       sectionStatus(entry, controller.registration('systems'))
-    ).toMatchObject({ dirty: true, touched: true, saved: false, complete: false })
+    ).toMatchObject({
+      dirty: true,
+      touched: true,
+      saved: false,
+      complete: false,
+    })
     // A later read cannot resurrect completion from the vanished record.
     jest
       .mocked(fetch)
@@ -365,8 +382,8 @@ test.each([
     await controller.loadBaseline(key)
     expect(controller.get(key)!.baselineStatus).toBe('present')
     expect(sectionStatus(controller.get(key)!, property)).toMatchObject({
-      saved: false,
-      complete: false,
+      saved: !keepPropertyEdit,
+      complete: !keepPropertyEdit,
     })
     expect(
       controller.get(key)!.values['overrides.ventilation_description']
@@ -387,10 +404,12 @@ test('section persistence requires a present accepted baseline; unregistered sec
   const entry = controller.get(key)!
   const property = controller.registration('property')
   for (const baselineStatus of ['loading', 'absent', 'unavailable'] as const)
-    expect(sectionStatus({ ...entry, baselineStatus }, property)).toMatchObject({
-      saved: false,
-      complete: false,
-    })
+    expect(sectionStatus({ ...entry, baselineStatus }, property)).toMatchObject(
+      {
+        saved: false,
+        complete: false,
+      }
+    )
   expect(
     sectionStatus(
       { ...entry, baseline: null, values: { display_name: null } },
@@ -567,7 +586,7 @@ test('recovery retains current zero/null/unset intent and post-dispatch edits, t
     'If-Match': `"ub1:${documentFor().saved_id}:3"`,
   })
   expect(JSON.parse(request!.body as string)).toEqual({
-    schema_version: 1,
+    schema_version: 2,
     display_name: null,
     set: { overrides: { floor_area: 0 } },
     unset: [],
@@ -617,7 +636,7 @@ test('matching persisted readback can be explicitly adopted after response loss'
   expect(controller.get(key)!.mutation).toBe('accepted')
   expect(createPreview(controller.get(key)!).details.floor_area).toBeNull()
 })
-test('a reset on a never-saved draft stays clean and cannot create an empty record', async () => {
+test('reset on an absent draft is local; a later explicit empty save is allowed', async () => {
   const { controller, key } = await setup()
   controller.editSection({
     key,
@@ -629,9 +648,17 @@ test('a reset on a never-saved draft stays clean and cannot create an empty reco
     sectionStatus(controller.get(key)!, controller.registration('property'))
       .dirty
   ).toBe(false)
-  await expect(
-    controller.saveSection({ key, section: 'property' })
-  ).rejects.toThrow()
+  expect(
+    sectionStatus(controller.get(key)!, controller.registration('property'))
+      .canSave
+  ).toBe(true)
+  expect(
+    jest
+      .mocked(fetch)
+      .mock.calls.every(
+        ([, request]) => !request?.method || request.method === 'GET'
+      )
+  ).toBe(true)
 })
 test('a late owner GET cannot downgrade a successful save', async () => {
   const { controller, key } = await setup()
@@ -813,6 +840,7 @@ test('a delayed cache refresh from an older accepted mutation cannot publish ove
       scope.identity,
       'http://energy.test',
       key,
+      2,
     ])?.document.revision
   ).toBe(2)
 })
@@ -881,7 +909,17 @@ test('preview retains unknown/null and removes stale labels rather than promotin
 })
 test('current source loss retains accepted personal history without using historical address as fallback', async () => {
   const { controller, key } = await setup()
-  const document = historicalSavedBuilding()
+  const document = {
+    ...historicalSavedBuilding(),
+    schema_version: 2,
+    document_schema_version: 2,
+    input_status: personalV2SavedBuilding().input_status,
+  }
+  document.field_provenance['scenario_inputs.resident_count'] = {
+    origin: 'user',
+    is_override: true,
+    status: 'user_unknown',
+  }
   jest.mocked(fetch).mockResolvedValueOnce(
     new Response(JSON.stringify(document), {
       status: 200,
@@ -1081,4 +1119,432 @@ test('unexpected bodyless success cannot be treated as a failed write or retried
   await expect(
     controller.saveSection({ key, section: 'property' })
   ).rejects.toThrow()
+})
+
+const setupProperty = async () => {
+  const { scope, key } = await setup()
+  const controller = new CreationController(scope, 'http://energy.test')
+  controller.purposeCatalog = catalogFixture()
+  controller.catalogStatus = 'available'
+  controller.registerSection({
+    ...registration('property', PROPERTY_PATHS),
+    completion: (entry) => propertyCompletion(entry, controller.purposeCatalog),
+    validate: (values) => validateProperty(values, controller.purposeCatalog),
+  })
+  controller.registerSection(
+    registration('systems', [
+      'overrides.floor_area',
+      'overrides.heating_method',
+    ])
+  )
+  controller.confirm(canonical())
+  await controller.loadBaseline(key)
+  return { controller, key, scope }
+}
+test('typing then clearing before the initial owner read preserves explicit null and the next sparse write', async () => {
+  const { scope, key } = await setup()
+  const controller = new CreationController(scope, 'http://energy.test')
+  controller.registerSection(registration('property', PROPERTY_PATHS))
+  controller.registerSection(registration('systems', ['overrides.floor_area']))
+  let resolveRead!: () => void
+  const pending = new Promise<void>((resolve) => {
+    resolveRead = resolve
+  })
+  jest.mocked(fetch).mockImplementation(async () => {
+    await pending
+    const document = documentFor({ display_name: 'Personal home' })
+    return new Response(JSON.stringify(document), {
+      headers: { etag: `"ub1:${document.saved_id}:1"` },
+    })
+  })
+  controller.confirm(canonical())
+  const reading = controller.loadBaseline(key)
+  controller.editBuffer({
+    key,
+    section: 'property',
+    path: 'display_name',
+    raw: 'a',
+    value: 'a',
+  })
+  controller.editBuffer({
+    key,
+    section: 'property',
+    path: 'display_name',
+    raw: '',
+    value: null,
+  })
+  const guardedWhileLoading = draftNeedsGuard(controller.get(key)!)
+  controller.editSection({
+    key,
+    section: 'systems',
+    intent: { set: { 'overrides.floor_area': 0 } },
+  })
+  resolveRead()
+  await reading
+  expect(guardedWhileLoading).toBe(true)
+  const entry = controller.get(key)!
+  expect(entry.values.display_name).toBeNull()
+  expect(entry.buffers?.display_name?.raw).toBe('')
+  expect(
+    sectionStatus(entry, controller.registration('property'))
+  ).toMatchObject({ dirty: true, saved: false, canSave: true })
+  jest.mocked(fetch).mockResolvedValueOnce(accepted({ display_name: null }, 2))
+  await controller.saveSection({ key, section: 'property' })
+  const request = jest.mocked(fetch).mock.calls.at(-1)![1]!
+  expect(request).toMatchObject({
+    method: 'PATCH',
+    headers: { 'If-Match': `"ub1:${documentFor().saved_id}:1"` },
+  })
+  expect(JSON.parse(request.body as string)).toEqual({
+    schema_version: 2,
+    display_name: null,
+    set: {},
+    unset: [],
+  })
+  expect(controller.get(key)!.values).toEqual({
+    display_name: null,
+    'overrides.floor_area': 0,
+  })
+  expect(
+    sectionStatus(controller.get(key)!, controller.registration('property'))
+  ).toMatchObject({ dirty: false, saved: true, canSave: false })
+})
+test('a clean raw buffer follows a refreshed owner baseline while invalid and dirty sibling inputs survive', async () => {
+  const { controller, key } = await setupProperty()
+  const values = {
+    display_name: 'Personal home',
+    'scenario_inputs.resident_count': 4,
+    'overrides.floor_area': 10,
+  } as const
+  const document = documentFor(values)
+  jest.mocked(fetch).mockResolvedValueOnce(
+    new Response(JSON.stringify(document), {
+      headers: { etag: `"ub1:${document.saved_id}:1"` },
+    })
+  )
+  await controller.loadBaseline(key)
+  controller.editBuffer({
+    key,
+    section: 'property',
+    path: 'display_name',
+    raw: values.display_name,
+    value: values.display_name,
+  })
+  controller.editBuffer({
+    key,
+    section: 'property',
+    path: 'scenario_inputs.resident_count',
+    raw: '4e',
+  })
+  controller.editBuffer({
+    key,
+    section: 'systems',
+    path: 'overrides.floor_area',
+    raw: '20',
+    value: 20,
+  })
+  const refreshed = { ...values, display_name: 'Updated in another tab' }
+  jest.mocked(fetch).mockResolvedValueOnce(accepted(refreshed, 2))
+  await controller.loadBaseline(key)
+  const entry = controller.get(key)!
+  expect(entry.values.display_name).toBe(refreshed.display_name)
+  expect(entry.buffers?.display_name).toBeUndefined()
+  expect(entry.buffers?.['scenario_inputs.resident_count']?.raw).toBe('4e')
+  expect(entry.buffers?.['overrides.floor_area']?.raw).toBe('20')
+  expect(entry.values['overrides.floor_area']).toBe(20)
+  expect(
+    sectionStatus(entry, controller.registration('property'))
+  ).toMatchObject({ dirty: true, saved: false, canSave: false })
+  controller.discardSectionEdits({ key, section: 'property' })
+  expect(
+    sectionStatus(controller.get(key)!, controller.registration('property'))
+  ).toMatchObject({ dirty: false, saved: true, canSave: false })
+  controller.editBuffer({
+    key,
+    section: 'property',
+    path: 'scenario_inputs.resident_count',
+    raw: '5',
+    value: 5,
+  })
+  jest.mocked(fetch).mockResolvedValueOnce(
+    accepted({ ...refreshed, 'scenario_inputs.resident_count': 5 }, 3)
+  )
+  await controller.saveSection({ key, section: 'property' })
+  expect(
+    JSON.parse(jest.mocked(fetch).mock.calls.at(-1)![1]!.body as string)
+  ).toEqual({
+    schema_version: 2,
+    set: { scenario_inputs: { resident_count: 5 } },
+    unset: [],
+  })
+  expect(controller.get(key)!.values['overrides.floor_area']).toBe(20)
+})
+test('explicit empty v2 save is permitted; saved partial is independent of completeness and cache representation', async () => {
+  const { controller, key, scope } = await setupProperty()
+  expect(
+    sectionStatus(controller.get(key)!, controller.registration('property'))
+  ).toMatchObject({ dirty: false, canSave: true, saved: false })
+  jest.mocked(fetch).mockResolvedValueOnce(accepted({}))
+  await controller.saveSection({ key, section: 'property' })
+  expect(jest.mocked(fetch).mock.calls.at(-1)![0]).toContain(
+    '?personal_schema_version=2'
+  )
+  expect(
+    JSON.parse(jest.mocked(fetch).mock.calls.at(-1)![1]!.body as string)
+  ).toEqual({ schema_version: 2 })
+  expect(
+    sectionStatus(controller.get(key)!, controller.registration('property'))
+  ).toMatchObject({ saved: true, complete: false, canSave: false })
+  await expect(
+    controller.saveSection({ key, section: 'property' })
+  ).rejects.toThrow()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(
+    scope.queryClient.getQueryData([
+      'energy-owner-detail',
+      scope.identity,
+      'http://energy.test',
+      key,
+      2,
+    ])
+  ).toBeTruthy()
+  expect(
+    scope.queryClient.getQueryData([
+      'energy-owner-detail',
+      scope.identity,
+      'http://energy.test',
+      key,
+    ])
+  ).toBeUndefined()
+})
+test('invalid raw/partial atomic buffers guard across remount, reset only property, and never send stale values', async () => {
+  const { controller, key } = await setupProperty()
+  controller.editBuffer({
+    key,
+    section: 'property',
+    path: 'scenario_inputs.resident_count',
+    raw: '2',
+    value: 2,
+  })
+  controller.editBuffer({
+    key,
+    section: 'property',
+    path: 'scenario_inputs.resident_count',
+    raw: '2e',
+    value: undefined,
+  })
+  controller.confirm(canonical())
+  expect(
+    controller.get(key)!.buffers?.['scenario_inputs.resident_count']?.raw
+  ).toBe('2e')
+  expect(draftNeedsGuard(controller.get(key)!)).toBe(true)
+  expect(
+    sectionStatus(controller.get(key)!, controller.registration('property'))
+  ).toMatchObject({ valid: false, canSave: false })
+  await expect(
+    controller.saveSection({ key, section: 'property' })
+  ).rejects.toThrow()
+  controller.editSection({
+    key,
+    section: 'systems',
+    intent: { set: { 'overrides.floor_area': 0 } },
+  })
+  controller.resetSection({ key, section: 'property' })
+  expect(controller.get(key)!.buffers).toEqual({})
+  expect(controller.get(key)!.values).toEqual({
+    display_name: null,
+    'overrides.floor_area': 0,
+  })
+  controller.editBuffer({
+    key,
+    section: 'property',
+    path: 'scenario_inputs.personal_energy_class',
+    raw: 'C|',
+    value: undefined,
+  })
+  // An invalid sibling buffer doesn't block the systems save.
+  jest
+    .mocked(fetch)
+    .mockResolvedValueOnce(accepted({ 'overrides.floor_area': 0 }))
+  await controller.saveSection({ key, section: 'systems' })
+  expect(controller.get(key)!.mutation).toBe('accepted')
+  expect(
+    controller.get(key)!.buffers?.['scenario_inputs.personal_energy_class']?.raw
+  ).toBe('C|')
+})
+test('atomic copies/equality and newer same-leaf buffers survive the accepted save', async () => {
+  const { controller, key } = await setupProperty()
+  const path = 'scenario_inputs.personal_energy_class'
+  const value = { grade: 'C', scale: 2013 } as const
+  controller.editSection({
+    key,
+    section: 'property',
+    intent: { set: { [path]: value } },
+  })
+  expect(controller.get(key)!.values[path]).not.toBe(value)
+  let finish!: (response: Response) => void
+  jest.mocked(fetch).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      })
+  )
+  const saving = controller.saveSection({ key, section: 'property' })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  controller.editBuffer({
+    key,
+    section: 'property',
+    path,
+    raw: 'G|',
+    value: undefined,
+  })
+  finish(accepted({ [path]: value }))
+  await saving
+  expect(controller.get(key)!.mutation).toBe('accepted')
+  expect(controller.get(key)!.buffers?.[path]?.raw).toBe('G|')
+  expect(
+    sectionStatus(controller.get(key)!, controller.registration('property'))
+      .canSave
+  ).toBe(false)
+  controller.discardSectionEdits({ key, section: 'property' })
+  controller.editSection({
+    key,
+    section: 'property',
+    intent: { set: { [path]: { grade: 'C', scale: 2013 } } },
+  })
+  expect(dirtyPaths(controller.get(key)!)).toEqual([])
+})
+test('historical future estimate/unknown purpose preserve unrelated PATCH; explicit null/zero and resets stay distinct', async () => {
+  const { controller, key } = await setupProperty()
+  const existing = {
+    'scenario_inputs.personal_energy_class_date': {
+      precision: 'year',
+      year: 2099,
+    },
+    'overrides.main_purpose': 'retired',
+  } as const
+  const doc = documentFor(existing, 2)
+  jest.mocked(fetch).mockResolvedValueOnce(
+    new Response(JSON.stringify(doc), {
+      headers: { etag: `"ub1:${doc.saved_id}:2"` },
+    })
+  )
+  await controller.loadBaseline(key)
+  controller.purposeCatalog = null
+  controller.editSection({
+    key,
+    section: 'property',
+    intent: {
+      set: {
+        'scenario_inputs.apartment_studio_count': 0,
+        'scenario_inputs.resident_count': null,
+      },
+    },
+  })
+  expect(
+    sectionStatus(controller.get(key)!, controller.registration('property'))
+      .canSave
+  ).toBe(true)
+  jest.mocked(fetch).mockResolvedValueOnce(
+    accepted(
+      {
+        ...existing,
+        'scenario_inputs.apartment_studio_count': 0,
+        'scenario_inputs.resident_count': null,
+      },
+      3
+    )
+  )
+  await controller.saveSection({ key, section: 'property' })
+  const body = JSON.parse(
+    jest.mocked(fetch).mock.calls.at(-1)![1]!.body as string
+  )
+  expect(body).toEqual({
+    schema_version: 2,
+    set: {
+      scenario_inputs: { apartment_studio_count: 0, resident_count: null },
+    },
+    unset: [],
+  })
+  expect(controller.get(key)!.mutation).toBe('accepted')
+})
+test('nested class/year and indexed unset 422 errors map to atomic controls', async () => {
+  const { controller, key } = await setupProperty()
+  const path = 'scenario_inputs.personal_energy_class'
+  controller.editSection({
+    key,
+    section: 'property',
+    intent: { set: { [path]: { grade: 'C', scale: 2013 } } },
+  })
+  jest.mocked(fetch).mockResolvedValueOnce(
+    new Response(
+      JSON.stringify({
+        detail: [
+          {
+            loc: ['body', 'scenario_inputs', 'personal_energy_class', 'scale'],
+          },
+        ],
+      }),
+      { status: 422 }
+    )
+  )
+  await controller.saveSection({ key, section: 'property' })
+  expect(controller.get(key)!.error?.fields).toEqual([path])
+  jest
+    .mocked(fetch)
+    .mockResolvedValueOnce(accepted({ [path]: { grade: 'C', scale: 2013 } }))
+  await controller.saveSection({ key, section: 'property' })
+  controller.resetSection({ key, section: 'property' })
+  jest
+    .mocked(fetch)
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ detail: [{ loc: ['body', 'unset', 0] }] }),
+        { status: 422 }
+      )
+    )
+  await controller.saveSection({ key, section: 'property' })
+  expect(controller.get(key)!.error?.fields).toEqual([path])
+})
+test('uncertain atomic write matches a fresh object readback and retains later invalid buffers', async () => {
+  const { controller, key } = await setupProperty()
+  const path = 'scenario_inputs.personal_energy_class'
+  const values = {
+    [path]: { grade: 'C', scale: 2013 },
+    'scenario_inputs.personal_energy_class_date': {
+      precision: 'year',
+      year: 2020,
+    },
+  } as const
+  controller.editSection({ key, section: 'property', intent: { set: values } })
+  const document = documentFor(values)
+  jest
+    .mocked(fetch)
+    .mockResolvedValueOnce(new Response('{}', { status: 201 }))
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify(document), {
+        headers: { etag: `"ub1:${document.saved_id}:1"` },
+      })
+    )
+  await controller.saveSection({ key, section: 'property' })
+  expect(controller.get(key)!.mutation).toBe('outcome-unknown')
+  expect(controller.reconciliationStatus(key)).toBe('matching')
+  controller.editBuffer({
+    key,
+    section: 'property',
+    path,
+    raw: 'G|',
+    value: undefined,
+  })
+  controller.reconcile({ key, keepEdits: [path] })
+  expect(controller.get(key)!.mutation).toBe('accepted')
+  expect(controller.get(key)!.buffers?.[path]?.raw).toBe('G|')
+  expect(
+    controller.get(key)!.values['scenario_inputs.personal_energy_class_date']
+  ).toEqual({ precision: 'year', year: 2020 })
+  expect(
+    jest
+      .mocked(fetch)
+      .mock.calls.filter(([, request]) => request?.method === 'PUT')
+  ).toHaveLength(1)
 })

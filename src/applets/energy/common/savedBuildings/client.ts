@@ -6,10 +6,15 @@ import {
   requireSavedBuildingETag,
 } from './contract'
 import { resolveBuildingApiOrigin } from './config'
-import { checkSavedReadSignal, SavedBuildingError } from './errors'
+import {
+  checkSavedReadSignal,
+  SavedBuildingError,
+  personalServiceFailure,
+} from './errors'
 
 const PREFIX = '/energy-data/user/buildings'
 type ReadOptions = {
+  personalSchemaVersion?: 1 | 2
   origin: string
   signal: AbortSignal
   // The identity lifecycle supplies core's session-bound acquisition, never a stored token.
@@ -44,8 +49,24 @@ const read = async ({
       response = await (options.fetch ?? globalThis.fetch)(
         bridgeKey
           ? '/api/energy/saved-building?' +
-              new URLSearchParams({ building_key: bridgeKey })
-          : origin + PREFIX + path,
+              new URLSearchParams({
+                building_key: bridgeKey,
+                ...(options.personalSchemaVersion
+                  ? {
+                      personal_schema_version: String(
+                        options.personalSchemaVersion
+                      ),
+                    }
+                  : {}),
+              })
+          : origin +
+              PREFIX +
+              path +
+              (options.personalSchemaVersion
+                ? (path.includes('?') ? '&' : '?') +
+                  'personal_schema_version=' +
+                  options.personalSchemaVersion
+                : ''),
         {
           method: 'GET',
           headers: {
@@ -76,7 +97,12 @@ const read = async ({
           503: 'unavailable',
         } as const
       )[response.status as 401]
-      throw new SavedBuildingError(kind ?? 'unavailable', response.status)
+      const specific = await personalServiceFailure(response)
+      check()
+      throw new SavedBuildingError(
+        specific ?? kind ?? 'unavailable',
+        response.status
+      )
     }
     let value: unknown
     try {
@@ -105,9 +131,17 @@ export const fetchSavedBuilding = async ({
       : {}),
   })
   const document = parseSavedBuilding({ value: result.value, buildingKey })
+  if (document.schema_version !== (options.personalSchemaVersion ?? 1))
+    throw new SavedBuildingError('contract')
   options.assertCurrent()
   checkSavedReadSignal(options.signal)
-  return { document, etag: requireSavedBuildingETag(result.etag) }
+  const etag = requireSavedBuildingETag(result.etag)
+  if (
+    document.schema_version === 2 &&
+    etag !== `"ub1:${document.saved_id}:${document.revision}"`
+  )
+    throw new SavedBuildingError('contract')
+  return { document, etag }
 }
 
 export const fetchSavedBuildingsPage = async ({
@@ -126,6 +160,8 @@ export const fetchSavedBuildingsPage = async ({
   if (cursor != null) search.set('cursor', cursor)
   const result = await read({ ...options, path: '?' + search.toString() })
   const page = parseSavedBuildingPage(result.value)
+  if (page.schema_version !== (options.personalSchemaVersion ?? 1))
+    throw new SavedBuildingError('contract')
   options.assertCurrent()
   checkSavedReadSignal(options.signal)
   return page

@@ -1,3 +1,4 @@
+import { fieldStatusFixture } from './fixtures/FieldStatusFixture'
 import { energySavedBuildingsFooterFixture } from './fixtures/EnergySavedBuildingsFooterFixture'
 import { energySavedBuildingDetailFixture } from './fixtures/EnergySavedBuildingDetailFixture'
 import { onboardingPanelsFixture } from './fixtures/OnboardingPanelsFixture'
@@ -54,6 +55,7 @@ import { sidebarBackgroundContentFixture } from './fixtures/SidebarBackgroundCon
 import type { ComponentFixture, ComponentFixtureStateLookup } from './types'
 
 const componentFixtures: ComponentFixture[] = [
+  fieldStatusFixture,
   sharedSvgIconFixture,
   mapButtonPrimitivesFixture,
   mapButtonGroupsFixture,

@@ -25,7 +25,7 @@ import {
   sectionStatus,
   type CreationController,
 } from 'applets/energy/common/buildingCreation/controller'
-import { sourceBackedSavedBuilding } from 'applets/energy/common/savedBuildings/__fixtures__/documents'
+import { personalV2SavedBuilding as sourceBackedSavedBuilding } from 'applets/energy/common/savedBuildings/__fixtures__/documents'
 import EnergyBuildingCreationPage from './EnergyBuildingCreationPage'
 
 let mockBlock: () => Promise<boolean>
@@ -103,14 +103,26 @@ const tolgee = Tolgee()
     defaultNs: 'energiakartta',
     staticData: { 'en:energiakartta': en },
   })
-const Form = ({ buildingKey }: { buildingKey: string }) => {
+const Form = ({
+  buildingKey,
+  onBack,
+  onCancel,
+}: {
+  buildingKey: string
+  onBack: () => void
+  onCancel: () => void
+}) => {
   const section = useCreationSection({ key: buildingKey, section: 'property' })
   return (
-    <button
-      onClick={() => section.edit({ set: { 'overrides.floor_area': 123 } })}
-    >
-      Controlled local edit
-    </button>
+    <>
+      <button
+        onClick={() => section.edit({ set: { 'overrides.floor_area': 123 } })}
+      >
+        Controlled local edit
+      </button>
+      <button onClick={onBack}>Back</button>
+      <button onClick={onCancel}>Cancel</button>
+    </>
   )
 }
 const Register = () => {

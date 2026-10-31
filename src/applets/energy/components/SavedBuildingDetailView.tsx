@@ -1,5 +1,5 @@
 import React from 'react'
-import { useTranslate } from '@tolgee/react'
+import { useTranslate, useTolgee } from '@tolgee/react'
 import { Box } from '#/common/style/theme'
 import TText from '#/components/common/TText'
 import {
@@ -12,7 +12,7 @@ import type {
   CertificateV1,
   FieldProvenanceV1,
   PublishedCertificateV1,
-  SavedBuildingV1,
+  SavedBuilding,
 } from 'applets/energy/common/savedBuildings/schema'
 
 const ns = 'energiakartta'
@@ -252,13 +252,10 @@ export const BuildingCertificate = ({
   </>
 )
 
-const SavedBuildingDetailView = ({
-  document,
-}: {
-  document: SavedBuildingV1
-}) => {
+const SavedBuildingDetailView = ({ document }: { document: SavedBuilding }) => {
   const { t } = useTranslate(ns)
-  const view = createSavedBuildingPresentation(document)
+  const language = useTolgee(['language']).getLanguage() ?? 'en'
+  const view = createSavedBuildingPresentation(document, language)
   const certificate = document.effective.certificate
   const model = document.effective.model
   const history = document.last_known_summary
@@ -313,7 +310,7 @@ const SavedBuildingDetailView = ({
         <BuildingDetailRows rows={view.details} />
       </Section>
       <Section title="assumptions">
-        <BuildingDetailRows rows={[view.resident]} />
+        <BuildingDetailRows rows={[view.resident, ...view.personal]} />
         <Box component="p">
           <Copy name={`resident.${view.resident.presence}`} />
         </Box>
@@ -512,7 +509,9 @@ const SavedBuildingDetailView = ({
           <Box component="summary" sx={{ cursor: 'pointer' }}>
             <Copy name="availability_label" />
           </Box>
-          <BuildingDetailRows rows={availabilityRows(document.source_availability)} />
+          <BuildingDetailRows
+            rows={availabilityRows(document.source_availability)}
+          />
         </Box>
       </Section>
     </Box>
