@@ -477,6 +477,7 @@ const getDesktopControlsSx = ({
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
+    alignSelf: 'flex-start',
     gap: 1,
     pt: 2,
     pl: 1,
@@ -486,7 +487,10 @@ const getDesktopControlsSx = ({
       fullscreenOffset: 3,
       defaultOffset: 3,
     }),
-    pointerEvents: 'auto',
+    pointerEvents: 'none',
+    '& > *': {
+      pointerEvents: 'auto',
+    },
   })
 }
 
@@ -509,7 +513,7 @@ const getDesktopTabControlsSx = (
       flexDirection: 'row',
       alignItems: 'center',
       gap: `${ACTION_RAIL_GAP_PX}px`,
-      pointerEvents: 'auto',
+      pointerEvents: 'none',
     })
   }
 
@@ -530,7 +534,7 @@ const getDesktopTabControlsSx = (
       flexDirection: 'column',
       alignItems: 'center',
       gap: 1,
-      pointerEvents: 'auto',
+      pointerEvents: 'none',
     })
   }
 
@@ -538,6 +542,7 @@ const getDesktopTabControlsSx = (
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
+    alignSelf: 'flex-start',
     gap: 1,
     pt: 2,
     pl: 1,
@@ -547,7 +552,7 @@ const getDesktopTabControlsSx = (
       fullscreenOffset: 3,
       defaultOffset: 3,
     }),
-    pointerEvents: 'auto',
+    pointerEvents: 'none',
   })
 }
 
@@ -640,7 +645,7 @@ export const SidebarPanelExtensionTabRail = ({
           orientation ?? (placement === 'desktop' ? 'column' : 'row'),
         alignItems: 'center',
         gap: 1,
-        pointerEvents: 'auto',
+        pointerEvents: 'none',
       }}
     >
       {tabs.map((tab) => (

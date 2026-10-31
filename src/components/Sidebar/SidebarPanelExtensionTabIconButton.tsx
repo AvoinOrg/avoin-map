@@ -138,6 +138,7 @@ export const SidebarPanelExtensionTabIconButton = ({
                 minWidth: '2.75rem',
                 height: '2.75rem',
                 p: 0,
+                pointerEvents: 'auto',
                 borderRadius: '0.625rem',
                 color: '#111111',
                 backgroundColor: selected ? '#e8e8e8' : '#ffffff',
