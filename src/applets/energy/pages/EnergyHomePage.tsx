@@ -1,3 +1,5 @@
+import { useEffectiveRenovationInput } from 'applets/energy/components/renovation/useEffectiveRenovationInput'
+import { useRenovationController } from 'applets/energy/components/renovation/useRenovationController'
 import EnergySavedBuildingsCard from 'applets/energy/components/savedBuildings/EnergySavedBuildingsCard'
 import EnergySavedBuildingsFooter from 'applets/energy/components/savedBuildings/EnergySavedBuildingsFooter'
 import { useSavedBuildingsList } from 'applets/energy/common/savedBuildings/queries'
@@ -419,9 +421,14 @@ const EnergyHomePage = ({ locale: localeProp }: EnergyHomePageProps) => {
       [locale, selectedEnergymapBuilding]
     )
   const buildingInfoTopology = React.useMemo(
-    () => deriveEnergymapBuildingInfoPanelTopology(buildingInfoPanels),
-    [buildingInfoPanels]
+    () =>
+      deriveEnergymapBuildingInfoPanelTopology(buildingInfoPanels, {
+        renovationAvailable: selectedEnergymapBuilding != null,
+      }),
+    [buildingInfoPanels, selectedEnergymapBuilding]
   )
+  const renovationInput = useEffectiveRenovationInput(selectedEnergymapBuilding)
+  const renovationController = useRenovationController(renovationInput.identity)
   const selectedBuildingKey = selectedEnergymapBuilding?.buildingKey ?? null
   const isBuildingInfoShellStateCurrent =
     buildingInfoShellState.buildingKey === selectedBuildingKey
@@ -888,6 +895,10 @@ const EnergyHomePage = ({ locale: localeProp }: EnergyHomePageProps) => {
             missingData={buildingInfoMissingData}
             locale={locale}
             topology={buildingInfoTopology}
+            renovation={{
+              ...renovationInput,
+              controller: renovationController,
+            }}
             ariaLabels={buildingInfoAriaLabels}
             activeTabId={activeBuildingInfoTab?.id}
             forceMobileLayout={useBuildingInfoMobileLayout}

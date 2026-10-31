@@ -264,3 +264,45 @@ changes, exact ties, valid zero/missing factors/incomplete coverage, unsupported
 outputs/whole selections and independent signed comparisons. Existing factor and
 building-info suites cover compatibility. No browser or runtime setup is required
 for this model; F109.2 owns UI and actual-app acceptance.
+
+## Renovation tab integration
+
+`EnergyHomePage` resolves current inputs through `useEffectiveRenovationInput`.
+The owner-scoped creation controller rebases retained editor entries on validated
+saved-query observations through its existing baseline projection. New saved
+revisions replace clean inherited values; authoritative absence removes obsolete
+saved overrides. Actual dirty edits, explicit unknowns, reset intent and invalid
+buffers survive the rebase. Results are gated until that reconciliation completes
+and while mutation outcomes require resolution. Only permitted same-scope query
+documents survive transient network/503 errors. Public inputs apply to guests or
+proven absence with no local edits. Changed raw heating dependencies discard an
+old explicit heating hint. The existing provider/query ownership fences remain
+the read authority; no separate override merge or result cache is introduced.
+
+`RenovationStateProvider` retains only the two metric requests and two complete
+scenario selections in memory across editor routes, tabs, collapse and responsive
+remounts. Owner changes reset its selections without remounting route children;
+building changes reset selections.
+Inputs and computed results are never cached there. The basic consumption
+normalizer keeps its existing pruning policy. Explicit renovation presence keeps
+the six-section tab available even when the basic graph is empty.
+
+The selectable `waterHeating` Energy request is intentionally unsupported by the
+model, just like Water savings. It remains selected with an explanation. Both
+output areas call the shared model independently; formatting and localized
+reasons live in `presentation.ts` and `components/renovation/`.
+
+For normal-app acceptance against the existing server (no service lifecycle):
+
+```sh
+CODEX_ORCH_IN_CONTAINER=1 node utils/scripts/energy-renovation-acceptance.mjs \
+  --locale en --output-dir .tmp/energy-renovation-en
+CODEX_ORCH_IN_CONTAINER=1 node utils/scripts/energy-renovation-acceptance.mjs \
+  --locale fi --output-dir .tmp/energy-renovation-fi
+```
+
+The runner verifies development-only Chrome identity before attaching, creates
+an isolated context, clicks a real rendered residential polygon, and separately
+labels its in-memory sparse fixture. It requires the normal development app and
+Vite's existing module paths, and writes evidence/screenshots to the chosen
+folder. It does not authenticate, persist data, or access personal browser state.

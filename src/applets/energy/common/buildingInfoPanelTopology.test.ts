@@ -463,3 +463,13 @@ describe('deriveEnergymapBuildingInfoPanelTopology', () => {
     ).toBe(false)
   })
 })
+
+it('retains the complete renovation surface explicitly without loosening basic panel pruning', () => {
+  const topology = deriveEnergymapBuildingInfoPanelTopology([], {
+    renovationAvailable: true,
+  })
+  expect(topology.availableTabs.map((tab) => tab.id)).toEqual(['renovation'])
+  expect(topology.availableTabs[0].desktopContentWidthPx).toBe(1440)
+  expect(topology.availableTabs[0].panels).toEqual([])
+  expect(deriveEnergymapBuildingInfoPanelTopology([]).availableTabs).toEqual([])
+})

@@ -383,36 +383,6 @@ const CURRENT_ENERGY_PROVENANCE_IDS = {
   Record<'annualTotal' | 'perSquareMeter', EnergymapBuildingInfoProvenanceId>
 >
 
-const RENOVATION_SCENARIO_PROVENANCE_IDS = {
-  aahp: {
-    annualTotal: ENERGYMAP_BUILDING_INFO_PROVENANCE_IDS.SCENARIO_AAHP_ANNUAL,
-    perSquareMeter:
-      ENERGYMAP_BUILDING_INFO_PROVENANCE_IDS.SCENARIO_AAHP_PER_SQUARE_METER,
-    savingsPercent:
-      ENERGYMAP_BUILDING_INFO_PROVENANCE_IDS.SCENARIO_AAHP_SAVINGS,
-  },
-  solar: {
-    annualTotal: ENERGYMAP_BUILDING_INFO_PROVENANCE_IDS.SCENARIO_SOLAR_ANNUAL,
-    perSquareMeter:
-      ENERGYMAP_BUILDING_INFO_PROVENANCE_IDS.SCENARIO_SOLAR_PER_SQUARE_METER,
-    savingsPercent:
-      ENERGYMAP_BUILDING_INFO_PROVENANCE_IDS.SCENARIO_SOLAR_SAVINGS,
-  },
-  windows: {
-    annualTotal: ENERGYMAP_BUILDING_INFO_PROVENANCE_IDS.SCENARIO_WINDOWS_ANNUAL,
-    perSquareMeter:
-      ENERGYMAP_BUILDING_INFO_PROVENANCE_IDS.SCENARIO_WINDOWS_PER_SQUARE_METER,
-    savingsPercent:
-      ENERGYMAP_BUILDING_INFO_PROVENANCE_IDS.SCENARIO_WINDOWS_SAVINGS,
-  },
-} as const satisfies Record<
-  Exclude<EnergymapEnergyMeasure, 'default'>,
-  Record<
-    'annualTotal' | 'perSquareMeter' | 'savingsPercent',
-    EnergymapBuildingInfoProvenanceId
-  >
->
-
 const translationText = (
   keyName: string,
   params?: Record<string, EnergymapBuildingInfoTextParam>
@@ -3211,171 +3181,10 @@ const createEnergyConsumptionPanel = ({
   }
 }
 
-const getSavingsPercentValue = ({
-  properties,
-  prefix,
-  measure,
-  provenanceId,
-  locale,
-}: {
-  properties: EnergymapSelectedBuilding['properties']
-  prefix: EnergymapEnergyScenarioPrefix | null
-  measure: EnergymapEnergyMeasure
-  provenanceId: EnergymapBuildingInfoProvenanceId
-  locale: string
-}): EnergymapBuildingInfoValue => {
-  if (prefix == null) {
-    return getUnsupportedEstimateValue([
-      HEATING_METHOD_PROPERTY,
-      HEATING_ENERGY_SOURCE_PROPERTY,
-    ])
-  }
-
-  const baselineProperty = getScenarioProperty({
-    prefix,
-    measure: 'default',
-    estimateType: 'total',
-  })
-  const measureProperty = getScenarioProperty({
-    prefix,
-    measure,
-    estimateType: 'total',
-  })
-
-  if (
-    getEnergyReferenceCoverageExclusions({
-      purpose: getCodeProperty(properties, ENERGYMAP_BUILDING_TYPE_PROPERTY),
-      prefix,
-      measure,
-    }).length > 0
-  ) {
-    return placeholderValue({
-      keyName: key('placeholders.not_published'),
-      sourceProperties: [baselineProperty, measureProperty],
-    })
-  }
-
-  const baselineValue = getEnergyNumberProperty(properties, baselineProperty)
-  const measureValue = getEnergyNumberProperty(properties, measureProperty)
-
-  if (baselineValue == null || baselineValue <= 0 || measureValue == null) {
-    return missingValue({
-      sourceProperties: [baselineProperty, measureProperty],
-    })
-  }
-
-  const savings = (baselineValue - measureValue) / baselineValue
-  if (!Number.isFinite(savings) || !Number.isFinite(savings * 100))
-    return missingValue({
-      sourceProperties: [baselineProperty, measureProperty],
-    })
-  const savingsText = new Intl.NumberFormat(locale, {
-    maximumFractionDigits: 0,
-    style: 'percent',
-  }).format(Math.abs(savings))
-  const keyName =
-    savings >= 0
-      ? key('panels.renovation.savings_less')
-      : key('panels.renovation.savings_more')
-  const baselineInputId = getEnergymapModelOutputProvenanceInputId({
-    prefix,
-    measure: 'default',
-    estimateType: 'total',
-  })
-  const measureInputId = getEnergymapModelOutputProvenanceInputId({
-    prefix,
-    measure,
-    estimateType: 'total',
-  })
-  const provenance =
-    baselineInputId == null || measureInputId == null
-      ? undefined
-      : {
-          id: provenanceId,
-          inputIds: [
-            baselineInputId,
-            measureInputId,
-            ENERGYMAP_BUILDING_INFO_PROVENANCE_INPUT_IDS.SCENARIO_SAVINGS,
-          ],
-        }
-
-  return estimateValue({
-    text: translationText(keyName, {
-      percent: `${savings >= 0 ? '-' : '+'}${savingsText}`,
-    }),
-    sourceProperties: [baselineProperty, measureProperty],
-    provenance,
-    note: getEstimatedValueNote({
-      valueProvenance: provenance,
-      sourceProperties: [baselineProperty, measureProperty],
-    }),
-  })
-}
-
-const createRenovationScenario = ({
-  properties,
-  prefix,
-  measure,
-  locale,
-}: {
-  properties: EnergymapSelectedBuilding['properties']
-  prefix: EnergymapEnergyScenarioPrefix | null
-  measure: Exclude<EnergymapEnergyMeasure, 'default'>
-  locale: string
-}): EnergymapBuildingInfoScenario => {
-  const provenanceIds = RENOVATION_SCENARIO_PROVENANCE_IDS[measure]
-
-  return {
-    id: measure,
-    label: translationText(key(`panels.renovation.measures.${measure}`)),
-    values: [
-      metricValue({
-        id: 'annualTotal',
-        labelKey: key('panels.energy.metric.annual_total'),
-        value: getAnnualEstimateValue({
-          properties,
-          prefix,
-          measure,
-          estimateType: 'total',
-          provenanceId: provenanceIds.annualTotal,
-          locale,
-        }),
-      }),
-      metricValue({
-        id: 'perSquareMeter',
-        labelKey: key('panels.energy.metric.per_square_meter'),
-        value: getPerSquareMeterEstimateValue({
-          properties,
-          prefix,
-          measure,
-          estimateType: 'total',
-          provenanceId: provenanceIds.perSquareMeter,
-          locale,
-        }),
-      }),
-      metricValue({
-        id: 'savingsPercent',
-        labelKey: key('panels.renovation.metric.savings'),
-        value: getSavingsPercentValue({
-          properties,
-          prefix,
-          measure,
-          provenanceId: provenanceIds.savingsPercent,
-          locale,
-        }),
-      }),
-    ],
-  }
-}
-
 const createRenovationRecommendationsPanel = ({
   properties,
-  prefix,
-  locale,
 }: {
   properties: EnergymapSelectedBuilding['properties']
-  prefix: EnergymapEnergyScenarioPrefix | null
-  locale: string
 }): EnergymapBuildingInfoPanel => ({
   id: 'renovationRecommendations',
   title: translationText(key('panels.renovation.title')),
@@ -3393,23 +3202,6 @@ const createRenovationRecommendationsPanel = ({
           presentation: 'expandableSourceText',
         }),
       ],
-    },
-    {
-      id: 'scenarioComparison',
-      title: translationText(
-        key('panels.renovation.sections.scenario_comparison')
-      ),
-      description: translationText(
-        key('panels.renovation.scenario_comparison_description')
-      ),
-      scenarios: (['aahp', 'solar', 'windows'] as const).map((measure) =>
-        createRenovationScenario({
-          properties,
-          prefix,
-          measure,
-          locale,
-        })
-      ),
     },
   ],
 })
@@ -3746,7 +3538,7 @@ export const createEnergymapBuildingInfoPresentation = ({
       locale,
       certificateConsumption,
     }),
-    createRenovationRecommendationsPanel({ properties, prefix, locale }),
+    createRenovationRecommendationsPanel({ properties }),
     createBuildingDetailsPanel({ properties, locale }),
   ]
   const missingData = {

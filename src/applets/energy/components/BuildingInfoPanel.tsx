@@ -1,3 +1,7 @@
+import RenovationTab from 'applets/energy/components/renovation/RenovationTab'
+import type { InputResolution } from 'applets/energy/common/renovation/types'
+import type { RenovationController } from 'applets/energy/components/renovation/useRenovationController'
+import type { RenovationReadState } from 'applets/energy/components/renovation/useEffectiveRenovationInput'
 import { createWaterMissingItem } from 'applets/energy/common/buildingInfoMissingData'
 import React from 'react'
 import { Collapsible } from '@base-ui/react/collapsible'
@@ -94,6 +98,11 @@ type BuildingInfoActionLabels = {
 }
 
 type BuildingInfoTabPagesProps = {
+  renovation?: {
+    input: InputResolution
+    readState: RenovationReadState
+    controller: RenovationController
+  }
   additionalControls?: React.ReactNode
   missingData: EnergymapBuildingInfoMissingData | null
   locale: string
@@ -3384,9 +3393,7 @@ const BuildingInfoTabPageContent = ({
         <Box
           data-testid="building-info-page-footer"
           sx={{
-            px: useMobileLayout
-              ? BUILDING_INFO_MOBILE_PADDING_X
-              : '1.5rem',
+            px: useMobileLayout ? BUILDING_INFO_MOBILE_PADDING_X : '1.5rem',
             pb: { mobile: '8rem', desktop: '2rem' },
           }}
         >
@@ -3610,6 +3617,7 @@ const BuildingInfoProvenanceTrigger = ({
 )
 
 export const BuildingInfoTabPages = ({
+  renovation,
   additionalControls,
   missingData,
   locale,
@@ -3850,6 +3858,19 @@ export const BuildingInfoTabPages = ({
     return null
   }
 
+  const detailsFooter = (
+    <BuildingInfoProvenanceTrigger
+      label={provenanceOpenLabel}
+      expanded={isProvenanceOpen}
+      regionId={provenanceRegionId}
+      triggerRef={provenanceTriggerRef}
+      onPointerActivationStart={handleProvenancePointerActivationStart}
+      onPointerActivationRelease={handleProvenancePointerActivationRelease}
+      onPointerActivationCancel={handleProvenancePointerActivationCancel}
+      onOpen={handleOpenProvenance}
+    />
+  )
+
   return (
     <BuildingInfoEffectiveWaterProjectionContext.Provider
       value={effectiveWaterProjectionContextValue}
@@ -3860,6 +3881,12 @@ export const BuildingInfoTabPages = ({
         onActiveTabChange={onActiveTabChange}
       />
       {topology.availableTabs.map((tab) => {
+        const buildingPanel = tab.panels.find(
+          (panel) => panel.id === 'buildingDetails'
+        )
+        const advicePanel = tab.panels.find(
+          (panel) => panel.id === 'renovationRecommendations'
+        )
         const isBasicTab = tab.id === 'basic'
         const tabLabel = isBasicTab
           ? ariaLabels.overview
@@ -3891,28 +3918,40 @@ export const BuildingInfoTabPages = ({
                 hidden={isProvenanceOpen}
                 sx={{ display: isProvenanceOpen ? 'none' : 'contents' }}
               >
-                <BuildingInfoTabPageContent
-                  detailsFooter={
-                    <BuildingInfoProvenanceTrigger
-                      label={provenanceOpenLabel}
-                      expanded={isProvenanceOpen}
-                      regionId={provenanceRegionId}
-                      triggerRef={provenanceTriggerRef}
-                      onPointerActivationStart={
-                        handleProvenancePointerActivationStart
+                {tab.id === 'renovation' && renovation ? (
+                  <Box data-testid="building-info-tab-page-renovation">
+                    <RenovationTab
+                      {...renovation}
+                      detailsFooter={detailsFooter}
+                      locale={locale}
+                      forceMobileLayout={forceMobileLayout}
+                      buildingInformation={
+                        buildingPanel && (
+                          <BuildingInfoPanelSection
+                            panel={buildingPanel}
+                            tabId="renovation"
+                            bodySx={{ width: '100%', m: 0, p: 0 }}
+                          />
+                        )
                       }
-                      onPointerActivationRelease={
-                        handleProvenancePointerActivationRelease
-                      }
-                      onPointerActivationCancel={
-                        handleProvenancePointerActivationCancel
-                      }
-                      onOpen={handleOpenProvenance}
+                      certificateAdvice={advicePanel?.sections.map(
+                        (section) => (
+                          <BuildingInfoSectionBlock
+                            key={section.id}
+                            section={section}
+                            accentColor="#a347ff"
+                          />
+                        )
+                      )}
                     />
-                  }
-                  tab={tab}
-                  forceMobileLayout={forceMobileLayout}
-                />
+                  </Box>
+                ) : (
+                  <BuildingInfoTabPageContent
+                    detailsFooter={detailsFooter}
+                    tab={tab}
+                    forceMobileLayout={forceMobileLayout}
+                  />
+                )}
               </Box>
               <Box
                 hidden={!isProvenanceOpen}

@@ -102,16 +102,15 @@ const getTopologySignature = (
     panels
       .map(
         (panel) =>
-          `${panel.id}:${panel.sections
-            .map((section) => section.id)
-            .join(',')}`
+          `${panel.id}:${panel.sections.map((section) => section.id).join(',')}`
       )
       .join(';'),
     availableTabs.map((tab) => tab.id).join(','),
   ].join('|')
 
 export const deriveEnergymapBuildingInfoPanelTopology = (
-  panels: EnergymapBuildingInfoPanel[] | null | undefined
+  panels: EnergymapBuildingInfoPanel[] | null | undefined,
+  { renovationAvailable = false }: { renovationAvailable?: boolean } = {}
 ): EnergymapBuildingInfoPanelTopology => {
   // Normalized panels are the availability authority. The section-length
   // check is only a defensive structural guard for callers outside that model
@@ -154,7 +153,15 @@ export const deriveEnergymapBuildingInfoPanelTopology = (
     })
   }
 
-  if (renovationPanel != null) {
+  if (renovationAvailable) {
+    availableTabs.push({
+      id: 'renovation',
+      mode: 'threePanel',
+      panels: availablePanels,
+      desktopRows: [],
+      desktopContentWidthPx: RENOVATION_COMPARISON_WIDTH_PX,
+    })
+  } else if (renovationPanel != null) {
     const renovationPanels = getOrderedPanels({
       panelIds: PANEL_IDS_BY_TAB_ID.renovation,
       panelsById,

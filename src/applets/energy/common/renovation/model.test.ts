@@ -522,3 +522,17 @@ it('rejects overflow/underflow on a fixed basis instead of switching scenarios t
     }).status
   ).toBe('unavailable')
 })
+
+it('retains the explicitly typed selectable water-heating request as unsupported', () => {
+  const metric: MetricSelection = {
+    metric: 'energy',
+    components: ['waterHeating'],
+  }
+  const result = recommendRenovations(contextFor({ metric }))
+  expect(result.status).toBe('unavailable')
+  expect(result.winner).toBeNull()
+  expect(result.reasons).toContainEqual({
+    code: 'unsupported-component',
+    selection: ['waterHeating'],
+  })
+})

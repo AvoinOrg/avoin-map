@@ -22,7 +22,6 @@ import type {
   EnergymapBuildingInfoPrimaryMetric,
   EnergymapBuildingInfoPrimaryMetricId,
   EnergymapBuildingInfoRow,
-  EnergymapBuildingInfoScenario,
   EnergymapBuildingInfoSection,
   EnergymapBuildingInfoText,
   EnergymapBuildingInfoValue,
@@ -227,17 +226,6 @@ const getPrimaryMetric = (
   )
   if (metric == null) throw new Error(`Primary metric not found: ${metricId}`)
   return metric
-}
-
-const getScenario = (
-  panel: EnergymapBuildingInfoPanel,
-  scenarioId: EnergymapBuildingInfoScenario['id']
-) => {
-  const scenario = panel.sections
-    .flatMap((section) => section.scenarios ?? [])
-    .find((candidate) => candidate.id === scenarioId)
-  if (scenario == null) throw new Error(`Scenario not found: ${scenarioId}`)
-  return scenario
 }
 
 const expectPlainText = (text: EnergymapBuildingInfoText, expected: string) =>
@@ -1093,20 +1081,15 @@ describe('Energiakartta building info availability model', () => {
       locale: 'en-US',
     }) as EnergymapBuildingInfoPanel[]
     const energy = getPanel(panels, 'energyConsumption')
-    const renovation = getPanel(panels, 'renovationRecommendations')
 
     expect(getMetric(energy, 'total').values.map(({ id }) => id)).toEqual([
       'perSquareMeter',
     ])
-    expect(getScenario(renovation, 'aahp').values.map(({ id }) => id)).toEqual([
-      'perSquareMeter',
-      'savingsPercent',
-    ])
-    expect(findSection(renovation, 'publishedRecommendations')).toBeUndefined()
+    expect(findPanel(panels, 'renovationRecommendations')).toBeUndefined()
     expectAvailableGraph(panels)
   })
 
-  it('removes an entirely unpublished scenario but retains published siblings', () => {
+  it('does not expose legacy stored renovation scenarios', () => {
     const panels = createEnergymapBuildingInfoPanels({
       selectedBuilding: createSelectedBuilding({
         building_key: 'geothermal',
@@ -1121,10 +1104,7 @@ describe('Energiakartta building info availability model', () => {
       }),
       locale: 'en-US',
     }) as EnergymapBuildingInfoPanel[]
-    const renovation = getPanel(panels, 'renovationRecommendations')
-    const scenarios = getSection(renovation, 'scenarioComparison').scenarios
-
-    expect(scenarios?.map(({ id }) => id)).toEqual(['solar', 'windows'])
+    expect(findPanel(panels, 'renovationRecommendations')).toBeUndefined()
     expectAvailableGraph(panels)
   })
 
@@ -1985,59 +1965,12 @@ describe('Energiakartta building info availability model', () => {
     expect(fiTranslations.sidebar.building_info.units.square_meters).toBe('m²')
   })
 
-  it('preserves renovation calculation values and source metadata', () => {
+  it('retires legacy stored-column renovation numbers from the basic presentation', () => {
     const panels = createEnergymapBuildingInfoPanels({
       selectedBuilding: districtHeatingBuilding,
       locale: 'en-US',
-    }) as EnergymapBuildingInfoPanel[]
-    const renovation = getPanel(panels, 'renovationRecommendations')
-    const scenario = getScenario(renovation, 'aahp')
-    const annualTotal = getMetricValue(
-      { id: 'total', label: scenario.label, values: scenario.values },
-      'annualTotal'
-    )
-    const perSquareMeter = getMetricValue(
-      { id: 'total', label: scenario.label, values: scenario.values },
-      'perSquareMeter'
-    )
-    const savingsPercent = getMetricValue(
-      { id: 'total', label: scenario.label, values: scenario.values },
-      'savingsPercent'
-    )
-
-    expect(renovation.sections.map(({ id }) => id)).toEqual([
-      'scenarioComparison',
-    ])
-    expect(scenario.values.map(({ id }) => id)).toEqual([
-      'annualTotal',
-      'perSquareMeter',
-      'savingsPercent',
-    ])
-    expect(annualTotal.status).toBe('estimate')
-    expectPlainText(annualTotal.text, '131,525')
-    expect(annualTotal.unitKey).toBe(`${translationPrefix}.units.kwh_per_year`)
-    expect(annualTotal.sourceProperties).toEqual([
-      'distr_aahp_total',
-      'floor_area',
-    ])
-    expect(annualTotal.note).toMatchObject({
-      type: 'translation',
-      keyName: `${translationPrefix}.panels.energy.note.estimated`,
-    })
-    expectPlainText(perSquareMeter.text, '289.7')
-    expect(perSquareMeter.unitKey).toBe(
-      `${translationPrefix}.units.kwh_per_square_meter_year`
-    )
-    expect(perSquareMeter.sourceProperties).toEqual(['distr_aahp_total'])
-    expectTranslation(
-      savingsPercent.text,
-      `${translationPrefix}.panels.renovation.savings_less`,
-      { percent: '-21%' }
-    )
-    expect(savingsPercent.sourceProperties).toEqual([
-      'distr_default_total',
-      'distr_aahp_total',
-    ])
+    })!
+    expect(findPanel(panels, 'renovationRecommendations')).toBeUndefined()
     expectAvailableGraph(panels)
   })
 

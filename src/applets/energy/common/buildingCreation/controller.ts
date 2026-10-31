@@ -480,43 +480,7 @@ export class CreationController {
       const result = await this.read(key)
       lease.assertCurrent()
       if (this.reads.get(key) !== generation) return
-      const current = this.requireEntry(key)
-      if (
-        result !== 'absent' &&
-        current.baseline &&
-        (result.document.saved_id !== current.baseline.document.saved_id ||
-          result.document.revision < current.baseline.document.revision)
-      )
-        return
-      // Rebase the parsed value and its display buffer together. Dirty/invalid
-      // fields, including explicit edits during the first read, remain local.
-      const next =
-        result === 'absent' ? { display_name: null } : personal(result.document)
-      const previous = baselineValues(current)
-      const values = { ...current.values }
-      const buffers = { ...current.buffers }
-      const changed = dirtyPaths(current)
-      for (const path of Object.keys({
-        ...previous,
-        ...next,
-        ...buffers,
-      }) as WritablePath[])
-        if (!changed.includes(path)) {
-          delete values[path]
-          if (Object.hasOwn(next, path))
-            Object.assign(values, { [path]: next[path] })
-          delete buffers[path]
-        }
-      this.replace(key, {
-        baselineStatus: result === 'absent' ? 'absent' : 'present',
-        baseline: result === 'absent' ? null : result,
-        values,
-        buffers,
-        error: null,
-        ...(result === 'absent'
-          ? { acceptedSections: {} }
-          : { canonical: result.document.base }),
-      })
+      this.rebaseBaseline({ key, result })
     } catch (error) {
       try {
         lease.assertCurrent()
@@ -545,6 +509,64 @@ export class CreationController {
       if (this.baselineReads.get(key) === generation)
         this.baselineReads.delete(key)
     }
+  }
+  // Adopt a validated owner-query observation through the same baseline rebase
+  // as editor reads. Opening another route must not make a retained draft the
+  // authority over a newer saved document or a definitive absence.
+  rebaseBaseline = ({
+    key,
+    result,
+  }: {
+    key: string
+    result: AcceptedBuilding | 'absent'
+  }) => {
+    const current = this.requireEntry(key)
+    if (
+      ['pending', 'outcome-unknown', 'conflict'].includes(current.mutation) ||
+      (result !== 'absent' && result.document.building_key !== key) ||
+      (result === 'absent'
+        ? current.baselineStatus === 'absent'
+        : current.baselineStatus === 'present' && current.baseline === result)
+    )
+      return
+    if (
+      result !== 'absent' &&
+      current.baseline &&
+      (result.document.saved_id !== current.baseline.document.saved_id ||
+        result.document.revision < current.baseline.document.revision)
+    )
+      return
+    // Fence an older in-flight editor read before publishing this observation.
+    this.reads.set(key, ++this.sequence)
+    // Rebase the parsed value and its display buffer together. Dirty/invalid
+    // fields, including explicit edits during the first read, remain local.
+    const next =
+      result === 'absent' ? { display_name: null } : personal(result.document)
+    const previous = baselineValues(current)
+    const values = { ...current.values }
+    const buffers = { ...current.buffers }
+    const changed = dirtyPaths(current)
+    for (const path of Object.keys({
+      ...previous,
+      ...next,
+      ...buffers,
+    }) as WritablePath[])
+      if (!changed.includes(path)) {
+        delete values[path]
+        if (Object.hasOwn(next, path))
+          Object.assign(values, { [path]: next[path] })
+        delete buffers[path]
+      }
+    this.replace(key, {
+      baselineStatus: result === 'absent' ? 'absent' : 'present',
+      baseline: result === 'absent' ? null : result,
+      values,
+      buffers,
+      error: null,
+      ...(result === 'absent'
+        ? { acceptedSections: {} }
+        : { canonical: result.document.base }),
+    })
   }
   editSection = ({
     key,

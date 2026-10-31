@@ -116,7 +116,12 @@ export type CanonicalSelection = Readonly<{
 export type MetricSelection =
   | {
       metric: 'energy'
-      components: readonly ('total' | 'heating' | 'electricity')[]
+      components: readonly (
+        | 'total'
+        | 'heating'
+        | 'electricity'
+        | 'waterHeating'
+      )[]
     }
   | { metric: 'cost' | 'co2' | 'water' | 'investment' | 'payback' }
 export type MetricUnit =

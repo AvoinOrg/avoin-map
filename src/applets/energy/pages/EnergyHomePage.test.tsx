@@ -2,6 +2,7 @@ import React from 'react'
 import '@testing-library/jest-dom'
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -75,6 +76,12 @@ jest.mock(
 )
 jest.mock('applets/energy/common/savedBuildings/queries', () => ({
   useSavedBuildingsList: () => mockSavedBuildings,
+  useSavedBuilding: () => ({
+    status: 'unauthenticated',
+    data: undefined,
+    error: null,
+    configured: true,
+  }),
 }))
 jest.mock('#/common/auth/sessionContext', () => ({
   useAuthSession: () => ({ status: 'unauthenticated', data: null }),
@@ -944,7 +951,7 @@ describe('EnergyHomePage', () => {
     view.rerender(createPageElement())
 
     await waitFor(() => {
-      expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+      expect(screen.getByRole('tablist')).toBeInTheDocument()
       expect(screen.getByTestId('building-info-grid')).toHaveAttribute(
         'data-building-info-content-width',
         '380'
@@ -961,25 +968,22 @@ describe('EnergyHomePage', () => {
 
     selectBuilding({ buildingKey: 'empty', panels: [] })
     view.rerender(createPageElement())
-
-    await waitFor(() => {
+    await screen.findByTestId('renovation-tab')
+    expect(
+      screen.queryByTestId('building-info-tab-page-basic')
+    ).not.toBeInTheDocument()
+    expect(screen.getByTestId('renovation-top-controls')).toBeInTheDocument()
+    expect(screen.getByTestId('renovation-bottom-controls')).toBeInTheDocument()
+    mockMapState.selectedFeatures = []
+    view.rerender(createPageElement())
+    await waitFor(() =>
       expect(
         useUIStore.getState().sidebarPanelExtensions[
           'energiakartta-building-info-panel'
         ]
       ).toBeUndefined()
-    })
-    expect(
-      screen.queryByTestId('building-info-tab-page-basic')
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByTestId('building-info-action-rail')
-    ).not.toBeInTheDocument()
-    expect(
-      screen.getByRole('button', {
-        name: 'saved_buildings.footer.login',
-      })
-    ).toHaveAttribute('data-mobile-building-info-action-count', '0')
+    )
+    expect(screen.queryByTestId('renovation-tab')).not.toBeInTheDocument()
   })
 
   it('never renders the previous building topology or collapsed state for a new map selection', async () => {
@@ -1025,7 +1029,7 @@ describe('EnergyHomePage', () => {
     expect(
       screen.getByTestId('building-info-tab-page-basic')
     ).toBeInTheDocument()
-    expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+    expect(screen.getByRole('tablist')).toBeInTheDocument()
     expect(screen.getByText('buildingDetails value')).toBeInTheDocument()
     expect(
       screen.queryByText('renovationRecommendations value')
@@ -1340,93 +1344,100 @@ describe('EnergyHomePage', () => {
     )
   })
 
+  // Covers desktop tab changes, a building switch and a mobile transition with
+  // the real renovation tree. Bound only this multi-transition case.
   it('replaces a sparse active tab with the complete building default topology', async () => {
-    selectBuilding({
-      buildingKey: 'sparse',
-      panels: [
-        createPanel('energyConsumption'),
-        createPanel('renovationRecommendations'),
-      ],
-    })
-    const view = renderPage()
-
-    await screen.findByTestId('building-info-tab-page-basic')
-    fireEvent.click(
-      screen.getByRole('tab', {
-        name: 'sidebar.building_info.aria.open_renovation',
+    jest.useFakeTimers()
+    try {
+      selectBuilding({
+        buildingKey: 'sparse',
+        panels: [
+          createPanel('energyConsumption'),
+          createPanel('renovationRecommendations'),
+        ],
       })
-    )
-    await screen.findByTestId('building-info-tab-page-renovation')
-    await waitFor(() => {
-      expect(
-        useUIStore.getState().sidebarPanelExtensions[
-          'energiakartta-building-info-panel'
-        ]?.runtimeOptions
-      ).toMatchObject({ desktopMainPanelWidth: '1000px' })
-    })
+      const view = renderPage()
 
-    selectBuilding({ buildingKey: 'complete', panels: completePanels })
-    view.rerender(
-      <AppThemeProvider disableCssBaseline>
-        <SlotsProvider>
-          <SidebarRoot>
-            <SidebarBoundary id="energy-home-test" mode="floating">
-              <EnergyHomePage locale="fi" />
-            </SidebarBoundary>
-          </SidebarRoot>
-        </SlotsProvider>
-      </AppThemeProvider>
-    )
-
-    await screen.findByTestId('building-info-tab-page-basic')
-    expect(
-      screen.queryByTestId('building-info-tab-page-renovation')
-    ).not.toBeInTheDocument()
-    expect(
-      screen.getByRole('tab', {
-        name: 'sidebar.building_info.aria.open_overview',
+      // Tab registration and active-tab synchronization intentionally defer work
+      // by one timer turn. Settle each transition inside act rather than racing
+      // Testing Library's wall-clock polling against the full renovation render.
+      await act(async () => {
+        await jest.runOnlyPendingTimersAsync()
       })
-    ).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByTestId('building-info-grid')).toHaveAttribute(
-      'data-building-info-content-width',
-      '760'
-    )
-    expect(screen.getByTestId('building-info-grid-row-basic')).toHaveAttribute(
-      'data-grid-region-count',
-      '2'
-    )
-    expect(
-      screen.getByTestId('building-info-panel-buildingDetails')
-    ).toBeInTheDocument()
-    await waitFor(() => {
+
+      await screen.findByTestId('building-info-tab-page-basic')
+      fireEvent.click(
+        screen.getByRole('tab', {
+          name: 'sidebar.building_info.aria.open_renovation',
+        })
+      )
+      await act(async () => {
+        await jest.runOnlyPendingTimersAsync()
+      })
+      await screen.findByTestId('building-info-tab-page-renovation')
+      await waitFor(() => {
+        expect(
+          useUIStore.getState().sidebarPanelExtensions[
+            'energiakartta-building-info-panel'
+          ]?.runtimeOptions
+        ).toMatchObject({ desktopMainPanelWidth: '1440px' })
+      })
+
+      selectBuilding({ buildingKey: 'complete', panels: completePanels })
+      view.rerender(createPageElement())
+      await act(async () => {
+        await jest.runOnlyPendingTimersAsync()
+      })
+      expect(useAppletStore.getState().selectedBuilding?.buildingKey).toBe(
+        'complete'
+      )
+
+      await screen.findByTestId('building-info-tab-page-basic')
       expect(
-        useUIStore.getState().sidebarPanelExtensions[
-          'energiakartta-building-info-panel'
-        ]?.runtimeOptions
-      ).toMatchObject({ desktopMainPanelWidth: '760px' })
-    })
+        screen.queryByTestId('building-info-tab-page-renovation')
+      ).not.toBeInTheDocument()
+      expect(
+        screen.getByRole('tab', {
+          name: 'sidebar.building_info.aria.open_overview',
+        })
+      ).toHaveAttribute('aria-selected', 'true')
+      expect(screen.getByTestId('building-info-grid')).toHaveAttribute(
+        'data-building-info-content-width',
+        '760'
+      )
+      expect(screen.getByTestId('building-info-grid-row-basic')).toHaveAttribute(
+        'data-grid-region-count',
+        '2'
+      )
+      expect(
+        screen.getByTestId('building-info-panel-buildingDetails')
+      ).toBeInTheDocument()
+      await waitFor(() => {
+        expect(
+          useUIStore.getState().sidebarPanelExtensions[
+            'energiakartta-building-info-panel'
+          ]?.runtimeOptions
+        ).toMatchObject({ desktopMainPanelWidth: '760px' })
+      })
 
-    mockIsMobile = true
-    view.rerender(
-      <AppThemeProvider disableCssBaseline>
-        <SlotsProvider>
-          <SidebarRoot>
-            <SidebarBoundary id="energy-home-test" mode="floating">
-              <EnergyHomePage locale="fi" />
-            </SidebarBoundary>
-          </SidebarRoot>
-        </SlotsProvider>
-      </AppThemeProvider>
-    )
+      mockIsMobile = true
+      view.rerender(createPageElement())
+      await act(async () => {
+        await jest.runOnlyPendingTimersAsync()
+      })
 
-    await screen.findByTestId('building-info-tab-page-basic')
-    expect(screen.queryByTestId('building-info-grid')).not.toBeInTheDocument()
-    expect(
-      screen
-        .getAllByTestId(/building-info-panel-/)
-        .map((panel) => panel.dataset.panelId)
-    ).toEqual(['energyConsumption', 'buildingDetails'])
-  })
+      await screen.findByTestId('building-info-tab-page-basic')
+      expect(screen.queryByTestId('building-info-grid')).not.toBeInTheDocument()
+      expect(
+        screen
+          .getAllByTestId(/building-info-panel-/)
+          .map((panel) => panel.dataset.panelId)
+      ).toEqual(['energyConsumption', 'buildingDetails'])
+    } finally {
+      cleanup()
+      jest.useRealTimers()
+    }
+  }, 15000)
 
   it('reserves mobile footer space for the actual collapsed action count', async () => {
     mockIsMobile = true
@@ -1446,12 +1457,12 @@ describe('EnergyHomePage', () => {
     await screen.findByTestId('building-info-action-rail')
     expect(
       screen.getByTestId('building-info-action-rail').querySelectorAll('button')
-    ).toHaveLength(1)
+    ).toHaveLength(2)
     expect(
       screen.getByRole('button', {
         name: 'saved_buildings.footer.login',
       })
-    ).toHaveAttribute('data-mobile-building-info-action-count', '1')
+    ).toHaveAttribute('data-mobile-building-info-action-count', '2')
   })
 
   it('uses fullscreen fallback from the active topology width', async () => {
