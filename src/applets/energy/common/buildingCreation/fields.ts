@@ -1,4 +1,10 @@
 import { z } from 'zod'
+import { SystemsSchema } from '../savedBuildings/hvac'
+import {
+  immutableValue,
+  equalPersonalValue,
+} from '../savedBuildings/personalValue'
+export { equalPersonalValue } from '../savedBuildings/personalValue'
 import {
   PersonalEnergyClassV2Schema,
   PersonalEstimateYearV2Schema,
@@ -18,6 +24,7 @@ const text = (max: number, multiline = false) =>
 const quantity = (max: number) => z.number().finite().min(0).max(max)
 const code = text(16)
 export const writeFields = {
+  'scenario_inputs.systems': SystemsSchema.nullable(),
   display_name: text(120).nullable(),
   'overrides.address_fin': text(300).nullable(),
   'overrides.postal_code': z
@@ -143,23 +150,7 @@ export const encodeWriteBody = (body: unknown) => {
   return encoded
 }
 
-// Atomic values have closed scalar members; compare independently of allocation/order.
-export const equalPersonalValue = (a: unknown, b: unknown): boolean => {
-  if (a === b) return true
-  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
-  const left = a as Record<string, unknown>,
-    right = b as Record<string, unknown>
-  return (
-    Object.keys(left).length === Object.keys(right).length &&
-    Object.keys(left).every(
-      (key) => Object.hasOwn(right, key) && left[key] === right[key]
-    )
-  )
-}
 export const snapshotValues = (values: PersonalValues): PersonalValues =>
   Object.fromEntries(
-    Object.entries(values).map(([path, value]) => [
-      path,
-      value && typeof value === 'object' ? Object.freeze({ ...value }) : value,
-    ])
+    Object.entries(values).map(([path, value]) => [path, immutableValue(value)])
   )

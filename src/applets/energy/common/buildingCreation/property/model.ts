@@ -45,8 +45,8 @@ export const propertyCompletion = (
     (path) => path.replace('details.', 'overrides.') as WritablePath
   )
   if (
-    entry.baseline?.document.schema_version === 2 &&
-    catalog &&
+    entry.baseline && entry.baseline.document.schema_version !== 1 &&
+    (entry.baseline.document.schema_version === 3 || catalog) &&
     !dirtyPaths(entry, requiredOverrides).length
   )
     return entry.baseline.document.input_status.property

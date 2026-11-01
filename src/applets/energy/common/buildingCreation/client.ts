@@ -1,3 +1,4 @@
+import type { ControlKey } from './systems/controls'
 import { isBuildingKey, parseSavedBuilding } from '../savedBuildings/contract'
 import {
   CanonicalBuildingV1Schema,
@@ -26,7 +27,8 @@ export class CreationError extends Error {
   constructor(
     readonly kind: CreationFailure,
     readonly status?: number,
-    readonly fields: readonly WritablePath[] = []
+    readonly fields: readonly WritablePath[] = [],
+    readonly controls: readonly ControlKey[] = []
   ) {
     super(`Energy creation: ${kind}`)
   }
@@ -35,10 +37,12 @@ export const buildingUrl = ({
   origin,
   buildingKey,
   canonical = false,
+  personalSchemaVersion = 2,
 }: {
   origin: string
   buildingKey: string
   canonical?: boolean
+  personalSchemaVersion?: 2 | 3
 }) => {
   if (!isBuildingKey(buildingKey)) throw new CreationError('invalid')
   const resolved = resolveBuildingApiOrigin(origin)
@@ -49,7 +53,7 @@ export const buildingUrl = ({
         building_key: buildingKey,
         ...(canonical
           ? { kind: 'canonical' }
-          : { personal_schema_version: '2' }),
+          : { personal_schema_version: String(personalSchemaVersion) }),
       })
     )
   return (
@@ -57,7 +61,7 @@ export const buildingUrl = ({
     '/energy-data/' +
     (canonical ? 'buildings/' : 'user/buildings/') +
     encodeURIComponent(buildingKey) +
-    (canonical ? '' : '?personal_schema_version=2')
+    (canonical ? '' : '?personal_schema_version=' + personalSchemaVersion)
   )
 }
 export const statusKind = (status: number): CreationFailure =>
@@ -119,7 +123,7 @@ export const validateMutationResult = ({
   buildingKey: string
 }) => {
   const document = parseSavedBuilding({ value, buildingKey })
-  if (document.schema_version !== 2) throw new CreationError('contract')
+  if (![2, 3].includes(document.schema_version)) throw new CreationError('contract')
   if (etag !== `"ub1:${document.saved_id}:${document.revision}"`)
     throw new CreationError('contract')
   return { document, etag }

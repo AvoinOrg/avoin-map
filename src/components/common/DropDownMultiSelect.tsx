@@ -43,6 +43,9 @@ type Props = {
   options: DropDownMultiSelectOption[]
   onChange: (event: DropDownMultiSelectChangeEvent) => void
   ariaLabel?: string
+  ariaDescribedby?: string
+  ariaInvalid?: boolean
+  id?: string
   placeholder?: ReactNode
   renderValue?: (
     selected: string[],
@@ -130,6 +133,9 @@ const DropDownMultiSelect = ({
   options,
   onChange,
   ariaLabel,
+  ariaDescribedby,
+  ariaInvalid,
+  id,
   placeholder,
   renderValue,
   renderOptionContent,
@@ -203,6 +209,9 @@ const DropDownMultiSelect = ({
       >
         <BaseSelect.Trigger
           aria-label={ariaLabel}
+          aria-describedby={ariaDescribedby}
+          aria-invalid={ariaInvalid || undefined}
+          id={id}
           render={(triggerProps, triggerState) => (
             <Box
               component="button"

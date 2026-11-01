@@ -1,7 +1,11 @@
+import { equalPersonalValue } from './personalValue'
+import { SYSTEMS_PATH, SYSTEMS_PROVENANCE_PATHS } from './hvac'
 import { SavedBuildingError } from './errors'
 import {
   SavedBuildingV1Schema,
   SavedBuildingV2Schema,
+  SavedBuildingV3Schema,
+  SavedBuildingPageV3Schema,
   SavedBuildingPageV2Schema,
   SavedBuildingPageV1Schema,
   type SavedBuilding,
@@ -48,9 +52,14 @@ export const parseSavedBuilding = ({
     typeof value === 'object' &&
     value !== null &&
     'schema_version' in value &&
-    value.schema_version === 2
-      ? SavedBuildingV2Schema
-      : SavedBuildingV1Schema
+    value.schema_version === 3
+      ? SavedBuildingV3Schema
+      : typeof value === 'object' &&
+          value !== null &&
+          'schema_version' in value &&
+          value.schema_version === 2
+        ? SavedBuildingV2Schema
+        : SavedBuildingV1Schema
   ).safeParse(value)
   if (!result.success || result.data.building_key !== buildingKey)
     throw new SavedBuildingError('contract')
@@ -83,12 +92,102 @@ export const parseSavedBuilding = ({
     )[field]
     const provenance = document.field_provenance[`scenario_inputs.${field}`]
     if (
-      JSON.stringify(effective) !== JSON.stringify(personal) ||
-      (document.schema_version === 2 &&
+      !equalPersonalValue(effective, personal) ||
+      (document.schema_version !== 1 &&
         (provenance?.origin !== 'user' ||
           provenance.is_override !== true ||
           provenance.status !==
             (personal === null ? 'user_unknown' : 'available')))
+    )
+      throw new SavedBuildingError('contract')
+  }
+  if (document.schema_version === 3) {
+    const systems = document.scenario_inputs.systems
+    if (
+      !equalPersonalValue(
+        document.effective.scenario_inputs.systems,
+        systems
+      ) ||
+      Object.hasOwn(document.scenario_inputs, 'systems') !==
+        Object.hasOwn(document.effective.scenario_inputs, 'systems')
+    )
+      throw new SavedBuildingError('contract')
+    for (const path of SYSTEMS_PROVENANCE_PATHS) {
+      const suffix = path.slice(SYSTEMS_PATH.length).split('.').filter(Boolean)
+      let value: unknown = systems
+      let ancestor = SYSTEMS_PATH as string
+      for (const key of suffix) {
+        if (value == null) break
+        value = (value as Record<string, unknown>)[key]
+        ancestor += '.' + key
+      }
+      const provenance = document.field_provenance[path],
+        availability = document.source_availability[path]
+      const expected =
+        value === undefined
+          ? 'missing'
+          : value === null
+            ? 'user_unknown'
+            : 'available'
+      const choiceGroup = [
+        `${SYSTEMS_PATH}.heating.sources`,
+        `${SYSTEMS_PATH}.cooling`,
+        `${SYSTEMS_PATH}.ventilation`,
+      ].includes(path)
+      const validStatus =
+        provenance &&
+        (provenance.status === expected ||
+          (expected === 'available' &&
+            choiceGroup &&
+            ['unsupported', 'source_unavailable'].includes(provenance.status)))
+      if (
+        !provenance ||
+        !availability ||
+        !validStatus ||
+        availability.status !== provenance.status ||
+        provenance.origin !== (value === undefined ? 'unavailable' : 'user') ||
+        provenance.is_override !== (value !== undefined) ||
+        (value === null &&
+          (provenance.source !== ancestor ||
+            (ancestor !== path &&
+              !provenance.dependencies?.includes(ancestor)))) ||
+        (value === undefined && provenance.reason !== 'no_personal_default')
+      )
+        throw new SavedBuildingError('contract')
+    }
+    const sources = systems?.heating?.sources ?? []
+    if (document.systems_source_provenance.length !== sources.length)
+      throw new SavedBuildingError('contract')
+    for (const [index, source] of sources.entries()) {
+      const provenance = document.systems_source_provenance[index]
+      if (
+        provenance.source_id !== source.source_id ||
+        provenance.source_code.origin !== 'user' ||
+        !['available', 'unsupported', 'source_unavailable'].includes(
+          provenance.source_code.status
+        ) ||
+        provenance.source_code.is_override !== true ||
+        provenance.source_code.source !== `${SYSTEMS_PATH}.heating.sources` ||
+        provenance.share_percent.is_override !==
+          (source.share_percent !== undefined) ||
+        (source.share_percent !== undefined &&
+          provenance.share_percent.source !==
+            `${SYSTEMS_PATH}.heating.sources`) ||
+        provenance.share_percent.status !==
+          (source.share_percent === undefined
+            ? 'missing'
+            : source.share_percent === null
+              ? 'user_unknown'
+              : 'available') ||
+        provenance.share_percent.origin !==
+          (source.share_percent === undefined ? 'unavailable' : 'user')
+      )
+        throw new SavedBuildingError('contract')
+    }
+    if (
+      document.systems_defaults.defaults_version !==
+        (systems?.defaults_version ?? null) ||
+      (systems == null && document.systems_defaults.status !== 'not_requested')
     )
       throw new SavedBuildingError('contract')
   }
@@ -100,9 +199,14 @@ export const parseSavedBuildingPage = (value: unknown) => {
     typeof value === 'object' &&
     value !== null &&
     'schema_version' in value &&
-    value.schema_version === 2
-      ? SavedBuildingPageV2Schema
-      : SavedBuildingPageV1Schema
+    value.schema_version === 3
+      ? SavedBuildingPageV3Schema
+      : typeof value === 'object' &&
+          value !== null &&
+          'schema_version' in value &&
+          value.schema_version === 2
+        ? SavedBuildingPageV2Schema
+        : SavedBuildingPageV1Schema
   ).safeParse(value)
   if (!result.success) throw new SavedBuildingError('contract')
   result.data.items.forEach(assertIdentity)

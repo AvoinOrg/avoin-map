@@ -1,3 +1,8 @@
+// These suites intentionally exercise the frozen older-service representation.
+jest.mock('applets/energy/common/savedBuildings/hvacCatalog', () => ({
+  ...jest.requireActual('applets/energy/common/savedBuildings/hvacCatalog'),
+  fetchHvacCatalog: jest.fn(async () => null),
+}))
 import React, { useLayoutEffect } from 'react'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { AuthSessionContext } from '#/common/auth/sessionContext'

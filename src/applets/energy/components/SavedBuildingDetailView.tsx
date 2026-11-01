@@ -1,3 +1,4 @@
+import { SavedSystemsInputs } from './savedBuildings/SavedSystemsInputs'
 import React from 'react'
 import { useTranslate, useTolgee } from '@tolgee/react'
 import { Box } from '#/common/style/theme'
@@ -311,6 +312,7 @@ const SavedBuildingDetailView = ({ document }: { document: SavedBuilding }) => {
       </Section>
       <Section title="assumptions">
         <BuildingDetailRows rows={[view.resident, ...view.personal]} />
+        {document.schema_version === 3 && <SavedSystemsInputs document={document} />}
         <Box component="p">
           <Copy name={`resident.${view.resident.presence}`} />
         </Box>

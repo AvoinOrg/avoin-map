@@ -85,14 +85,14 @@ export const createSavedBuildingPresentation = (
   const personal: SavedDetailRow[] = Object.entries(
     document.effective.scenario_inputs
   )
-    .filter(([field]) => field !== 'resident_count')
+    .filter(([field]) => field !== 'resident_count' && field !== 'systems')
     .map(([field, value]) => ({
       field,
       value:
         value && typeof value === 'object'
           ? 'grade' in value
             ? `${value.grade} (${value.scale})`
-            : value.year
+            : 'year' in value ? value.year : undefined
           : field === 'annual_maintenance_charge_eur_cents' &&
               typeof value === 'number'
             ? formatEuroCents(value, language)

@@ -14,7 +14,7 @@ import {
 
 const PREFIX = '/energy-data/user/buildings'
 type ReadOptions = {
-  personalSchemaVersion?: 1 | 2
+  personalSchemaVersion?: 1 | 2 | 3
   origin: string
   signal: AbortSignal
   // The identity lifecycle supplies core's session-bound acquisition, never a stored token.
@@ -137,7 +137,7 @@ export const fetchSavedBuilding = async ({
   checkSavedReadSignal(options.signal)
   const etag = requireSavedBuildingETag(result.etag)
   if (
-    document.schema_version === 2 &&
+    document.schema_version !== 1 &&
     etag !== `"ub1:${document.saved_id}:${document.revision}"`
   )
     throw new SavedBuildingError('contract')

@@ -40,7 +40,7 @@ export const handleDotKeySavedBuildingRead = async ({
   if (
     (canonical && version !== null) ||
     search.getAll('personal_schema_version').length > 1 ||
-    (version !== null && !['1', '2'].includes(version)) ||
+    (version !== null && !['1', '2', '3'].includes(version)) ||
     (key !== '.' && key !== '..') ||
     search.getAll('building_key').length !== 1 ||
     search.getAll('kind').length > 1 ||

@@ -1,3 +1,4 @@
+import { SystemsRegistration } from 'applets/energy/common/buildingCreation/systems/SystemsRegistration'
 import { RenovationStateProvider } from 'applets/energy/components/renovation/RenovationStateProvider'
 import { PropertyRegistration } from 'applets/energy/common/buildingCreation/property/PropertyRegistration'
 import { CreationProvider } from 'applets/energy/common/buildingCreation/CreationProvider'
@@ -48,6 +49,7 @@ const EnergyAppletRuntime = ({ children }: { children: React.ReactNode }) => {
           <EnergyJourneyProvider>
             <CreationProvider>
               <PropertyRegistration />
+              <SystemsRegistration />
               <RenovationStateProvider>
                 <EnergyAreaRuntime>{children}</EnergyAreaRuntime>
               </RenovationStateProvider>

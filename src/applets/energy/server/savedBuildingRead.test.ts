@@ -217,43 +217,50 @@ it('marks bridge transport failure after write dispatch as uncertain rather than
     await new Promise<void>((done) => server.close(() => done()))
   }
 })
-it('forwards one selected personal v2 representation without widening canonical queries', async () => {
-  let observed = ''
-  const server = http.createServer((req, res) => {
-    observed = req.url!
-    res.writeHead(200)
-    res.end('{}')
-  })
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
-  const prior = process.env.ENERGY_BUILDING_API_ORIGIN
-  process.env.ENERGY_BUILDING_API_ORIGIN = `http://127.0.0.1:${(server.address() as { port: number }).port}`
-  try {
-    const result = await handleDotKeySavedBuildingRead({
-      request: new Request(
-        'http://app/api/energy/saved-building?building_key=..&personal_schema_version=2',
-        { headers: { Authorization: 'Bearer opaque' } }
-      ),
+it.each([2, 3])(
+  'forwards selected personal v%s without widening canonical queries',
+  async (version) => {
+    let observed = ''
+    const server = http.createServer((req, res) => {
+      observed = req.url!
+      res.writeHead(200)
+      res.end('{}')
     })
-    expect(result.status).toBe(200)
-    expect(observed).toBe(
-      '/energy-data/user/buildings/..?personal_schema_version=2'
-    )
-    for (const query of [
-      'building_key=.&personal_schema_version=2&personal_schema_version=2',
-      'building_key=.&personal_schema_version=3',
-      'building_key=.&personal_schema_version=02',
-      'building_key=.&kind=canonical&personal_schema_version=2',
-    ]) {
-      const rejected = await handleDotKeySavedBuildingRead({
-        request: new Request('http://app/api/energy/saved-building?' + query, {
-          headers: { Authorization: 'Bearer opaque' },
-        }),
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+    const prior = process.env.ENERGY_BUILDING_API_ORIGIN
+    process.env.ENERGY_BUILDING_API_ORIGIN = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+    try {
+      const result = await handleDotKeySavedBuildingRead({
+        request: new Request(
+          'http://app/api/energy/saved-building?building_key=..&personal_schema_version=' +
+            version,
+          { headers: { Authorization: 'Bearer opaque' } }
+        ),
       })
-      expect(rejected.status).toBe(422)
+      expect(result.status).toBe(200)
+      expect(observed).toBe(
+        '/energy-data/user/buildings/..?personal_schema_version=' + version
+      )
+      for (const query of [
+        'building_key=.&personal_schema_version=2&personal_schema_version=2',
+        'building_key=.&personal_schema_version=4',
+        'building_key=.&personal_schema_version=02',
+        'building_key=.&kind=canonical&personal_schema_version=2',
+      ]) {
+        const rejected = await handleDotKeySavedBuildingRead({
+          request: new Request(
+            'http://app/api/energy/saved-building?' + query,
+            {
+              headers: { Authorization: 'Bearer opaque' },
+            }
+          ),
+        })
+        expect(rejected.status).toBe(422)
+      }
+    } finally {
+      if (prior === undefined) delete process.env.ENERGY_BUILDING_API_ORIGIN
+      else process.env.ENERGY_BUILDING_API_ORIGIN = prior
+      await new Promise<void>((done) => server.close(() => done()))
     }
-  } finally {
-    if (prior === undefined) delete process.env.ENERGY_BUILDING_API_ORIGIN
-    else process.env.ENERGY_BUILDING_API_ORIGIN = prior
-    await new Promise<void>((done) => server.close(() => done()))
   }
-})
+)

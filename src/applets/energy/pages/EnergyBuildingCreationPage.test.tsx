@@ -1,3 +1,8 @@
+// These suites intentionally exercise the frozen older-service representation.
+jest.mock('applets/energy/common/savedBuildings/hvacCatalog', () => ({
+  ...jest.requireActual('applets/energy/common/savedBuildings/hvacCatalog'),
+  fetchHvacCatalog: jest.fn(async () => null),
+}))
 import React, { useEffect } from 'react'
 import { TextEncoder } from 'node:util'
 import '@testing-library/jest-dom'

@@ -1,3 +1,8 @@
+// These suites intentionally exercise the frozen older-service representation.
+jest.mock('applets/energy/common/savedBuildings/hvacCatalog', () => ({
+  ...jest.requireActual('applets/energy/common/savedBuildings/hvacCatalog'),
+  fetchHvacCatalog: jest.fn(async () => null),
+}))
 import { SavedBuildingError } from 'applets/energy/common/savedBuildings/errors'
 import { fetchSavedBuilding } from 'applets/energy/common/savedBuildings/client'
 import '@testing-library/jest-dom'

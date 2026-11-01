@@ -374,3 +374,33 @@ describe('DropDownMultiSelect', () => {
     })
   })
 })
+
+test('connects trigger description and invalid state while options are portaled', async () => {
+  renderWithTheme(
+    <>
+      <p id="heat-description">
+        Annual useful space heating excluding hot water
+      </p>
+      <DropDownMultiSelect
+        value={[]}
+        options={options}
+        onChange={() => {}}
+        ariaLabel="Heating sources"
+        ariaDescribedby="heat-description"
+        ariaInvalid
+        id="heat-control"
+      />
+    </>
+  )
+  const control = screen.getByRole('combobox', { name: 'Heating sources' })
+  expect(control).toHaveAttribute('id', 'heat-control')
+  expect(control).toHaveAccessibleDescription(
+    'Annual useful space heating excluding hot water'
+  )
+  expect(control).toHaveAttribute('aria-invalid', 'true')
+  fireEvent.click(control)
+  expect(await screen.findByRole('option', { name: 'Heat demand' })).toBeVisible()
+  expect(control).toHaveAccessibleDescription(
+    'Annual useful space heating excluding hot water'
+  )
+})

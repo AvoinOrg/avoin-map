@@ -1,3 +1,10 @@
+import { personalRepresentation } from '../savedBuildings/representation'
+import { SYSTEMS_PATH } from '../savedBuildings/hvac'
+import {
+  controlOwner,
+  submittedControl,
+  type ControlKey,
+} from './systems/controls'
 import { fetchPurposeCatalog, type PurposeCatalog } from './property/catalog'
 import type { AuthAccessTokenResult } from '#/common/auth/types'
 import type { ComponentType } from 'react'
@@ -40,7 +47,10 @@ export type SectionRegistration = {
   id: SectionId
   paths: readonly WritablePath[]
   available: boolean
-  validate: (values: Readonly<PersonalValues>) => readonly WritablePath[]
+  validate: (
+    values: Readonly<PersonalValues>,
+    entry: DraftEntry
+  ) => readonly WritablePath[]
   completion?: (entry: DraftEntry) => {
     completeness: 'complete' | 'incomplete' | 'unavailable'
     missing_paths: readonly string[]
@@ -59,7 +69,7 @@ export type DraftEntry = {
   baselineStatus: 'loading' | 'absent' | 'present' | 'unavailable'
   baseline: AcceptedBuilding | null
   values: PersonalValues
-  buffers?: Partial<Record<WritablePath, { raw: string; invalid: boolean }>>
+  buffers?: Partial<Record<ControlKey, { raw: string; invalid: boolean }>>
   touched: Partial<Record<SectionId, boolean>>
   acceptedSections: Partial<Record<SectionId, boolean>>
   // Generation fences also identify explicit edits before the first owner read.
@@ -110,9 +120,14 @@ export const dirtyPaths = (
   }) as WritablePath[]
 ) => {
   const baseline = baselineValues(entry)
-  return paths.filter(
+  return [
+    ...new Set(paths.map((path) => controlOwner(path as ControlKey))),
+  ].filter(
     (path) =>
-      entry.buffers?.[path]?.invalid ||
+      Object.entries(entry.buffers ?? {}).some(
+        ([key, buffer]) =>
+          controlOwner(key as ControlKey) === path && buffer?.invalid
+      ) ||
       // Until the first authoritative read, equality to provisional null/absence
       // does not mean untouched: a user may have explicitly cleared the field.
       (!entry.baseline &&
@@ -147,8 +162,13 @@ export const sectionStatus = (
   ) as PersonalValues
   const errors = [
     ...validateValues(fields),
-    ...paths.filter((path) => entry.buffers?.[path]?.invalid),
-    ...(registration?.validate(fields) ?? []),
+    ...paths.filter((path) =>
+      Object.entries(entry.buffers ?? {}).some(
+        ([key, buffer]) =>
+          controlOwner(key as ControlKey) === path && buffer?.invalid
+      )
+    ),
+    ...(registration?.validate(fields, entry) ?? []),
   ]
   const saved =
     entry.baselineStatus === 'present' &&
@@ -293,6 +313,18 @@ export const createPreview = (entry: DraftEntry) => {
 }
 
 export class CreationController {
+  readonly representation: ReturnType<typeof personalRepresentation>
+  get hvacCatalog() {
+    return this.representation.catalog
+  }
+  loadHvacCatalog = async () => {
+    try {
+      await this.representation.resolve(true)
+    } catch {
+      /* readable unavailable state */
+    }
+    this.emit()
+  }
   purposeCatalog: PurposeCatalog | null = null
   catalogStatus: 'loading' | 'available' | 'unavailable' = 'loading'
   loadPurposeCatalog = async () => {
@@ -332,6 +364,17 @@ export class CreationController {
     readonly scope: SavedBuildingsScope,
     readonly origin: string
   ) {
+    this.representation = personalRepresentation(scope, origin)
+    this.representation.subscribe(() => {
+      if (this.representation.blocked)
+        for (const [key, entry] of this.entries)
+          this.entries.set(key, {
+            ...entry,
+            baselineStatus: 'unavailable',
+            error: new CreationError('contract'),
+          })
+      this.emit()
+    })
     scope.onClear(() => {
       this.controllers.forEach((controller) => controller.abort())
       this.controllers.clear()
@@ -441,7 +484,7 @@ export class CreationController {
     try {
       const value = await fetchSavedBuilding({
         origin: this.origin,
-        personalSchemaVersion: 2,
+        personalSchemaVersion: await this.representation.resolve(),
         buildingKey: key,
         signal: controller.signal,
         ...lease,
@@ -536,6 +579,8 @@ export class CreationController {
         result.document.revision < current.baseline.document.revision)
     )
       return
+    if (result !== 'absent' && result.document.schema_version === 3)
+      this.representation.observeV3()
     // Fence an older in-flight editor read before publishing this observation.
     this.reads.set(key, ++this.sequence)
     // Rebase the parsed value and its display buffer together. Dirty/invalid
@@ -546,16 +591,38 @@ export class CreationController {
     const values = { ...current.values }
     const buffers = { ...current.buffers }
     const changed = dirtyPaths(current)
+    // An atomic systems replacement cannot silently rebase across another
+    // writer's different subtree. Use the same deliberate recovery lane as 412.
+    if (
+      current.baseline &&
+      result !== 'absent' &&
+      changed.includes(SYSTEMS_PATH) &&
+      !sameValue({ a: previous, b: next, path: SYSTEMS_PATH }) &&
+      !sameValue({ a: current.values, b: next, path: SYSTEMS_PATH })
+    ) {
+      this.replace(key, {
+        mutation: 'conflict',
+        error: new CreationError('conflict'),
+        reconciliation: result,
+      })
+      return
+    }
     for (const path of Object.keys({
       ...previous,
       ...next,
-      ...buffers,
+      ...Object.fromEntries(
+        Object.keys(buffers).map((key) => [
+          controlOwner(key as ControlKey),
+          true,
+        ])
+      ),
     }) as WritablePath[])
       if (!changed.includes(path)) {
         delete values[path]
         if (Object.hasOwn(next, path))
           Object.assign(values, { [path]: next[path] })
-        delete buffers[path]
+        for (const control of Object.keys(buffers) as ControlKey[])
+          if (controlOwner(control) === path) delete buffers[control]
       }
     this.replace(key, {
       baselineStatus: result === 'absent' ? 'absent' : 'present',
@@ -572,10 +639,12 @@ export class CreationController {
     key,
     section,
     intent,
+    preserveControls = false,
   }: {
     key: string
     section: SectionId
     intent: SectionIntent
+    preserveControls?: boolean
   }) => {
     const registration = this.requireSection(section)
     const entry = this.requireEntry(key)
@@ -592,7 +661,18 @@ export class CreationController {
       throw new Error('Cross-section or invalid edit')
     const values = snapshotValues({ ...entry.values, ...set })
     const buffers = { ...entry.buffers }
-    for (const path of paths as WritablePath[]) delete buffers[path]
+    for (const control of Object.keys(buffers) as ControlKey[]) {
+      if (!paths.includes(controlOwner(control))) continue
+      const sourceId = control.match(/:(?:share|source):(.+)$/)?.[1]
+      if (
+        !preserveControls ||
+        (sourceId &&
+          !values[SYSTEMS_PATH]?.heating?.sources.some(
+            (source) => source.source_id === sourceId
+          ))
+      )
+        delete buffers[control]
+    }
     const edits = { ...entry.edits }
     for (const path of unset) {
       if (path === 'display_name') values.display_name = null
@@ -616,25 +696,55 @@ export class CreationController {
     path,
     raw,
     value,
+    control = path,
   }: {
     key: string
     section: SectionId
     path: WritablePath
     raw: string
+    control?: ControlKey
     value?: PersonalValues[WritablePath]
   }) => {
-    if (!this.requireSection(section).paths.includes(path))
+    if (
+      controlOwner(control) !== path ||
+      !this.requireSection(section).paths.includes(path)
+    )
       throw new Error('Cross-section buffer')
     if (value !== undefined)
-      this.editSection({ key, section, intent: { set: { [path]: value } } })
+      this.editSection({
+        key,
+        section,
+        intent: { set: { [path]: value } },
+        preserveControls: control !== path,
+      })
     const entry = this.requireEntry(key)
     this.replace(key, {
       buffers: {
         ...entry.buffers,
-        [path]: { raw, invalid: value === undefined },
+        [control]: { raw, invalid: value === undefined },
       },
       edits: { ...entry.edits, [path]: ++this.sequence },
       touched: { ...entry.touched, [section]: true },
+    })
+  }
+  clearControl = ({
+    key,
+    section,
+    control,
+  }: {
+    key: string
+    section: SectionId
+    control: ControlKey
+  }) => {
+    const path = controlOwner(control)
+    if (!this.requireSection(section).paths.includes(path))
+      throw new Error('Cross-section control')
+    const entry = this.requireEntry(key),
+      buffers = { ...entry.buffers }
+    delete buffers[control]
+    this.replace(key, {
+      buffers,
+      edits: { ...entry.edits, [path]: ++this.sequence },
     })
   }
   discardSectionEdits = ({
@@ -697,6 +807,14 @@ export class CreationController {
       (!entry.baseline && !entry.canonical)
     )
       throw new Error('Draft is not saveable')
+    const personalSchemaVersion = this.representation.version ?? 2
+    if (
+      Object.hasOwn(entry.values, SYSTEMS_PATH) &&
+      personalSchemaVersion !== 3
+    )
+      throw new Error('HVAC capability unavailable')
+    if (this.representation.blocked)
+      throw new Error('Incompatible HVAC capability')
     const initial = entry.baselineStatus === 'absent'
     const changed = dirtyPaths(entry, registration.paths)
     const supplied = Object.fromEntries(
@@ -709,9 +827,9 @@ export class CreationController {
       method: initial ? 'PUT' : 'PATCH',
       etag: entry.baseline?.etag ?? null,
       body: initial
-        ? { schema_version: 2, ...nested }
+        ? { schema_version: personalSchemaVersion, ...nested }
         : {
-            schema_version: 2,
+            schema_version: personalSchemaVersion,
             ...(Object.hasOwn(nested, 'display_name')
               ? { display_name: nested.display_name }
               : {}),
@@ -798,7 +916,17 @@ export class CreationController {
           error: new CreationError(
             failure.kind,
             failure.status,
-            failure.fields.filter((path) => registration.paths.includes(path))
+            failure.fields.filter(
+              (path) =>
+                registration.paths.includes(path) &&
+                this.requireEntry(key).edits[path] ===
+                  operation.generations[path]
+            ),
+            failure.controls.filter(
+              (control) =>
+                this.requireEntry(key).edits[controlOwner(control)] ===
+                operation.generations[controlOwner(control)]
+            )
           ),
         })
         if (failure.kind === 'outcome-unknown') {
@@ -848,13 +976,16 @@ export class CreationController {
     const next = personal(result.document)
     const values = snapshotValues(next)
     const buffers = { ...entry.buffers }
-    for (const path of Object.keys(buffers) as WritablePath[])
+    for (const control of Object.keys(buffers) as ControlKey[])
       if (
         operation &&
-        entry.edits[path] === operation.generations[path] &&
-        this.requireSection(operation.section).paths.includes(path)
+        entry.edits[controlOwner(control)] ===
+          operation.generations[controlOwner(control)] &&
+        this.requireSection(operation.section).paths.includes(
+          controlOwner(control)
+        )
       )
-        delete buffers[path]
+        delete buffers[control]
     // Preserve every unsaved sibling field and all edits made after dispatch.
     for (const path of Object.keys({
       ...entry.values,
@@ -898,7 +1029,7 @@ export class CreationController {
       this.scope.identity,
       this.origin,
       key,
-      2,
+      result.document.schema_version,
     ]
     await client.cancelQueries({ queryKey, exact: true })
     lease.assertCurrent()
@@ -1018,7 +1149,7 @@ export class CreationController {
       }),
       buffers: Object.fromEntries(
         Object.entries(entry.buffers ?? {}).filter(([path]) =>
-          keepEdits.includes(path as WritablePath)
+          keepEdits.includes(controlOwner(path as ControlKey))
         )
       ),
       mutation: 'idle',
@@ -1047,7 +1178,12 @@ const sendCreationMutation = async ({
   onDispatch: () => void
 }): Promise<AcceptedBuilding> => {
   const body = encodeWriteBody(request.body)
-  const url = buildingUrl({ origin, buildingKey })
+  const url = buildingUrl({
+    origin,
+    buildingKey,
+    personalSchemaVersion: (request.body as { schema_version: 2 | 3 })
+      .schema_version,
+  })
   if (request.method === 'PATCH' && !request.etag)
     throw new CreationError('precondition')
   if (
@@ -1093,12 +1229,33 @@ const sendCreationMutation = async ({
     const kind =
       (await personalServiceFailure(response)) ?? statusKind(response.status)
     const fields: WritablePath[] = []
+    const controls: ControlKey[] = []
     if (response.status === 422) {
       try {
         const value = await response.json()
         if (Array.isArray(value?.detail))
           for (const item of value.detail) {
             if (!Array.isArray(item?.loc)) continue
+            if (item.loc.includes('systems')) {
+              const submitted = request.body as {
+                scenario_inputs?: {
+                  systems?: PersonalValues[typeof SYSTEMS_PATH]
+                }
+                set?: {
+                  scenario_inputs?: {
+                    systems?: PersonalValues[typeof SYSTEMS_PATH]
+                  }
+                }
+              }
+              const control = submittedControl({
+                location: item.loc,
+                systems: (request.method === 'PUT'
+                  ? submitted.scenario_inputs
+                  : submitted.set?.scenario_inputs
+                )?.systems,
+              })
+              if (control) controls.push(control)
+            }
             const path = item.loc
               .filter(
                 (part: unknown) =>
@@ -1119,7 +1276,7 @@ const sendCreationMutation = async ({
         /* status remains authoritative; never reflect backend prose */
       }
     }
-    throw new CreationError(kind, response.status, fields)
+    throw new CreationError(kind, response.status, fields, controls)
   }
   try {
     const result = validateMutationResult({

@@ -1,3 +1,9 @@
+// Existing cases default to the frozen older-service representation; capability
+// recovery cases below exercise discovery failures and verified v3 adoption.
+jest.mock('applets/energy/common/savedBuildings/hvacCatalog', () => ({
+  ...jest.requireActual('applets/energy/common/savedBuildings/hvacCatalog'),
+  fetchHvacCatalog: jest.fn(async () => null),
+}))
 import React, { useLayoutEffect } from 'react'
 import '@testing-library/jest-dom'
 import { act, render, screen, waitFor } from '@testing-library/react'
@@ -17,6 +23,12 @@ import {
 import { fetchSavedBuilding, fetchSavedBuildingsPage } from './client'
 import { parseSavedBuilding, parseSavedBuildingPage } from './contract'
 import examples from './__fixtures__/owner-contract.json'
+import v3 from './__fixtures__/personal-v3.json'
+import {
+  fetchHvacCatalog,
+  HvacCatalogContractError,
+  HvacCatalogSchema,
+} from './hvacCatalog'
 
 const mockActions: Record<string, () => void> = {}
 jest.mock('#/common/store/userStore', () => ({
@@ -100,6 +112,7 @@ const Harness = ({
 const empty = { ...page, items: [], next_cursor: null }
 beforeEach(() => {
   process.env.PUBLIC_ENERGY_BUILDING_API_ORIGIN = 'https://private.example.test'
+  jest.mocked(fetchHvacCatalog).mockReset().mockResolvedValue(null)
   jest
     .mocked(fetchSavedBuilding)
     .mockImplementation(async () => ({ document: base, etag: '"tag"' }))
@@ -463,3 +476,182 @@ it.each(['first', 'next', 'detail'] as const)(
     }
   }
 )
+
+it('shares verified v3 representation between owner detail/list and versioned query identities', async () => {
+  mockV3Responses()
+  render(<Harness session={auth('v3-owner')} />)
+  await waitFor(() => expect(detail.data?.etag).toBe('"v3"'))
+  expectOwnerVersions(3)
+  expect(
+    scope!.queryClient
+      .getQueryCache()
+      .getAll()
+      .filter((query) => query.queryKey[0] === 'energy-owner-detail')
+      .some((query) => query.queryKey.at(-1) === 3)
+  ).toBe(true)
+})
+
+const mockV3Responses = () => {
+  jest
+    .mocked(fetchHvacCatalog)
+    .mockResolvedValue(HvacCatalogSchema.parse(v3.catalog))
+  jest.mocked(fetchSavedBuilding).mockResolvedValue({
+    document: parseSavedBuilding({
+      value: v3.owner_read,
+      buildingKey: v3.owner_read.building_key,
+    }),
+    etag: '"v3"',
+  })
+  jest
+    .mocked(fetchSavedBuildingsPage)
+    .mockResolvedValue(parseSavedBuildingPage(v3.owner_page))
+}
+const expectOwnerVersions = (version: 2 | 3) => {
+  expect(fetchSavedBuilding).toHaveBeenCalled()
+  expect(fetchSavedBuildingsPage).toHaveBeenCalled()
+  for (const [input] of [
+    ...jest.mocked(fetchSavedBuilding).mock.calls,
+    ...jest.mocked(fetchSavedBuildingsPage).mock.calls,
+  ])
+    expect(input.personalSchemaVersion).toBe(version)
+}
+const clearOwnerCalls = () => {
+  jest.mocked(fetchSavedBuilding).mockClear()
+  jest.mocked(fetchSavedBuildingsPage).mockClear()
+}
+const expectNoOwnerReads = () => {
+  expect(fetchSavedBuilding).not.toHaveBeenCalled()
+  expect(fetchSavedBuildingsPage).not.toHaveBeenCalled()
+}
+
+describe.each(['list', 'detail'] as const)('%s capability refresh', (reader) => {
+  const refresh = () => (reader === 'list' ? list : detail).refresh()
+
+  it.each([2, 3] as const)(
+    'handles initially unavailable discovery and recovers using schema %i without reading an unresolved version',
+    async (version) => {
+      jest
+        .mocked(fetchHvacCatalog)
+        .mockRejectedValue(new Error('discovery unavailable'))
+      render(<Harness session={auth('initial-discovery')} />)
+      await waitFor(() => expect(detail.error?.kind).toBe('unavailable'))
+      expect(list.error).toMatchObject({ kind: 'unavailable' })
+      expectNoOwnerReads()
+
+      // These handlers are also called without a catch from Retry buttons.
+      await act(async () => {
+        await expect(refresh()).resolves.toBeUndefined()
+      })
+      expect(detail.error?.kind).toBe('unavailable')
+      expect(list.error).toMatchObject({ kind: 'unavailable' })
+      expectNoOwnerReads()
+
+      if (version === 3) mockV3Responses()
+      else jest.mocked(fetchHvacCatalog).mockResolvedValue(null)
+      await act(async () => {
+        await refresh()
+      })
+      await waitFor(() =>
+        expect(detail.data?.etag).toBe(version === 3 ? '"v3"' : '"tag"')
+      )
+      expect(detail.error).toBeNull()
+      expect(list.error).toBeNull()
+      expectOwnerVersions(version)
+    }
+  )
+
+  it.each(['transient', 'incompatible'] as const)(
+    'retains known v2 owner data and surfaces %s discovery failure, then recovers',
+    async (failure) => {
+      jest.mocked(fetchSavedBuildingsPage).mockResolvedValue(page)
+      render(<Harness session={auth('known-legacy')} />)
+      await waitFor(() => expect(detail.data?.etag).toBe('"tag"'))
+      await waitFor(() => expect(list.items).toEqual(page.items))
+      clearOwnerCalls()
+      jest.mocked(fetchHvacCatalog).mockRejectedValue(
+        failure === 'transient'
+          ? new Error('discovery unavailable')
+          : new HvacCatalogContractError('incompatible capability')
+      )
+      await act(async () => {
+        await expect(refresh()).resolves.toBeUndefined()
+      })
+      expect(detail.error?.kind).toBe('unavailable')
+      expect(list.error).toMatchObject({ kind: 'unavailable' })
+      expect(detail.data?.etag).toBe('"tag"')
+      expect(list.items).toEqual(page.items)
+      expectNoOwnerReads()
+
+      jest.mocked(fetchHvacCatalog).mockResolvedValue(null)
+      await act(async () => {
+        await refresh()
+      })
+      await waitFor(() =>
+        expect((reader === 'list' ? list : detail).error).toBeNull()
+      )
+      const calls =
+        reader === 'list'
+          ? jest.mocked(fetchSavedBuildingsPage).mock.calls
+          : jest.mocked(fetchSavedBuilding).mock.calls
+      expect(calls).toHaveLength(1)
+      expect(calls[0][0].personalSchemaVersion).toBe(2)
+    }
+  )
+
+  it('promotes known v2 to v3 without refetching the old representation', async () => {
+    render(<Harness session={auth('promoted-owner')} />)
+    await waitFor(() => expect(detail.data?.etag).toBe('"tag"'))
+    await waitFor(() => expect(list.hasLoaded).toBe(true))
+    clearOwnerCalls()
+    mockV3Responses()
+    await act(async () => {
+      await refresh()
+    })
+    await waitFor(() => expect(detail.data?.etag).toBe('"v3"'))
+    await waitFor(() =>
+      expect(list.items).toEqual(parseSavedBuildingPage(v3.owner_page).items)
+    )
+    expectOwnerVersions(3)
+  })
+
+  it('keeps v3 reads during a transient catalog outage, blocks an incompatible response, and recovers without downgrade', async () => {
+    mockV3Responses()
+    render(<Harness session={auth('known-v3')} />)
+    await waitFor(() => expect(detail.data?.etag).toBe('"v3"'))
+    await waitFor(() => expect(list.hasLoaded).toBe(true))
+    clearOwnerCalls()
+    jest
+      .mocked(fetchHvacCatalog)
+      .mockRejectedValue(new Error('discovery unavailable'))
+    await act(async () => {
+      await refresh()
+    })
+    expect((reader === 'list' ? list : detail).error).toBeNull()
+    const calls =
+      reader === 'list'
+        ? jest.mocked(fetchSavedBuildingsPage).mock.calls
+        : jest.mocked(fetchSavedBuilding).mock.calls
+    expect(calls).toHaveLength(1)
+    expect(calls[0][0].personalSchemaVersion).toBe(3)
+
+    clearOwnerCalls()
+    // A legacy endpoint response after observing v3 is incompatible, never a downgrade.
+    jest.mocked(fetchHvacCatalog).mockResolvedValue(null)
+    await act(async () => {
+      await expect(refresh()).resolves.toBeUndefined()
+    })
+    expect(detail.error?.kind).toBe('unavailable')
+    expect(list.error).toMatchObject({ kind: 'unavailable' })
+    expect(detail.data?.etag).toBe('"v3"')
+    expect(list.items).toEqual(parseSavedBuildingPage(v3.owner_page).items)
+    expectNoOwnerReads()
+
+    mockV3Responses()
+    await act(async () => {
+      await refresh()
+    })
+    await waitFor(() => expect(detail.error).toBeNull())
+    expect(list.error).toBeNull()
+    expectOwnerVersions(3)
+  })
+})

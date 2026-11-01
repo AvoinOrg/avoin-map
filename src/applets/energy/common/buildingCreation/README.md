@@ -1,7 +1,7 @@
 # Energy building creation boundary
 
 This module owns private in-memory drafts and conditional saves for the Energy
-creation page. Property is registered by F107.5; systems/utilities/renovations, lookup and reports remain separate features.
+creation page. Property and systems are registered above the routes; utilities, renovations, lookup and reports remain separately owned.
 Use this interface for F107.4.2 and F107.5–F107.9; do not create another draft store
 or call a write transport from a form.
 
@@ -42,8 +42,10 @@ Stable section order: `property`, `systems`, `utilities`, `renovations`.
 CreationProvider, before route form mounts. Other steps remain unavailable until
 their owning modules register. Property owns purpose/year; systems owns the
 existing registry `floor_area` (m²) and `heating_method` required dependencies.
-These are not heated/net/gross quantities or heating energy source; unresolved
-new HVAC quantities remain with F107.6/backend F004.3.
+These are independent of personal HVAC sources and the four internally heated
+quantities in the reviewed F004.3 structured contract. `SystemsRegistration` owns
+the atomic `scenario_inputs.systems` subtree and the five independent legacy
+registry inputs. Coefficients remain non-writable disabled TBD panels.
 
 Registration rejects unknown/read-only/container/wildcard paths, duplicate owners,
 duplicate paths and cross-section edits. Three registry memberships are backend
@@ -81,18 +83,23 @@ A partial saved draft remains incomplete/unavailable. Preview never creates a ro
 `editBuffer` retains invalid raw text/partial class choices in this same draft,
 including remounts/reselection. Buffers participate in dirty guards, local errors,
 reset/discard, generation fencing, reconciliation and session purge. They never
-become persistence payloads. Atomic class/year objects are copied and frozen;
+become persistence payloads. Atomic class/year/systems objects and collections are recursively copied and frozen;
 structural equality distinguishes absence, null and known values. Historical
 read values survive unrelated PATCH; validation applies to submitted new intent.
 
-Backend field errors are sanitized paths on `draft.error.fields`.
+Backend field errors are sanitized paths on `draft.error.fields`. Systems numeric
+buffers and specific errors additionally use `ControlKey` identities. Shares use
+source UUIDs, not live array positions. Every control belongs to one atomic write
+path and uses that path's generation fence. Source removal prunes its raw buffers;
+reset/discard clears all owned controls. A submitted 422 index is mapped against
+the frozen submitted sources and suppressed after a newer atomic edit.
 
 ## Saves, reset and concurrency
 
 The write transport is private to the controller. `saveSection` checks ownership,
 registration/availability, validation, explicit intent, canonical confirmation,
 ordinary owner-read state and the per-key lane. Initial save sends PUT with
-`If-None-Match: *`, schema 2 and only that section's changed sparse values.
+`If-None-Match: *`, the negotiated personal schema and only that section's changed sparse values.
 Existing saves send PATCH with the accepted exact strong `If-Match`, nested set,
 leaf unset and optional top-level display name. No section-only replacement PUT
 exists. PATCH omission preserves siblings, explicit null blocks fallback, zero
@@ -112,7 +119,7 @@ to page one; there is no optimistic row/count increment.
 32 KiB UTF-8 body size, closed writable paths, finite quantities, counts, year,
 Unicode text/control/length policy and pinned ventilation choices are enforced
 before dispatch. Read DTOs retain historical values outside current input bounds.
-Unsupported consumption/cooling/renovation fields remain their siblings' contract
+Unsupported consumption/renovation fields remain their siblings' contract
 gates; no arbitrary JSON form slots are available.
 
 ## Failure and reconciliation
@@ -143,8 +150,13 @@ a new trusted session starts from fresh owner reads and conditional safety.
 
 ## Transport and verification
 
-Personal detail/list/mutations explicitly select `personal_schema_version=2`;
-canonical/base remains v1. Query/read identities include the representation
+Personal detail/list/mutations share a session/API-scoped representation policy.
+Verified closed HVAC discovery envelope 2 with the reviewed capability and content
+pin selects `personal_schema_version=3`. A positive older-service 404 retains v2;
+unknown/incompatible envelopes fail closed. A transient outage is unavailable
+before negotiation and never downgrades known v3. Compatible v3 list/detail readers
+precede writes; cache identities and mutation refresh include the version.
+Canonical/base remains v1. Query/read identities include the representation
 version. v1 parsers/legacy reads remain intact, and no lossy v1 write retry exists.
 Existing stored v1 is promoted only by an explicit conditional v2 mutation.
 Purpose discovery validates the adopted seven-code catalog pin, uses actual
@@ -180,3 +192,39 @@ state or the real-auth candidate database.
 yarn test --runInBand --runTestsByPath src/applets/energy/common/buildingCreation/integration.test.ts
 yarn test --runInBand --runTestsByPath src/applets/energy/common/buildingCreation/uncertainty.integration.test.ts
 ```
+
+## Structured personal HVAC
+
+`systems/model.ts` owns pure source identity operations, permissive personal
+number parsing and unchanged required-input completeness. Every new HVAC answer
+is optional. Shares mean annual useful space heat excluding hot water; quantities
+are independent internal measurements, residential excluding common/non-residential
+space. Omission/null/none/zero/false remain distinct. Equipment is self-reported
+and independent of selected sources. No mapping to scalar registry fields or
+report calculations is made. The technical pin supplies no scientific defaults.
+
+`scenario_inputs.systems` is a whole-subtree PATCH replacement; descendant unsets
+are forbidden. Changes start from the current private draft. Numeric-only,
+equipment-only, clearing and retained-source edits remain possible during a
+catalog outage after v3 was established. New choices require selectable discovery
+entries. Reorder/primary switches preserve UUIDs; replacements and re-additions
+allocate new identities and discard the removed source's answers.
+
+A separate guarded v3 persistence probe uses `.dev/energy-hvac-v3-runtime.json`
+and refuses normal port 6903, an unreviewed commit or a non-disposable target:
+
+```sh
+yarn test --runInBand --runTestsByPath src/applets/energy/common/buildingCreation/systems/integration.test.ts
+CODEX_ORCH_IN_CONTAINER=1 node utils/scripts/energy-hvac-acceptance.mjs .tmp/F107.6.1-app
+```
+
+Runtime doctor provisions this temporary fixture. The browser harness uses
+verified development Chrome and fresh contexts, synthetic auth and public-selection
+seams, real private-state API writes/read/reopen, conditional cleanup and no
+personal browser state. These local proofs do not establish deployed/provider or
+report acceptance. Existing v2 probes above remain version-specific.
+
+F107.6.2 may copy accepted personal systems/scalar inputs later. It must regenerate
+source UUIDs/remap primary, preserve sparse meanings and omit coefficients,
+effective/canonical values, owner/saved identities, revisions and completion/save
+history. This leaf supplies no enabled placeholder copy action.

@@ -2,6 +2,12 @@
 // src/api/building-contract-v1.schema.json. No defaults/coercion: sparse personal
 // presence is preserved. Read quantities are finite, without new-input bounds.
 import { z } from 'zod'
+import {
+  SystemsSchema,
+  DefaultResolutionSchema,
+  SourceIdSchema,
+  SYSTEMS_PROVENANCE_PATHS,
+} from './hvac'
 
 export const IdentityV1Schema = z.strictObject({
   permanent_building_identifier: z.union([z.string(), z.null()]).optional(),
@@ -567,10 +573,89 @@ export const SavedBuildingPageV2Schema = SavedBuildingPageV1Schema.extend({
   schema_version: z.literal(2),
   items: z.array(SavedBuildingSummaryV2Schema),
 })
-export type SavedBuilding = SavedBuildingV1 | SavedBuildingV2
+export const ScenarioInputsV3Schema = ScenarioInputsV2Schema.extend({
+  systems: SystemsSchema.nullable().optional(),
+})
+const v3Keys = new Set([...personalProvenanceKeys, ...SYSTEMS_PROVENANCE_PATHS])
+export const SystemsInputStatusV3Schema = z
+  .strictObject({
+    policy_version: z.literal('property-required-inputs-2026-10-29'),
+    saveable: z.literal(true),
+    completeness: z.enum(['complete', 'incomplete', 'unavailable']),
+    missing_paths: z.array(
+      z.enum(['details.floor_area', 'details.heating_method'])
+    ),
+    unavailable_paths: z.array(
+      z.enum(['details.floor_area', 'details.heating_method'])
+    ),
+  })
+  .refine(
+    (status) =>
+      new Set([...status.missing_paths, ...status.unavailable_paths]).size ===
+        status.missing_paths.length + status.unavailable_paths.length &&
+      status.completeness ===
+        (status.unavailable_paths.length
+          ? 'unavailable'
+          : status.missing_paths.length
+            ? 'incomplete'
+            : 'complete')
+  )
+export const SavedBuildingV3Schema = SavedBuildingV2Schema.extend({
+  schema_version: z.literal(3),
+  document_schema_version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  scenario_inputs: ScenarioInputsV3Schema,
+  effective: EffectiveV1Schema.extend({
+    scenario_inputs: ScenarioInputsV3Schema,
+  }),
+  field_provenance: z.record(
+    z.string().refine((key) => v3Keys.has(key)),
+    FieldProvenanceV1Schema
+  ),
+  source_availability: z.record(
+    z
+      .string()
+      .refine(
+        (key) =>
+          v3Keys.has(key) || ['geometry', 'source_observed_at'].includes(key)
+      ),
+    AvailabilityV1Schema
+  ),
+  input_status: z.strictObject({
+    property: PropertyInputStatusV2Schema,
+    systems: SystemsInputStatusV3Schema,
+  }),
+  systems_defaults: DefaultResolutionSchema,
+  systems_source_provenance: z
+    .array(
+      z.strictObject({
+        source_id: SourceIdSchema,
+        source_code: FieldProvenanceV1Schema,
+        share_percent: FieldProvenanceV1Schema,
+      })
+    )
+    .max(16),
+})
+export const SavedBuildingSummaryV3Schema = SavedBuildingSummaryV2Schema.extend(
+  {
+    schema_version: z.literal(3),
+    document_schema_version: z.union([
+      z.literal(1),
+      z.literal(2),
+      z.literal(3),
+    ]),
+  }
+)
+export const SavedBuildingPageV3Schema = SavedBuildingPageV2Schema.extend({
+  schema_version: z.literal(3),
+  items: z.array(SavedBuildingSummaryV3Schema),
+})
+export type SavedBuildingV3 = z.infer<typeof SavedBuildingV3Schema>
+export type SavedBuilding = SavedBuildingV1 | SavedBuildingV2 | SavedBuildingV3
 export type SavedBuildingSummary =
   | SavedBuildingSummaryV1
   | z.infer<typeof SavedBuildingSummaryV2Schema>
+  | z.infer<typeof SavedBuildingSummaryV3Schema>
 export type SavedBuildingPage =
   | SavedBuildingPageV1
   | z.infer<typeof SavedBuildingPageV2Schema>
+  | z.infer<typeof SavedBuildingPageV3Schema>
