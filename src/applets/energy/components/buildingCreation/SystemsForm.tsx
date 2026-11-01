@@ -23,6 +23,7 @@ import {
   editableSystems,
   editableQuantities,
   editableEquipment,
+  invalidSystemsControls,
   parsePersonalNumber,
   replaceSource,
   selectSources,
@@ -36,6 +37,7 @@ import {
 } from 'applets/energy/common/buildingCreation/systems/controls'
 import type { WritablePath } from 'applets/energy/common/buildingCreation/fields'
 import { CreationCopy } from './CreationSections'
+import { SystemsCopySelector } from './SystemsCopySelector'
 
 export const SystemsCopy = ({ name }: { name: string }) => (
   <TText ns="energiakartta" keyName={`systems.${name}`} />
@@ -185,7 +187,13 @@ export const SystemsForm = ({
     })
   const current = () =>
     editableSystems(controller.get(buildingKey)?.values[SYSTEMS_PATH])
+  const invalidChoices = invalidSystemsControls({
+    values: draft.values,
+    entry: draft,
+    catalog: controller.hvacCatalog,
+  })
   const error = (control: ControlKey) =>
+    invalidChoices.includes(control as SystemsControl) ||
     status.errors.includes(control as WritablePath) ||
     !!draft.buffers?.[control]?.invalid ||
     draft.error?.controls.includes(control) ||
@@ -699,6 +707,10 @@ export const SystemsForm = ({
         >
           <CreationCopy name="section.systems" />
         </Box>
+        <SystemsCopySelector
+          controller={controller}
+          buildingKey={buildingKey}
+        />
         <Box role="status" aria-live="polite" sx={{ mb: 3 }}>
           <CreationCopy
             name={

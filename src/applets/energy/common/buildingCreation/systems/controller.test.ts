@@ -8,7 +8,9 @@ import { CreationController, dirtyPaths, sectionStatus } from '../controller'
 import { SavedBuildingsScope } from '../../savedBuildings/lifecycle'
 import examples from '../../savedBuildings/__fixtures__/personal-v3.json'
 import { SYSTEMS_PATH, type Systems } from '../../savedBuildings/hvac'
-import { SYSTEMS_PATHS, validateSystems } from './model'
+import { SYSTEMS_PATHS, invalidSystemsControls, validateSystems } from './model'
+import { projectSystemsCopy } from './copy'
+import { SavedBuildingV3Schema } from '../../savedBuildings/schema'
 import { shareControl } from './controls'
 import { getAuthAccessTokenForSession } from '#/common/auth/client'
 jest.mock('#/common/auth/client', () => ({
@@ -297,6 +299,38 @@ test('catalog outage allows retained numeric changes and clear, and blocks new c
     sectionStatus(controller.get(key)!, controller.registration('systems'))
       .canSave
   ).toBe(true)
+})
+
+test('retained historical destination choices remain valid; copied heating UUIDs require supported new choices', async () => {
+  const historical = 'historical:unsupported:heat'
+  stored.scenario_inputs.systems!.heating!.sources[0].source_code = historical
+  const { controller, key } = await setup()
+  const entry = controller.get(key)!
+  expect(
+    invalidSystemsControls({
+      values: entry.values,
+      entry,
+      catalog: controller.hvacCatalog,
+    })
+  ).toEqual([])
+  const copied = projectSystemsCopy({
+    document: SavedBuildingV3Schema.parse(stored),
+    destination: entry,
+  })
+  controller.editSection({ key, section: 'systems', intent: { set: copied } })
+  const changed = controller.get(key)!
+  expect(
+    invalidSystemsControls({
+      values: changed.values,
+      entry: changed,
+      catalog: controller.hvacCatalog,
+    })
+  ).toEqual([
+    `scenario_inputs.systems:source:${copied[SYSTEMS_PATH]!.heating!.sources[0].source_id}`,
+  ])
+  expect(
+    sectionStatus(changed, controller.registration('systems')).canSave
+  ).toBe(false)
 })
 
 test('an incompatible discovery retry gates all subsequent writes until read recovery', async () => {

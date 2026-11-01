@@ -16,12 +16,15 @@ import {
 import { SYSTEMS_PATH } from 'applets/energy/common/savedBuildings/hvac'
 import { SavedBuildingsScope } from 'applets/energy/common/savedBuildings/lifecycle'
 import { HvacCatalogSchema } from 'applets/energy/common/savedBuildings/hvacCatalog'
+import { SavedBuildingV3Schema } from 'applets/energy/common/savedBuildings/schema'
+import { projectSystemsCopy } from 'applets/energy/common/buildingCreation/systems/copy'
 import { personalV2SavedBuilding } from 'applets/energy/common/savedBuildings/__fixtures__/documents'
 import examples from 'applets/energy/common/savedBuildings/__fixtures__/personal-v3.json'
 import en from '@i18n/energiakartta/en.json'
 import { SystemsForm } from './SystemsForm'
 let mockController: CreationController
 let mockKey: string
+jest.mock('./SystemsCopySelector', () => ({ SystemsCopySelector: () => null }))
 jest.mock('applets/energy/common/buildingCreation/CreationProvider', () => ({
   useCreationSection: () => {
     useSyncExternalStore(
@@ -294,5 +297,110 @@ test('UUID-addressed backend source errors describe the corresponding source sel
   expect(
     screen.getByLabelText('District heating: coefficients and defaults · TBD')
   ).toHaveAccessibleName('District heating: coefficients and defaults · TBD')
+  act(() => scope.clear())
+})
+
+test('copied historical choices have field errors and invalid status until corrected', async () => {
+  const { scope, form } = await setup()
+  const source = SavedBuildingV3Schema.parse(examples.owner_read)
+  source.scenario_inputs.systems = {
+    defaults_version: 'hvac-inputs-2026-10-31.1',
+    heating: {
+      sources: [
+        {
+          source_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          source_code: 'historical:unsupported:heat',
+          share_percent: 0,
+        },
+        {
+          source_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+          source_code: 'historical:unsupported:additional',
+          share_percent: null,
+        },
+      ],
+      primary_source_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    },
+    cooling: { kind: 'selected', codes: ['historical:unsupported:cooling'] },
+    ventilation: {
+      kind: 'selected',
+      code: 'historical:unsupported:ventilation',
+    },
+  }
+  let id = 0
+  const copied = projectSystemsCopy({
+    document: source,
+    destination: mockController.get(mockKey)!,
+    uuid: () => `cccccccc-cccc-4ccc-8ccc-${String(++id).padStart(12, '0')}`,
+  })
+  act(() =>
+    mockController.editSection({
+      key: mockKey,
+      section: 'systems',
+      intent: { set: copied },
+    })
+  )
+  await act(async () => render(form()))
+  for (const name of [
+    en.systems.primary,
+    en.systems.additional,
+    en.systems.cooling,
+    en.systems.ventilation,
+  ]) {
+    const select = screen.getByRole('combobox', { name, exact: true })
+    expect(select).toHaveAttribute('aria-invalid', 'true')
+    expect(select).toHaveAccessibleDescription(
+      expect.stringContaining(en.systems.error.input)
+    )
+  }
+  expect(
+    screen.getByRole('button', {
+      name: `${en.systems.primary}: ${en.property.status.invalid}`,
+      exact: true,
+    })
+  ).toBeVisible()
+  expect(
+    screen.getByRole('textbox', {
+      name: 'Retained choice (historical:unsupported:heat): share of heating (%)',
+      exact: true,
+    })
+  ).toHaveValue('0')
+  expect(
+    screen.getByRole('button', { name: en.systems.save, exact: true })
+  ).toBeDisabled()
+  expect(mockController.get(mockKey)?.values[SYSTEMS_PATH]).toEqual(
+    copied[SYSTEMS_PATH]
+  )
+
+  act(() =>
+    mockController.editSection({
+      key: mockKey,
+      section: 'systems',
+      intent: {
+        set: {
+          [SYSTEMS_PATH]: {
+            ...copied[SYSTEMS_PATH]!,
+            heating: {
+              sources: [
+                {
+                  ...copied[SYSTEMS_PATH]!.heating!.sources[0],
+                  source_code: 'ryhti:heating_energy_source:01',
+                },
+              ],
+              primary_source_id:
+                copied[SYSTEMS_PATH]!.heating!.primary_source_id,
+            },
+            cooling: { kind: 'none' },
+            ventilation: null,
+          },
+        },
+      },
+    })
+  )
+  expect(
+    screen.getByRole('combobox', { name: en.systems.primary, exact: true })
+  ).not.toHaveAttribute('aria-invalid', 'true')
+  expect(
+    screen.getByRole('button', { name: en.systems.save, exact: true })
+  ).toBeEnabled()
   act(() => scope.clear())
 })

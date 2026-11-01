@@ -7,6 +7,7 @@ import {
 import type { HvacCatalog } from '../../savedBuildings/hvacCatalog'
 import { createPreview, dirtyPaths, type DraftEntry } from '../controller'
 import type { PersonalValues, WritablePath } from '../fields'
+import { sourceControl, type SystemsControl } from './controls'
 
 export const SYSTEMS_PATHS = [
   SYSTEMS_PATH,
@@ -161,7 +162,7 @@ export const parsePersonalNumber = (raw: string): NumericInput => {
   }
   return { kind: 'value', value }
 }
-export const validateSystems = ({
+export const invalidSystemsControls = ({
   values,
   entry,
   catalog,
@@ -169,14 +170,15 @@ export const validateSystems = ({
   values: Readonly<PersonalValues>
   entry: DraftEntry
   catalog: HvacCatalog | null
-}): readonly WritablePath[] => {
+}): readonly SystemsControl[] => {
   const systems = values[SYSTEMS_PATH]
   if (!systems) return []
   const old =
     entry.baseline?.document.schema_version === 3
       ? entry.baseline.document.scenario_inputs.systems
       : null
-  const invalidHeating = systems.heating?.sources.some((source) => {
+  const errors: SystemsControl[] = []
+  for (const source of systems.heating?.sources ?? []) {
     const retained =
       entry.baseline &&
       old?.heating?.sources.some(
@@ -184,13 +186,14 @@ export const validateSystems = ({
           item.source_id === source.source_id &&
           item.source_code === source.source_code
       )
-    return (
+    if (
       !retained &&
       !catalog?.heating_choices.some(
         (item) => item.code === source.source_code && item.selectable
       )
     )
-  })
+      errors.push(sourceControl(source.source_id))
+  }
   const selected = (value: Systems['cooling'] | Systems['ventilation']) =>
     value?.kind === 'selected'
       ? 'codes' in value
@@ -199,20 +202,24 @@ export const validateSystems = ({
       : value?.kind === 'multiple'
         ? value.codes
         : []
-  const invalidChoice = (group: 'cooling' | 'ventilation') =>
-    selected(systems[group]).some(
-      (code) =>
-        !(entry.baseline && selected(old?.[group]).includes(code)) &&
-        !catalog?.[`${group}_choices`].some(
-          (choice) => choice.code === code && choice.selectable
-        )
+  for (const group of ['cooling', 'ventilation'] as const)
+    if (
+      selected(systems[group]).some(
+        (code) =>
+          !(entry.baseline && selected(old?.[group]).includes(code)) &&
+          !catalog?.[`${group}_choices`].some(
+            (choice) => choice.code === code && choice.selectable
+          )
+      )
     )
-  return invalidHeating ||
-    invalidChoice('cooling') ||
-    invalidChoice('ventilation')
-    ? [SYSTEMS_PATH]
-    : []
+      errors.push(`${SYSTEMS_PATH}:${group}`)
+  return errors
 }
+// The section saves S atomically; the form uses the same errors at each control.
+export const validateSystems = (
+  input: Parameters<typeof invalidSystemsControls>[0]
+): readonly WritablePath[] =>
+  invalidSystemsControls(input).length ? [SYSTEMS_PATH] : []
 export const systemsCompletion = (entry: DraftEntry) => {
   const required = ['overrides.floor_area', 'overrides.heating_method'] as const
   if (
