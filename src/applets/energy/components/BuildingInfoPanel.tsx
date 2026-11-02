@@ -1,3 +1,9 @@
+import {
+  EnergyConsumptionSection,
+  EnergyConsumptionQuantity,
+  EnergyConsumptionValueTable,
+  EnergyConsumptionValueRow,
+} from 'applets/energy/components/EnergyConsumptionSection'
 import RenovationTab from 'applets/energy/components/renovation/RenovationTab'
 import type { InputResolution } from 'applets/energy/common/renovation/types'
 import type { RenovationController } from 'applets/energy/components/renovation/useRenovationController'
@@ -31,7 +37,6 @@ import { SidebarPanelExtensionTabContainer } from '#/components/Sidebar/SidebarP
 import {
   SidebarPanelExtensionTooltip as BuildingInfoTooltip,
   type SidebarPanelExtensionTooltipSide as BuildingInfoTooltipSide,
-  type SidebarPanelExtensionTooltipTriggerProps as BuildingInfoTooltipTriggerProps,
 } from '#/components/Sidebar/SidebarPanelExtensionTooltip'
 import { useNullableSidebarPanelExtensionTabsContext } from '#/components/Sidebar/SidebarPanelExtensionTabsContext'
 import type {
@@ -39,7 +44,6 @@ import type {
   EnergymapBuildingInfoConsumptionControls,
   EnergymapBuildingInfoEnergyBasis,
   EnergymapBuildingInfoEnergySelection,
-  EnergymapBuildingInfoEnergySubmetric,
   EnergymapBuildingInfoEnergySubmetricId,
   EnergymapEnergyMeasure,
   EnergymapBuildingInfoMetric,
@@ -201,13 +205,13 @@ const PANEL_CONTENT_WIDTHS: Record<EnergymapBuildingInfoPanelId, string> = {
 
 const DESKTOP_HEADING_TOP = '7.375rem'
 const DESKTOP_SECTION_BOTTOM_PADDING = '6.5rem'
-const DESKTOP_HEADING_GRAPHIC_TOP = '-4.25rem'
+const DESKTOP_HEADING_GRAPHIC_TOP = '3.125rem'
 const DESKTOP_HEADING_DIVIDER_MARGIN_TOP = '0.75rem'
 const SIDEBAR_ASSET_BASE = '/files/img/energiakartta/sidebar'
 
 const BUILDING_INFO_ASSETS = {
   unavailableValue: `${SIDEBAR_ASSET_BASE}/building-info-unavailable-value.svg`,
-  energyLightning: `${SIDEBAR_ASSET_BASE}/building-info-energy-lightning.svg`,
+  energyLightning: `${SIDEBAR_ASSET_BASE}/consumption-top-lightning.svg`,
   renovationIconCenter: `${SIDEBAR_ASSET_BASE}/building-info-renovation-icon-center.svg`,
   renovationIconArcLower: `${SIDEBAR_ASSET_BASE}/building-info-renovation-icon-arc-lower.svg`,
   renovationIconArcUpper: `${SIDEBAR_ASSET_BASE}/building-info-renovation-icon-arc-upper.svg`,
@@ -272,13 +276,6 @@ const textSx = {
   fontWeight: 400,
   lineHeight: '1.125rem',
   letterSpacing: '0.1em',
-} as const
-
-const energyControlTextSx = {
-  fontSize: '0.5625rem',
-  fontWeight: 700,
-  lineHeight: '0.875rem',
-  letterSpacing: 0,
 } as const
 
 const ENERGY_PRIMARY_METRIC_ORDER: readonly EnergymapBuildingInfoPrimaryMetricId[] =
@@ -533,112 +530,6 @@ const WarningIcon = () => (
   </Box>
 )
 
-const BuildingInfoSvgIcon = ({
-  children,
-  sx,
-  testId,
-  viewBox = '0 0 24 24',
-}: {
-  children: React.ReactNode
-  sx?: AppSxProps
-  testId?: string
-  viewBox?: string
-}) => (
-  <Box
-    component="span"
-    aria-hidden="true"
-    data-testid={testId}
-    sx={[
-      {
-        display: 'block',
-        width: '1em',
-        height: '1em',
-        flexShrink: 0,
-        color: 'currentColor',
-        overflow: 'visible',
-      },
-      ...toSxArray(sx),
-    ]}
-  >
-    <svg
-      viewBox={viewBox}
-      focusable="false"
-      aria-hidden="true"
-      style={{
-        display: 'block',
-        width: '100%',
-        height: '100%',
-        fill: 'currentColor',
-        overflow: 'visible',
-      }}
-    >
-      {children}
-    </svg>
-  </Box>
-)
-
-const EnergyBoltIcon = ({ sx }: { sx?: AppSxProps }) => (
-  <BuildingInfoSvgIcon sx={sx} testId="building-info-icon-energy">
-    <path d="M13.25 2 4.75 13.25h5.45L8.95 22l10.3-13.15h-5.8L13.25 2Z" />
-  </BuildingInfoSvgIcon>
-)
-
-const WaterMetricIcon = ({ sx }: { sx?: AppSxProps }) => (
-  <BuildingInfoSvgIcon sx={sx} testId="building-info-icon-water">
-    <path d="M12 2.75c3.65 4.3 6 7.55 6 10.55A6 6 0 0 1 6 13.3c0-3 2.35-6.25 6-10.55Zm-3.25 10.6a3.25 3.25 0 0 0 4.4 3.05c.45-.18.52-.8.12-1.06-1.54-.96-2.5-2.2-2.88-3.73-.12-.5-.78-.62-1.08-.2-.36.52-.56 1.18-.56 1.94Z" />
-  </BuildingInfoSvgIcon>
-)
-
-const EuroMetricIcon = ({ sx }: { sx?: AppSxProps }) => (
-  <BuildingInfoSvgIcon sx={sx} testId="building-info-icon-cost">
-    <path d="M15.7 5.45c-2.75-1.35-5.9.05-6.95 2.85h5.65l-.55 1.65H8.35a8.2 8.2 0 0 0 0 1.6h4.95l-.55 1.65h-4c1.02 2.82 4.2 4.22 6.95 2.87l.62 1.78c-4.04 1.78-8.58-.55-9.62-4.65H4.55l.55-1.65h1.32a8.2 8.2 0 0 1 0-1.6H4.55L5.1 8.3h1.6c1.04-4.1 5.58-6.43 9.62-4.65l-.62 1.8Z" />
-  </BuildingInfoSvgIcon>
-)
-
-const Co2MetricIcon = ({ sx }: { sx?: AppSxProps }) => (
-  <BuildingInfoSvgIcon sx={sx} testId="building-info-icon-co2">
-    <text
-      x="2.5"
-      y="15.4"
-      fill="currentColor"
-      fontFamily="Arial, sans-serif"
-      fontSize="9.3"
-      fontWeight="700"
-      textLength="13.4"
-      lengthAdjust="spacingAndGlyphs"
-    >
-      CO
-    </text>
-    <text
-      x="16.3"
-      y="18.2"
-      fill="currentColor"
-      fontFamily="Arial, sans-serif"
-      fontSize="6.2"
-      fontWeight="700"
-    >
-      2
-    </text>
-  </BuildingInfoSvgIcon>
-)
-
-const HeatingMetricIcon = ({ sx }: { sx?: AppSxProps }) => (
-  <BuildingInfoSvgIcon sx={sx} testId="building-info-icon-heating">
-    <path d="M12.25 2.5c.2 2.72-.7 4.58-2.1 6.18-.9 1.02-1.5 1.9-1.5 3.17 0 1.05.5 1.92 1.28 2.45-.14-1.55.62-2.8 1.62-3.82.72-.72 1.2-1.5 1.28-2.7 2.1 1.48 3.42 3.48 3.42 5.96A5.2 5.2 0 0 1 11.02 19C7.75 19 5.5 16.7 5.5 13.88c0-2.45 1.32-4.02 2.68-5.6 1.25-1.45 2.48-3.02 2.38-5.47l1.69-.31Z" />
-  </BuildingInfoSvgIcon>
-)
-
-const WaterHeatingMetricIcon = ({ sx }: { sx?: AppSxProps }) => (
-  <BuildingInfoSvgIcon sx={sx} testId="building-info-icon-water-heating">
-    <path d="M12 3.2c3 3.52 4.82 6.2 4.82 8.62a4.82 4.82 0 1 1-9.64 0C7.18 9.4 9 6.72 12 3.2Z" />
-    <path
-      d="M9.2 17.95c2.32-.55 3.55-1.62 3.55-3.15 0-.77-.35-1.35-.82-1.92-.46-.55-.98-1.12-.98-1.88 1.8.78 3.08 2.2 3.08 3.88 0 1.98-1.83 3.1-4.83 3.07Z"
-      fill="#ffffff"
-      opacity="0.75"
-    />
-  </BuildingInfoSvgIcon>
-)
-
 const UnavailableValueIcon = ({ sx }: { sx?: AppSxProps }) => (
   <Box
     component="span"
@@ -673,57 +564,6 @@ const UnavailableValueIcon = ({ sx }: { sx?: AppSxProps }) => (
     />
   </Box>
 )
-
-const EnergyPrimaryMetricIcon = ({
-  metricId,
-  active,
-}: {
-  metricId: EnergymapBuildingInfoPrimaryMetricId
-  active: boolean
-}) => {
-  const iconSx = {
-    fontSize:
-      metricId === 'co2' ? (active ? '1.4rem' : '1.25rem') : '0.8125rem',
-    color: active ? '#ffffff' : '#111111',
-  } as const
-
-  if (metricId === 'water') {
-    return <WaterMetricIcon sx={iconSx} />
-  }
-
-  if (metricId === 'cost') {
-    return <EuroMetricIcon sx={iconSx} />
-  }
-
-  if (metricId === 'co2') {
-    return <Co2MetricIcon sx={iconSx} />
-  }
-
-  return <EnergyBoltIcon sx={iconSx} />
-}
-
-const EnergySubmetricIcon = ({
-  submetricId,
-  selected,
-}: {
-  submetricId: EnergymapBuildingInfoEnergySubmetricId
-  selected: boolean
-}) => {
-  const iconSx = {
-    fontSize: submetricId === 'heating' ? '0.875rem' : '0.75rem',
-    color: selected ? '#ffffff' : '#075cff',
-  } as const
-
-  if (submetricId === 'heating') {
-    return <HeatingMetricIcon sx={iconSx} />
-  }
-
-  if (submetricId === 'waterHeating') {
-    return <WaterHeatingMetricIcon sx={iconSx} />
-  }
-
-  return <EnergyBoltIcon sx={iconSx} />
-}
 
 const getNormalizedPrimaryMetricId = (
   controls: EnergymapBuildingInfoConsumptionControls,
@@ -784,7 +624,7 @@ const BuildingInfoValueText = ({
 }: {
   value: EnergymapBuildingInfoValue
   align?: 'left' | 'right'
-  variant?: 'default' | 'energyClassBadge'
+  variant?: 'default' | 'energyClassBadge' | 'consumption'
 }) => {
   const isUnavailable = isUnavailableValueStatus(value.status)
   const shouldRenderEnergyClassBadge =
@@ -810,6 +650,8 @@ const BuildingInfoValueText = ({
         textAlign: align,
         wordBreak: 'break-word',
         ...STATUS_SX[value.status],
+        ...(variant === 'consumption' &&
+          value.status === 'estimate' && { color: '#111111' }),
         ...(isUnavailable && {
           alignItems: 'center',
           color: '#5f5f5f',
@@ -880,16 +722,26 @@ const BuildingInfoValueText = ({
         >
           <BuildingInfoText text={value.text} />
         </Box>
+      ) : variant === 'consumption' ? (
+        <EnergyConsumptionQuantity
+          amount={<BuildingInfoText text={value.text} />}
+          unit={
+            value.unitKey != null && (
+              <TText keyName={value.unitKey} ns="energiakartta" />
+            )
+          }
+        />
       ) : (
         <BuildingInfoText text={value.text} />
       )}
-      {value.unitKey != null && (
+      {value.unitKey != null && (isUnavailable || variant !== 'consumption') && (
         <Box
           component="span"
           sx={{
             fontSize: '0.625rem',
             fontWeight: 400,
             lineHeight: '1.125rem',
+            ...(variant === 'consumption' && { letterSpacing: '0.1em' }),
           }}
         >
           <TText keyName={value.unitKey} ns="energiakartta" />
@@ -1645,6 +1497,32 @@ const BuildingInfoMetricValueRow = ({
   </Box>
 )
 
+const getBuildingInfoConsumptionRowProps = ({
+  value,
+  metric = 'energy',
+}: {
+  value: EnergymapBuildingInfoMetricValue
+  metric?: EnergymapBuildingInfoPrimaryMetricId
+}) => ({
+  'data-metric-value-id': value.id,
+  'data-provenance-id': value.provenance?.id,
+  'data-provenance-input-ids': value.provenance?.inputIds?.join(' '),
+  'data-source-properties': value.sourceProperties?.join(' '),
+  metric,
+  value: (
+    <BuildingInfoValueText value={value} align="left" variant="consumption" />
+  ),
+  basis: <BuildingInfoText text={value.label} />,
+  help:
+    value.id === 'annualTotal' ? (
+      <BuildingInfoText text={value.note ?? value.label} />
+    ) : undefined,
+})
+
+const BuildingInfoConsumptionValueRow = (
+  props: Parameters<typeof getBuildingInfoConsumptionRowProps>[0]
+) => <EnergyConsumptionValueRow {...getBuildingInfoConsumptionRowProps(props)} />
+
 const getAnnualPrimaryMetricValue = (
   value: EnergymapBuildingInfoValue
 ): EnergymapBuildingInfoMetricValue => ({
@@ -1652,178 +1530,6 @@ const getAnnualPrimaryMetricValue = (
   label: ENERGY_ANNUAL_TOTAL_LABEL,
   ...value,
 })
-
-const getPrimaryMetricButtonWidth = ({
-  metricId,
-  active,
-}: {
-  metricId: EnergymapBuildingInfoPrimaryMetricId
-  active: boolean
-}) => {
-  if (active) {
-    if (metricId === 'co2') {
-      return '170px'
-    }
-
-    if (metricId === 'cost') {
-      return '130px'
-    }
-
-    return metricId === 'energy' ? '140px' : '104px'
-  }
-
-  return metricId === 'co2' ? '42px' : '32px'
-}
-
-const BuildingInfoPrimaryMetricButton = ({
-  metric,
-  active,
-  onClick,
-}: {
-  metric: EnergymapBuildingInfoPrimaryMetric
-  active: boolean
-  onClick: () => void
-}) => {
-  const { t } = useTranslate('energiakartta')
-  const label = (
-    <Box component="span">
-      <BuildingInfoText text={metric.label} />
-    </Box>
-  )
-  const renderButton = (triggerProps?: BuildingInfoTooltipTriggerProps) => (
-    <ButtonBase
-      {...triggerProps}
-      component="button"
-      type="button"
-      aria-label={t(metric.ariaLabelKey)}
-      aria-pressed={active}
-      data-primary-metric-id={metric.id}
-      onClick={onClick}
-      sx={{
-        width: getPrimaryMetricButtonWidth({ metricId: metric.id, active }),
-        minWidth: getPrimaryMetricButtonWidth({ metricId: metric.id, active }),
-        height: active ? '24px' : '20px',
-        minHeight: active ? '24px' : '20px',
-        px: active ? '0.625rem' : 0,
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: active ? '0.5rem' : 0,
-        borderRadius: active ? '15px' : '10px',
-        border: active ? '0.5px solid #075cff' : 0,
-        backgroundColor: active ? '#075cff' : '#f0f0f0',
-        color: active ? '#ffffff' : '#111111',
-        boxShadow: active ? '0 1px 4px rgba(2, 2, 2, 0.25)' : 'none',
-        transition:
-          'width 160ms ease, background-color 160ms ease, color 160ms ease',
-        '&:hover': {
-          backgroundColor: active ? '#075cff' : '#e8e8e8',
-        },
-        '&:focus-visible': {
-          outline: '2px solid #111111',
-          outlineOffset: '2px',
-        },
-      }}
-    >
-      <EnergyPrimaryMetricIcon metricId={metric.id} active={active} />
-      {active && (
-        <Box
-          component="span"
-          sx={{
-            ...energyControlTextSx,
-            color: '#ffffff',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {label}
-        </Box>
-      )}
-    </ButtonBase>
-  )
-
-  if (active) {
-    return renderButton()
-  }
-
-  return (
-    <BuildingInfoTooltip title={label} side="top">
-      {(triggerProps) => renderButton(triggerProps)}
-    </BuildingInfoTooltip>
-  )
-}
-
-const BuildingInfoEnergySubmetricButton = ({
-  submetric,
-  selected,
-  onClick,
-}: {
-  submetric: EnergymapBuildingInfoEnergySubmetric
-  selected: boolean
-  onClick: () => void
-}) => {
-  const { t } = useTranslate('energiakartta')
-
-  return (
-    <ButtonBase
-      component="button"
-      type="button"
-      aria-label={
-        submetric.ariaLabel ??
-        (submetric.ariaLabelKey == null ? undefined : t(submetric.ariaLabelKey))
-      }
-      aria-pressed={selected}
-      data-energy-submetric-id={submetric.id}
-      onClick={onClick}
-      sx={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'flex-start',
-        gap: '0.5rem',
-        width: 'fit-content',
-        maxWidth: '100%',
-        minHeight: '20px',
-        p: 0,
-        color: '#111111',
-        textAlign: 'left',
-        '&:focus-visible': {
-          outline: '2px solid #111111',
-          outlineOffset: '3px',
-        },
-      }}
-    >
-      <Box
-        component="span"
-        sx={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          width: '28px',
-          minWidth: '28px',
-          height: '20px',
-          borderRadius: '10px',
-          border: '0.5px solid #075cff',
-          backgroundColor: selected ? '#075cff' : 'transparent',
-          color: selected ? '#ffffff' : '#075cff',
-        }}
-      >
-        <EnergySubmetricIcon submetricId={submetric.id} selected={selected} />
-      </Box>
-      <Box
-        component="span"
-        sx={{
-          ...energyControlTextSx,
-          color: '#111111',
-          minWidth: 0,
-          overflowWrap: 'anywhere',
-        }}
-      >
-        <BuildingInfoText text={submetric.label} />
-      </Box>
-    </ButtonBase>
-  )
-}
 
 const parseResidentCount = (rawValue: string) => {
   if (rawValue.trim() === '') {
@@ -1994,7 +1700,8 @@ const BuildingInfoWaterResidentControl = ({
     >
       {(metric.value != null ||
         projection.calculationResult.status === 'complete') && (
-        <BuildingInfoMetricValueRow
+        <BuildingInfoConsumptionValueRow
+          metric={metric.id}
           value={getAnnualPrimaryMetricValue(value)}
         />
       )}
@@ -2181,7 +1888,8 @@ const BuildingInfoPrimaryMetricValuePanel = ({
       sx={{ mt: '1.5rem' }}
     >
       {metric.value != null && (
-        <BuildingInfoMetricValueRow
+        <BuildingInfoConsumptionValueRow
+          metric={metric.id}
           value={getAnnualPrimaryMetricValue(metric.value)}
         />
       )}
@@ -2224,6 +1932,7 @@ const BuildingInfoEnergyConsumptionSectionContent = ({
   controls: EnergymapBuildingInfoConsumptionControls
   accentColor: string
 }) => {
+  const { t } = useTranslate('energiakartta')
   const [requestedPrimaryMetricId, setRequestedPrimaryMetricId] =
     React.useState<EnergymapBuildingInfoPrimaryMetricId>(
       controls?.defaultPrimaryMetricId ?? 'energy'
@@ -2321,95 +2030,83 @@ const BuildingInfoEnergyConsumptionSectionContent = ({
           <BuildingInfoText text={section.title} />
         </Box>
       )}
-      {sortedPrimaryMetrics.length > 0 && (
-        <Box
-          data-testid="building-info-primary-metric-row"
-          sx={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            gap: '5px',
-            width: '284px',
-            maxWidth: '100%',
-            minHeight: '24px',
-          }}
-        >
-          {sortedPrimaryMetrics.map((metric) => (
-            <BuildingInfoPrimaryMetricButton
-              key={metric.id}
-              metric={metric}
-              active={metric.id === activePrimaryMetricId}
-              onClick={() => setRequestedPrimaryMetricId(metric.id)}
-            />
-          ))}
-        </Box>
-      )}
-      {activePrimaryMetric?.id === 'energy' ? (
-        <>
-          {sortedEnergySubmetrics.length > 0 && (
-            <Box
-              data-testid="building-info-energy-submetric-row"
-              sx={{
-                mt: '1.5rem',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'flex-start',
-                gap: '1.25rem',
-              }}
-            >
-              {sortedEnergySubmetrics.map((submetric) => (
-                <BuildingInfoEnergySubmetricButton
-                  key={submetric.id}
-                  submetric={submetric}
-                  selected={selectedSubmetricIds.has(submetric.id)}
-                  onClick={() => toggleEnergySubmetric(submetric.id)}
-                />
-              ))}
-            </Box>
-          )}
-          {selectedEnergyConsumption.metric?.bases != null && (
-            <Box
-              data-testid="building-info-energy-basis"
-              sx={{
-                mt: '1rem',
-                display: 'flex',
-                flexWrap: 'wrap',
-                gap: '0.5rem',
-              }}
-            >
-              {selectedEnergyConsumption.metric.bases.map((basis) => (
-                <Button
-                  key={basis.id}
-                  size="small"
-                  variant="text"
-                  aria-pressed={selectedEnergyConsumption.basisId === basis.id}
-                  data-energy-basis-id={basis.id}
-                  onClick={() => setBasisId(basis.id)}
-                >
-                  <BuildingInfoText text={basis.label} />
-                </Button>
-              ))}
-            </Box>
-          )}
-          {selectedEnergyConsumption.values.length > 0 && (
-            <Box
-              data-testid="building-info-energy-consumption-values"
-              sx={{
-                mt: '1.5rem',
-              }}
-            >
-              {selectedEnergyConsumption.values.map((value) => (
-                <BuildingInfoMetricValueRow key={value.id} value={value} />
-              ))}
-            </Box>
-          )}
-          {unavailableNotes.map((note) => (
-            <BuildingInfoNoteText key={note.id} note={note} />
-          ))}
-        </>
-      ) : activePrimaryMetric != null ? (
-        <BuildingInfoPrimaryMetricValuePanel metric={activePrimaryMetric} />
-      ) : null}
+      <EnergyConsumptionSection
+        accentColor={accentColor}
+        primaryControls={sortedPrimaryMetrics.map((metric) => ({
+          id: metric.id,
+          icon: metric.id,
+          label: <BuildingInfoText text={metric.label} />,
+          ariaLabel: t(metric.ariaLabelKey),
+          selected: metric.id === activePrimaryMetricId,
+          onClick: () => setRequestedPrimaryMetricId(metric.id),
+        }))}
+        componentControls={
+          activePrimaryMetric?.id === 'energy'
+            ? sortedEnergySubmetrics.map((submetric) => ({
+                id: submetric.id,
+                icon:
+                  submetric.id === 'heating' ||
+                  submetric.id === 'waterHeating' ||
+                  submetric.id === 'electricity'
+                    ? submetric.id
+                    : 'energy',
+                label: <BuildingInfoText text={submetric.label} />,
+                ariaLabel:
+                  submetric.ariaLabel ??
+                  (submetric.ariaLabelKey == null
+                    ? undefined
+                    : t(submetric.ariaLabelKey)),
+                selected: selectedSubmetricIds.has(submetric.id),
+                onClick: () => toggleEnergySubmetric(submetric.id),
+              }))
+            : []
+        }
+      >
+        {activePrimaryMetric?.id === 'energy' ? (
+          <>
+            {selectedEnergyConsumption.metric?.bases != null && (
+              <Box
+                data-testid="building-info-energy-basis"
+                sx={{
+                  mt: '1rem',
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: '0.5rem',
+                }}
+              >
+                {selectedEnergyConsumption.metric.bases.map((basis) => (
+                  <Button
+                    key={basis.id}
+                    size="small"
+                    variant="text"
+                    aria-pressed={
+                      selectedEnergyConsumption.basisId === basis.id
+                    }
+                    data-energy-basis-id={basis.id}
+                    onClick={() => setBasisId(basis.id)}
+                  >
+                    <BuildingInfoText text={basis.label} />
+                  </Button>
+                ))}
+              </Box>
+            )}
+            {selectedEnergyConsumption.values.length > 0 && (
+              <EnergyConsumptionValueTable
+                data-testid="building-info-energy-consumption-values"
+                rows={selectedEnergyConsumption.values.map((value) => ({
+                  id: value.id,
+                  ...getBuildingInfoConsumptionRowProps({ value }),
+                }))}
+              />
+            )}
+            {unavailableNotes.map((note) => (
+              <BuildingInfoNoteText key={note.id} note={note} />
+            ))}
+          </>
+        ) : activePrimaryMetric != null ? (
+          <BuildingInfoPrimaryMetricValuePanel metric={activePrimaryMetric} />
+        ) : null}
+      </EnergyConsumptionSection>
     </Box>
   )
 }
@@ -2701,8 +2398,8 @@ const BuildingInfoPanelHeadingGraphic = ({
     return (
       <BuildingInfoDecorativeImage
         src={BUILDING_INFO_ASSETS.energyLightning}
-        width="18px"
-        height="28px"
+        width="18.4123px"
+        height="26.0304px"
         sx={{
           position: 'absolute',
           top: 'var(--building-info-heading-graphic-top, 3.125rem)',
@@ -2846,6 +2543,7 @@ const getStackedTabPagePanelContentSx = ({
   index: number
   panelCount: number
 }): AppSxProps => ({
+  '--building-info-consumption-results-gap': '1.5rem',
   // Stacked pages also serve forced mobile layouts on desktop. Their parent
   // owns no gutter, so apply the Energy content inset once, relative to the panel.
   width: `calc(100% - 2 * ${BUILDING_INFO_MOBILE_PADDING_X})`,

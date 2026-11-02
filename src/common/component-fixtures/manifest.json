@@ -638,6 +638,12 @@
       "src/applets/energy/common/buildingInfoProvenance.ts",
       "src/applets/energy/common/buildingInfoProvenanceSummary.ts",
       "src/applets/energy/components/BuildingInfoPanel.tsx",
+      "src/applets/energy/components/renovation/RenovationTab.tsx",
+      "src/applets/energy/components/renovation/RenovationMetricControls.tsx",
+      "src/applets/energy/components/EnergyConsumptionSection.tsx",
+      "src/applets/energy/components/renovation/RenovationResults.tsx",
+      "src/public/img/energiakartta/sidebar/consumption-*.svg",
+      "src/public/img/energiakartta/sidebar/renovation-control-*.svg",
       "src/applets/energy/components/BuildingInfoPanel.test.tsx",
       "src/applets/energy/components/BuildingInfoProvenanceView.tsx",
       "src/applets/energy/components/BuildingInfoProvenanceView.test.tsx",
@@ -649,6 +655,16 @@
       "src/applets/energy/common/currentReferenceCalculations.ts"
     ],
     "states": [
+      {
+        "id": "live-renovation",
+        "label": "Live renovation",
+        "description": "Actual renovation controller and model through BuildingInfoTabPages."
+      },
+      {
+        "id": "live-renovation-mobile",
+        "label": "Live renovation mobile",
+        "description": "Actual renovation integration in forced mobile layout."
+      },
       {
         "id": "information-footer-basic",
         "label": "Building details footer",
@@ -1925,12 +1941,43 @@
     "sourceGlobs": [
       "src/components/common/DropDownSelect.tsx",
       "src/components/common/DropDownMultiSelect.tsx",
+      "src/public/img/common/tag-dropdown-chevron.svg",
       "src/components/icons/Checkbox.tsx",
       "src/public/img/common/drop-down-multi-select-selected.png",
       "src/components/common/DropDownMultiSelect.test.tsx",
       "src/common/component-fixtures/fixtures/DropDownMultiSelectFixture.tsx"
     ],
     "states": [
+      {
+        "id": "interactive",
+        "label": "Interactive",
+        "description": "Select, deselect, and remove available choices."
+      },
+      {
+        "id": "custom-header",
+        "label": "Custom header",
+        "description": "Custom ReactNode header and hint."
+      },
+      {
+        "id": "no-header",
+        "label": "No header",
+        "description": "Optional header suppressed."
+      },
+      {
+        "id": "long-tag",
+        "label": "Long tag",
+        "description": "A single long translation wraps inside the trigger."
+      },
+      {
+        "id": "no-options",
+        "label": "No options",
+        "description": "No choices cannot open even with defaultOpen."
+      },
+      {
+        "id": "wrapping",
+        "label": "Wrapping",
+        "description": "Many long selected options grow naturally."
+      },
       {
         "id": "placeholder",
         "label": "Placeholder",

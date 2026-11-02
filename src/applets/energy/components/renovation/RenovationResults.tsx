@@ -1,3 +1,7 @@
+import {
+  EnergyConsumptionQuantity,
+  EnergyConsumptionValueTable,
+} from 'applets/energy/components/EnergyConsumptionSection'
 import { useTranslate } from '@tolgee/react'
 import { Box } from '#/common/style/theme'
 import TText from '#/components/common/TText'
@@ -11,6 +15,7 @@ import type {
   AreaBasis,
   MetricUnit,
   ModelProvenance,
+  MetricSelection,
   Reason,
   ScenarioResult,
 } from 'applets/energy/common/renovation/types'
@@ -133,6 +138,85 @@ export const RenovationScenarioOutput = ({
   ) : (
     <RenovationReasons reasons={scenario.result.reasons} />
   )
+
+export const RenovationConsumptionResult = ({
+  scenario,
+  locale,
+  metric,
+}: {
+  scenario: ScenarioResult
+  locale: string
+  metric: MetricSelection
+}) => {
+  if (scenario.result.status !== 'available') {
+    return <RenovationReasons reasons={scenario.result.reasons} />
+  }
+
+  const { amount, unit, basis } = scenario.result.value
+  const quantities = [{ amount, unit, kind: basis.kind }]
+  // The model scales its selected intensity (including the distinct total) by
+  // this exact effective floor area. Reverse only that scale, before rounding.
+  if (
+    metric.metric === 'energy' &&
+    unit === 'kWh/year' &&
+    basis.kind === 'annual' &&
+    Number.isFinite(basis.floorArea) &&
+    basis.floorArea > 0
+  ) {
+    const intensity = amount / basis.floorArea
+    if (Number.isFinite(intensity) && (intensity > 0 || amount === 0)) {
+      quantities.push({
+        amount: intensity,
+        unit: 'kWh/m²/year',
+        kind: 'perSquareMeter',
+      })
+    }
+  }
+
+  return (
+    <>
+      <EnergyConsumptionValueTable
+        data-testid="renovation-consumption-values"
+        rows={quantities.map((quantity) => {
+          const annual = quantity.kind === 'annual'
+          const id = annual ? 'annualTotal' : 'perSquareMeter'
+          const unitKey =
+            metric.metric === 'energy'
+              ? `sidebar.building_info.units.${annual ? 'kwh_per_year' : 'kwh_per_square_meter_year'}`
+              : UNIT_KEYS[quantity.unit]
+          return {
+            id,
+            'data-metric-value-id': id,
+            metric:
+              metric.metric === 'cost' ||
+              metric.metric === 'co2' ||
+              metric.metric === 'water'
+                ? metric.metric
+                : 'energy',
+            value: (
+              <EnergyConsumptionQuantity
+                amount={new Intl.NumberFormat(locale, {
+                  maximumFractionDigits: annual ? 0 : 1,
+                }).format(quantity.amount)}
+                unit={<TText ns="energiakartta" keyName={unitKey} />}
+              />
+            ),
+            basis: (
+              <TText
+                ns="energiakartta"
+                keyName={`sidebar.building_info.panels.energy.metric.${annual ? 'annual_total' : 'per_square_meter'}`}
+              />
+            ),
+            help: annual ? (
+              <RenovationBasis basis={basis} locale={locale} />
+            ) : undefined,
+          }
+        })}
+      />
+      <RenovationBasis basis={basis} locale={locale} />
+    </>
+  )
+}
 
 export const RenovationLimitations = ({
   provenance,

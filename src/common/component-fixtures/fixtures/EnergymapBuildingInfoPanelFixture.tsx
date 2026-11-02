@@ -46,6 +46,23 @@ import {
   BuildingInfoTabPages,
 } from 'applets/energy/components/BuildingInfoPanel'
 
+import { resolveRenovationInputs } from 'applets/energy/common/renovation/input'
+import { useRenovationController } from 'applets/energy/components/renovation/useRenovationController'
+
+const LIVE_RENOVATION_BUILDING: EnergymapSelectedBuilding = {
+  id: 'f111-live',
+  buildingKey: 'f111-live',
+  source: 'fixture',
+  sourceLayer: 'fixture',
+  layerId: 'fixture',
+  properties: {
+    main_purpose: '05',
+    construction_year: 1990,
+    heating_energy_source: '04',
+    heating_method: '03',
+    floor_area: 100,
+  },
+}
 const noop = () => {}
 
 const ariaLabels = {
@@ -1141,6 +1158,7 @@ const BuildingInfoPanelFixtureChrome = ({
 }
 
 const BuildingInfoPanelFixtureState = ({
+  liveRenovation = false,
   activeTabId = 'basic',
   certificateVariant,
   currentClassOrigin = 'modeled',
@@ -1153,6 +1171,7 @@ const BuildingInfoPanelFixtureState = ({
   recommendationSourceLanguage = 'fi',
   topologyVariant = 'complete',
 }: {
+  liveRenovation?: boolean
   activeTabId?: BuildingInfoTabId
   certificateVariant?: CertificateFixtureVariant
   currentClassOrigin?: FixtureCurrentClassOrigin
@@ -1179,6 +1198,9 @@ const BuildingInfoPanelFixtureState = ({
   locale?: string
   provenanceVariant?: ProvenanceFixtureVariant
 }) => {
+  const renovationController = useRenovationController(
+    'fixture-owner/live-building'
+  )
   const [renderedTopologyVariant, setRenderedTopologyVariant] =
     React.useState(topologyVariant)
   const [buildingKey, setBuildingKey] = React.useState('fixture-building-a')
@@ -1805,6 +1827,17 @@ const BuildingInfoPanelFixtureState = ({
               <IntoSidebarPanelExtensionPanelSlot panelId="main">
                 <BuildingInfoTabPages
                   key={buildingKey}
+                  renovation={
+                    liveRenovation
+                      ? {
+                          input: resolveRenovationInputs({
+                            selectedBuilding: LIVE_RENOVATION_BUILDING,
+                          }),
+                          readState: 'public',
+                          controller: renovationController,
+                        }
+                      : undefined
+                  }
                   missingData={missingData}
                   locale={renderedLocale}
                   topology={panelTopology}
@@ -1871,6 +1904,12 @@ export const energymapBuildingInfoPanelFixture: ComponentFixture = {
     'src/applets/energy/common/buildingInfoProvenance.ts',
     'src/applets/energy/common/buildingInfoProvenanceSummary.ts',
     'src/applets/energy/components/BuildingInfoPanel.tsx',
+    'src/applets/energy/components/renovation/RenovationTab.tsx',
+    'src/applets/energy/components/renovation/RenovationMetricControls.tsx',
+    'src/applets/energy/components/EnergyConsumptionSection.tsx',
+    'src/applets/energy/components/renovation/RenovationResults.tsx',
+    'src/public/img/energiakartta/sidebar/consumption-*.svg',
+    'src/public/img/energiakartta/sidebar/renovation-control-*.svg',
     'src/applets/energy/components/BuildingInfoPanel.test.tsx',
     'src/applets/energy/components/BuildingInfoProvenanceView.tsx',
     'src/applets/energy/components/BuildingInfoProvenanceView.test.tsx',
@@ -1887,6 +1926,31 @@ export const energymapBuildingInfoPanelFixture: ComponentFixture = {
     justifyContent: 'flex-start',
   },
   states: [
+    {
+      id: 'live-renovation',
+      label: 'Live renovation',
+      description:
+        'Actual renovation controller and model through BuildingInfoTabPages.',
+      render: () => (
+        <BuildingInfoPanelFixtureState
+          liveRenovation
+          activeTabId="renovation"
+        />
+      ),
+    },
+    {
+      id: 'live-renovation-mobile',
+      label: 'Live renovation mobile',
+      description: 'Actual renovation integration in forced mobile layout.',
+      render: () => (
+        <BuildingInfoPanelFixtureState
+          liveRenovation
+          activeTabId="renovation"
+          forceMobileLayout
+        />
+      ),
+    },
+
     {
       id: 'information-footer-basic',
       label: 'Building details footer',

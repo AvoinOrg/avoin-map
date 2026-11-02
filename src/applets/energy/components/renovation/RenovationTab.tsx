@@ -1,3 +1,5 @@
+import { useIsMobile } from '#/common/hooks/ui/useIsMobile'
+import { BUILDING_INFO_MOBILE_PADDING_X } from 'applets/energy/common/layoutConstants'
 import { ButtonBase } from '#/components/common/Button'
 import type { ReactNode } from 'react'
 import { useTranslate } from '@tolgee/react'
@@ -24,6 +26,7 @@ import RenovationMetricControls from './RenovationMetricControls'
 import RenovationBuildingWireframe from './RenovationBuildingWireframe'
 import {
   RenovationBasis,
+  RenovationConsumptionResult,
   RenovationLimitations,
   RenovationQuantity,
   RenovationReasons,
@@ -64,10 +67,10 @@ const Heading = ({ id, color = '#111' }: { id: string; color?: string }) => (
       >
         {id === 'current.title' ? (
           <img
-            src="/files/img/energiakartta/sidebar/building-info-energy-lightning.svg"
+            src="/files/img/energiakartta/sidebar/consumption-top-lightning.svg"
             alt=""
-            width="19"
-            height="28"
+            width="18.4123"
+            height="26.0304"
           />
         ) : (
           <>
@@ -161,10 +164,12 @@ const RenovationTab = ({
     b: selections.b,
   })
   const winner = recommendation.winner
-  const stacked = forceMobileLayout
+  const isMobile = useIsMobile()
+  const stacked = forceMobileLayout || isMobile
   const panelSx = {
+    '--building-info-consumption-results-gap': stacked ? '1.5rem' : '5rem',
     minWidth: 0,
-    px: stacked ? 'clamp(1.5rem, 15.8vw, 3.75rem)' : '3.75rem',
+    px: stacked ? BUILDING_INFO_MOBILE_PADDING_X : '3.75rem',
     pt: '7.5rem',
     pb: '5rem',
   }
@@ -206,14 +211,13 @@ const RenovationTab = ({
           group="top"
           metric={selections.topMetric}
           onChange={(value) => change('topMetric', value)}
-        />
-        <Box sx={{ mt: '4rem' }}>
-          <TText ns="energiakartta" keyName={key('baseline_x0')} />
-          <RenovationScenarioOutput
+        >
+          <RenovationConsumptionResult
             scenario={recommendation.baseline}
             locale={locale}
+            metric={selections.topMetric}
           />
-        </Box>
+        </RenovationMetricControls>
         <Box sx={{ ...textSx, mt: '2rem' }} data-testid="renovation-read-state">
           <TText ns="energiakartta" keyName={key(`read.${readState}`)} />
         </Box>
@@ -373,7 +377,9 @@ const RenovationTab = ({
           // Figma anchors within the lower row: heading y=179, controls y=323.
           pt: stacked ? panelSx.pt : '11.1875rem',
           '& > h2': { ml: stacked ? 0 : '0.125rem' },
-          '& > [role="group"]': { mt: stacked ? '4rem' : '1.5625rem' },
+          '& > [data-renovation-controls]': {
+            mt: stacked ? '4rem' : '1.5625rem',
+          },
           bgcolor: '#fdfdfd',
         }}
       >
@@ -408,11 +414,12 @@ const RenovationTab = ({
               borderBottom: '1px solid #dbdbdb',
             }}
           >
-            <Box component="h3" sx={{ ...textSx, mt: 0 }}>
-              <TText ns="energiakartta" keyName={key(`scenario.${id}`)} />
-            </Box>
             <DropDownMultiSelect
               sx={{ width: stacked ? '100%' : '16.25rem', maxWidth: '100%' }}
+              label={
+                <TText ns="energiakartta" keyName={key(`scenario.${id}`)} />
+              }
+              placeholder={t(key('baseline'))}
               value={selections[id]}
               options={options}
               ariaLabel={t(key(`scenario.${id}.select`))}
@@ -424,32 +431,6 @@ const RenovationTab = ({
                   )
                 )
               }
-              selectSx={{
-                minHeight: '2.5rem',
-                height: 'auto',
-                borderRadius: '1.25rem',
-                '& .MuiSelect-select': {
-                  whiteSpace: 'normal',
-                  overflow: 'visible',
-                  py: '0.625rem',
-                },
-              }}
-              renderValue={(_, selected) => (
-                <Box
-                  component="span"
-                  sx={{
-                    display: 'block',
-                    whiteSpace: 'normal',
-                    overflowWrap: 'anywhere',
-                    fontSize: '0.6875rem',
-                    lineHeight: '1.125rem',
-                  }}
-                >
-                  {selected.length
-                    ? selected.map((option) => option.label).join(', ')
-                    : t(key('baseline'))}
-                </Box>
-              )}
             />
             <ButtonBase
               type="button"

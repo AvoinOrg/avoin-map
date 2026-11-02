@@ -2,10 +2,7 @@ import { Select as BaseSelect } from '@base-ui/react/select'
 import React, { type ReactNode } from 'react'
 
 import { Box, type AppSxProps, toSxArray } from '#/common/style/theme/system'
-import {
-  getSharedPillNegativeMarginsSx,
-  SHARED_CONTROL_INFINITE_BORDER_RADIUS,
-} from '#/common/style/theme/constants'
+import { getSharedPillNegativeMarginsSx } from '#/common/style/theme/constants'
 import {
   DROP_DOWN_SELECT_ICON_SX,
   DROP_DOWN_SELECT_LIST_SX,
@@ -13,7 +10,7 @@ import {
   DROP_DOWN_SELECT_POSITIONER_SX,
   DROP_DOWN_SELECT_TRIGGER_SX,
 } from '#/components/common/DropDownSelect'
-import ArrowDown from '#/components/icons/ArrowDown'
+import TText from '#/components/common/TText'
 import Checkbox from '#/components/icons/Checkbox'
 
 const SELECTED_OPTION_INDICATOR_SRC =
@@ -46,6 +43,9 @@ type Props = {
   ariaDescribedby?: string
   ariaInvalid?: boolean
   id?: string
+  label?: ReactNode
+  /** Omit for the translated default; null suppresses the hint. */
+  hint?: ReactNode
   placeholder?: ReactNode
   renderValue?: (
     selected: string[],
@@ -94,12 +94,19 @@ const getSelectedContent = ({
       <Box
         component="span"
         sx={{
-          display: 'block',
+          display: 'inline-block',
           minWidth: 0,
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap',
-          color: '#A0A0A0',
+          maxWidth: '100%',
+          px: placeholder ? '10px' : 0,
+          borderRadius: '8px',
+          whiteSpace: 'normal',
+          overflowWrap: 'anywhere',
+          backgroundColor: placeholder ? '#000' : 'transparent',
+          color: '#f0f0f1',
+          fontSize: '0.625rem',
+          lineHeight: '1.125rem',
+          fontWeight: 700,
+          letterSpacing: '0.1em',
         }}
       >
         {placeholder}
@@ -111,19 +118,38 @@ const getSelectedContent = ({
     <Box
       component="span"
       sx={{
-        display: 'block',
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: '4px',
         minWidth: 0,
-        overflow: 'hidden',
-        textOverflow: 'ellipsis',
-        whiteSpace: 'nowrap',
-        fontSize: '0.6875rem',
-        fontWeight: 400,
-        lineHeight: 'normal',
-        letterSpacing: '0.04em',
-        color: '#111111',
+        width: '100%',
       }}
     >
-      {selectedOptions.map(getOptionLabel).join(', ')}
+      {selectedOptions.map((option) => (
+        <Box
+          component="span"
+          key={option.value}
+          data-slot="selected-tag"
+          sx={{
+            display: 'inline-block',
+            maxWidth: '100%',
+            minWidth: 0,
+            px: '10px',
+            borderRadius: '8px',
+            backgroundColor: '#000',
+            color: '#f0f0f1',
+            fontSize: '0.625rem',
+            lineHeight: '1.125rem',
+            fontWeight: 700,
+            letterSpacing: '0.1em',
+            whiteSpace: 'normal',
+            overflowWrap: 'anywhere',
+          }}
+        >
+          {option.label}
+        </Box>
+      ))}
     </Box>
   )
 }
@@ -136,6 +162,8 @@ const DropDownMultiSelect = ({
   ariaDescribedby,
   ariaInvalid,
   id,
+  label,
+  hint,
   placeholder,
   renderValue,
   renderOptionContent,
@@ -151,22 +179,40 @@ const DropDownMultiSelect = ({
   onOpenChange,
   applyNegativeMargins = false,
 }: Props) => {
+  const instanceId = React.useId()
+  const labelId = `${instanceId}-label`
+  const hintId = `${instanceId}-hint`
+  const hasLabel = label != null && label !== false && label !== ''
+  const resolvedHint =
+    hint === undefined ? (
+      <TText ns="avoin-map" keyName="dropdown.multi_select.hint" />
+    ) : (
+      hint
+    )
+  const hasHint =
+    resolvedHint != null && resolvedHint !== false && resolvedHint !== ''
+  const effectiveDisabled = disabled || options.length === 0
   const openIsControlled = open !== undefined
   const [uncontrolledOpen, setUncontrolledOpen] = React.useState(
-    defaultOpen ?? false
+    !effectiveDisabled && (defaultOpen ?? false)
   )
   const resolvedOpen = openIsControlled ? open : uncontrolledOpen
 
   const setResolvedOpen = React.useCallback(
     (nextOpen: boolean) => {
+      if (nextOpen && effectiveDisabled) return
       if (!openIsControlled) {
         setUncontrolledOpen(nextOpen)
       }
 
       onOpenChange?.(nextOpen)
     },
-    [openIsControlled, onOpenChange]
+    [openIsControlled, onOpenChange, effectiveDisabled]
   )
+
+  React.useEffect(() => {
+    if (effectiveDisabled && resolvedOpen) setResolvedOpen(false)
+  }, [effectiveDisabled, resolvedOpen, setResolvedOpen])
 
   const selectedOptions = options.filter((option) =>
     value.includes(option.value)
@@ -186,17 +232,64 @@ const DropDownMultiSelect = ({
           width: '100%',
           minWidth: 0,
           position: 'relative',
-          borderRadius: SHARED_CONTROL_INFINITE_BORDER_RADIUS,
+          borderRadius: '10px',
         },
         ...toComponentSxArray(sx),
       ]}
     >
+      {(hasLabel || hasHint) && (
+        <Box
+          data-slot="multi-select-header"
+          sx={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'baseline',
+            gap: '0.5rem',
+            px: '0.75rem',
+            mb: '4px',
+            minWidth: 0,
+          }}
+        >
+          {hasLabel && (
+            <Box
+              component="span"
+              id={labelId}
+              sx={{
+                fontSize: '0.625rem',
+                fontWeight: 700,
+                lineHeight: '1.125rem',
+                letterSpacing: '0.1em',
+                overflowWrap: 'anywhere',
+              }}
+            >
+              {label}
+            </Box>
+          )}
+          {hasHint && (
+            <Box
+              component="span"
+              id={hintId}
+              sx={{
+                ml: 'auto',
+                fontSize: '0.5rem',
+                fontWeight: 400,
+                lineHeight: '0.75rem',
+                letterSpacing: '0.1em',
+                textAlign: 'right',
+                overflowWrap: 'anywhere',
+              }}
+            >
+              {resolvedHint}
+            </Box>
+          )}
+        </Box>
+      )}
       <BaseSelect.Root<string, true>
         multiple
         modal={false}
         value={value}
-        disabled={disabled}
-        open={resolvedOpen}
+        disabled={effectiveDisabled}
+        open={!effectiveDisabled && resolvedOpen}
         onOpenChange={(nextOpen) => {
           setResolvedOpen(nextOpen)
         }}
@@ -209,7 +302,12 @@ const DropDownMultiSelect = ({
       >
         <BaseSelect.Trigger
           aria-label={ariaLabel}
-          aria-describedby={ariaDescribedby}
+          aria-labelledby={!ariaLabel && hasLabel ? labelId : undefined}
+          aria-describedby={
+            [ariaDescribedby, hasHint ? hintId : undefined]
+              .filter(Boolean)
+              .join(' ') || undefined
+          }
           aria-invalid={ariaInvalid || undefined}
           id={id}
           render={(triggerProps, triggerState) => (
@@ -224,7 +322,25 @@ const DropDownMultiSelect = ({
               sx={[
                 DROP_DOWN_SELECT_TRIGGER_SX,
                 {
-                  cursor: disabled ? 'default' : 'pointer',
+                  cursor: effectiveDisabled ? 'default' : 'pointer',
+                  height: 'auto',
+                  minHeight: '22px',
+                  borderRadius: '10px',
+                  bgcolor: '#f0f0f0',
+                  boxShadow: 'none',
+                  '& .MuiOutlinedInput-notchedOutline': {
+                    borderRadius: '10px',
+                    borderColor: 'transparent',
+                  },
+                  '& .MuiSelect-select': {
+                    minHeight: '18px',
+                    py: '2px',
+                    pl: '5px',
+                    pr: '30px',
+                    whiteSpace: 'normal',
+                    overflow: 'visible',
+                    boxSizing: 'border-box',
+                  },
                 },
                 ...(applyNegativeMargins
                   ? [getSharedPillNegativeMarginsSx()]
@@ -262,11 +378,12 @@ const DropDownMultiSelect = ({
                       ...toComponentSxArray(iconSx),
                     ]}
                   >
-                    <ArrowDown
-                      sx={{
-                        width: '100%',
-                        height: '100%',
+                    <img
+                      src="/files/img/common/tag-dropdown-chevron.svg"
+                      alt=""
+                      style={{
                         display: 'block',
+                        opacity: effectiveDisabled ? 0.35 : 1,
                       }}
                     />
                   </Box>
@@ -281,163 +398,168 @@ const DropDownMultiSelect = ({
           )}
         />
 
-        <BaseSelect.Portal>
-          <BaseSelect.Positioner
-            align="start"
-            side="bottom"
-            sideOffset={4}
-            alignItemWithTrigger={false}
-            render={(positionerProps) => (
-              <Box {...positionerProps} sx={DROP_DOWN_SELECT_POSITIONER_SX} />
-            )}
-          >
-            <BaseSelect.Popup
-              render={(popupProps) => (
-                <Box
-                  {...popupProps}
-                  data-slot="popup"
-                  sx={[
-                    DROP_DOWN_SELECT_POPUP_SX,
-                    ...toComponentSxArray(menuPaperSx),
-                  ]}
-                />
+        {!effectiveDisabled && (
+          <BaseSelect.Portal>
+            <BaseSelect.Positioner
+              align="start"
+              side="bottom"
+              sideOffset={4}
+              alignItemWithTrigger={false}
+              render={(positionerProps) => (
+                <Box {...positionerProps} sx={DROP_DOWN_SELECT_POSITIONER_SX} />
               )}
             >
-              <BaseSelect.List
-                render={(listProps) => (
+              <BaseSelect.Popup
+                render={(popupProps) => (
                   <Box
-                    {...listProps}
-                    data-slot="list"
-                    sx={DROP_DOWN_SELECT_LIST_SX}
+                    {...popupProps}
+                    data-slot="popup"
+                    sx={[
+                      DROP_DOWN_SELECT_POPUP_SX,
+                      ...toComponentSxArray(menuPaperSx),
+                    ]}
                   />
                 )}
               >
-                {options.map((option) => {
-                  const fallbackLabel = getOptionLabel(option)
-                  const ariaOptionLabel = option.ariaLabel ?? fallbackLabel
-
-                  return (
-                    <BaseSelect.Item
-                      key={option.value}
-                      value={option.value}
-                      label={fallbackLabel}
-                      aria-label={ariaOptionLabel}
-                      render={(itemProps, itemState) => (
-                        <Box
-                          {...itemProps}
-                          data-slot="option"
-                          data-selected={itemState.selected ? '' : undefined}
-                          sx={[
-                            {
-                              m: 0,
-                              px: 1.5,
-                              py: 1,
-                              minHeight: '2rem',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '0.375rem',
-                              cursor: 'default',
-                              userSelect: 'none',
-                              outline: 0,
-                              '&[data-highlighted], &:hover, &:focus-visible': {
-                                backgroundColor: 'rgba(44, 142, 116, 0.08)',
-                              },
-                            },
-                            ...toComponentSxArray(menuItemSx),
-                          ]}
-                        >
-                          {renderOptionContent ? (
-                            renderOptionContent(option, itemState.selected)
-                          ) : (
-                            <>
-                              <BaseSelect.ItemIndicator
-                                keepMounted
-                                render={(indicatorProps, indicatorState) => {
-                                  const indicatorRootProps = {
-                                    ...indicatorProps,
-                                    children: undefined,
-                                  }
-
-                                  return (
-                                    <Box
-                                      component="span"
-                                      {...indicatorRootProps}
-                                      aria-hidden="true"
-                                      data-selected={
-                                        indicatorState.selected ? '' : undefined
-                                      }
-                                      sx={[
-                                        {
-                                          width: '1.5rem',
-                                          height: '1.5rem',
-                                          mr: '0.25rem',
-                                          flexBasis: '1.5rem',
-                                          flexGrow: 0,
-                                          flexShrink: 0,
-                                          display: 'inline-flex',
-                                          alignItems: 'center',
-                                          justifyContent: 'center',
-                                          lineHeight: 0,
-                                          color: '#A0A0A0',
-                                        },
-                                        ...toComponentSxArray(checkboxSx),
-                                      ]}
-                                    >
-                                      {indicatorState.selected ? (
-                                        <img
-                                          src={SELECTED_OPTION_INDICATOR_SRC}
-                                          alt=""
-                                          data-slot="selected-option-indicator"
-                                          style={{
-                                            width: '1.5rem',
-                                            height: '1.5rem',
-                                            display: 'block',
-                                            objectFit: 'contain',
-                                          }}
-                                        />
-                                      ) : (
-                                        <Checkbox
-                                          data-slot="unselected-option-indicator"
-                                          sx={{
-                                            width: '1.5rem',
-                                            height: '1.5rem',
-                                            display: 'block',
-                                          }}
-                                        />
-                                      )}
-                                    </Box>
-                                  )
-                                }}
-                              />
-
-                              {option.leading}
-
-                              <Box
-                                component="span"
-                                sx={{
-                                  flex: 1,
-                                  minWidth: 0,
-                                  fontSize: '0.6875rem',
-                                  lineHeight: '1rem',
-                                  letterSpacing: '0.04em',
-                                  color: '#111111',
-                                }}
-                              >
-                                {option.label}
-                              </Box>
-
-                              {option.trailing}
-                            </>
-                          )}
-                        </Box>
-                      )}
+                <BaseSelect.List
+                  render={(listProps) => (
+                    <Box
+                      {...listProps}
+                      data-slot="list"
+                      sx={DROP_DOWN_SELECT_LIST_SX}
                     />
-                  )
-                })}
-              </BaseSelect.List>
-            </BaseSelect.Popup>
-          </BaseSelect.Positioner>
-        </BaseSelect.Portal>
+                  )}
+                >
+                  {options.map((option) => {
+                    const fallbackLabel = getOptionLabel(option)
+                    const ariaOptionLabel = option.ariaLabel ?? fallbackLabel
+
+                    return (
+                      <BaseSelect.Item
+                        key={option.value}
+                        value={option.value}
+                        label={fallbackLabel}
+                        aria-label={ariaOptionLabel}
+                        render={(itemProps, itemState) => (
+                          <Box
+                            {...itemProps}
+                            data-slot="option"
+                            data-selected={itemState.selected ? '' : undefined}
+                            sx={[
+                              {
+                                m: 0,
+                                px: 1.5,
+                                py: 1,
+                                minHeight: '2rem',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '0.375rem',
+                                cursor: 'default',
+                                userSelect: 'none',
+                                outline: 0,
+                                '&[data-highlighted], &:hover, &:focus-visible':
+                                  {
+                                    backgroundColor: 'rgba(44, 142, 116, 0.08)',
+                                  },
+                              },
+                              ...toComponentSxArray(menuItemSx),
+                            ]}
+                          >
+                            {renderOptionContent ? (
+                              renderOptionContent(option, itemState.selected)
+                            ) : (
+                              <>
+                                <BaseSelect.ItemIndicator
+                                  keepMounted
+                                  render={(indicatorProps, indicatorState) => {
+                                    const indicatorRootProps = {
+                                      ...indicatorProps,
+                                      children: undefined,
+                                    }
+
+                                    return (
+                                      <Box
+                                        component="span"
+                                        {...indicatorRootProps}
+                                        aria-hidden="true"
+                                        data-selected={
+                                          indicatorState.selected
+                                            ? ''
+                                            : undefined
+                                        }
+                                        sx={[
+                                          {
+                                            width: '1.5rem',
+                                            height: '1.5rem',
+                                            mr: '0.25rem',
+                                            flexBasis: '1.5rem',
+                                            flexGrow: 0,
+                                            flexShrink: 0,
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            lineHeight: 0,
+                                            color: '#A0A0A0',
+                                          },
+                                          ...toComponentSxArray(checkboxSx),
+                                        ]}
+                                      >
+                                        {indicatorState.selected ? (
+                                          <img
+                                            src={SELECTED_OPTION_INDICATOR_SRC}
+                                            alt=""
+                                            data-slot="selected-option-indicator"
+                                            style={{
+                                              width: '1.5rem',
+                                              height: '1.5rem',
+                                              display: 'block',
+                                              objectFit: 'contain',
+                                            }}
+                                          />
+                                        ) : (
+                                          <Checkbox
+                                            data-slot="unselected-option-indicator"
+                                            sx={{
+                                              width: '1.5rem',
+                                              height: '1.5rem',
+                                              display: 'block',
+                                            }}
+                                          />
+                                        )}
+                                      </Box>
+                                    )
+                                  }}
+                                />
+
+                                {option.leading}
+
+                                <Box
+                                  component="span"
+                                  sx={{
+                                    flex: 1,
+                                    minWidth: 0,
+                                    fontSize: '0.6875rem',
+                                    lineHeight: '1rem',
+                                    letterSpacing: '0.04em',
+                                    color: '#111111',
+                                  }}
+                                >
+                                  {option.label}
+                                </Box>
+
+                                {option.trailing}
+                              </>
+                            )}
+                          </Box>
+                        )}
+                      />
+                    )
+                  })}
+                </BaseSelect.List>
+              </BaseSelect.Popup>
+            </BaseSelect.Positioner>
+          </BaseSelect.Portal>
+        )}
       </BaseSelect.Root>
     </Box>
   )

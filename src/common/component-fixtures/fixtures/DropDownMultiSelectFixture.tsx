@@ -77,6 +77,8 @@ const DropDownMultiSelectFixtureWrapper = ({
   <Box
     sx={{
       width: 360,
+      maxWidth: '100%',
+      boxSizing: 'border-box',
       minHeight: 220,
       p: 2,
       display: 'flex',
@@ -100,6 +102,29 @@ const GeometryReference = ({ children }: { children: React.ReactNode }) => (
   </Box>
 )
 
+const InteractiveTags = () => {
+  const [value, setValue] = React.useState<string[]>([])
+  const [hasOptions, setHasOptions] = React.useState(true)
+  return (
+    <Box sx={{ width: '100%' }}>
+      <DropDownMultiSelect
+        label="Renovations"
+        value={value}
+        options={hasOptions ? longMultiSelectOptions : []}
+        ariaLabel="Interactive tags"
+        placeholder="Choose renovations"
+        onChange={(event) => setValue(event.target.value)}
+      />
+      <button
+        type="button"
+        onClick={() => setHasOptions((current) => !current)}
+      >
+        Toggle available choices
+      </button>
+    </Box>
+  )
+}
+
 export const dropDownMultiSelectFixture: ComponentFixture = {
   id: 'drop-down-multi-select',
   label: 'DropDownMultiSelect',
@@ -107,6 +132,7 @@ export const dropDownMultiSelectFixture: ComponentFixture = {
   sourceGlobs: [
     'src/components/common/DropDownSelect.tsx',
     'src/components/common/DropDownMultiSelect.tsx',
+    'src/public/img/common/tag-dropdown-chevron.svg',
     'src/components/icons/Checkbox.tsx',
     'src/public/img/common/drop-down-multi-select-selected.png',
     'src/components/common/DropDownMultiSelect.test.tsx',
@@ -114,6 +140,89 @@ export const dropDownMultiSelectFixture: ComponentFixture = {
   ],
   wrapper: DropDownMultiSelectFixtureWrapper,
   states: [
+    {
+      id: 'interactive',
+      label: 'Interactive',
+      description: 'Select, deselect, and remove available choices.',
+      render: () => <InteractiveTags />,
+    },
+    {
+      id: 'custom-header',
+      label: 'Custom header',
+      description: 'Custom ReactNode header and hint.',
+      render: () => (
+        <DropDownMultiSelect
+          label={<strong>Label</strong>}
+          hint={<em>Custom hint</em>}
+          value={['heat']}
+          options={multiSelectOptions}
+          onChange={noop}
+        />
+      ),
+    },
+    {
+      id: 'no-header',
+      label: 'No header',
+      description: 'Optional header suppressed.',
+      render: () => (
+        <DropDownMultiSelect
+          hint={null}
+          value={['heat']}
+          options={multiSelectOptions}
+          onChange={noop}
+          ariaLabel="No header"
+        />
+      ),
+    },
+    {
+      id: 'long-tag',
+      label: 'Long tag',
+      description: 'A single long translation wraps inside the trigger.',
+      render: () => (
+        <DropDownMultiSelect
+          label="Selected renovation"
+          value={['long']}
+          options={[
+            {
+              value: 'long',
+              label:
+                'A very long translated renovation name with no clipping even when its words need several lines',
+            },
+          ]}
+          onChange={noop}
+          ariaLabel="Long tag"
+        />
+      ),
+    },
+
+    {
+      id: 'no-options',
+      label: 'No options',
+      description: 'No choices cannot open even with defaultOpen.',
+      render: () => (
+        <DropDownMultiSelect
+          value={[]}
+          options={[]}
+          onChange={noop}
+          defaultOpen
+          ariaLabel="No choices"
+        />
+      ),
+    },
+    {
+      id: 'wrapping',
+      label: 'Wrapping',
+      description: 'Many long selected options grow naturally.',
+      render: () => (
+        <DropDownMultiSelect
+          value={longMultiSelectOptions.slice(0, 7).map((o) => o.value)}
+          options={longMultiSelectOptions}
+          onChange={noop}
+          ariaLabel="Wrapping tags"
+        />
+      ),
+    },
+
     {
       id: 'placeholder',
       label: 'Placeholder',

@@ -3179,33 +3179,27 @@ describe('BuildingInfoPanel', () => {
     )
   })
 
-  it('sizes CO2 primary metric icons to match the other metric symbols', async () => {
+  it('uses the exact exported CO2 asset in both metric states', async () => {
     renderBuildingInfoTabs()
-
     await screen.findByTestId('building-info-tab-page-basic')
-    const energyPanel = screen.getByTestId(
-      'building-info-panel-energyConsumption'
-    )
-    const co2Button = within(energyPanel).getByRole('button', {
+    const co2Button = within(
+      screen.getByTestId('building-info-panel-energyConsumption')
+    ).getByRole('button', {
       name: 'sidebar.building_info.panels.energy.primary.co2',
     })
-
-    expect(within(co2Button).getByTestId('building-info-icon-co2')).toHaveStyle(
-      {
-        fontSize: '1.25rem',
-      }
+    const icon = within(co2Button).getByTestId('building-info-icon-co2')
+    expect(icon).toHaveAttribute(
+      'src',
+      '/files/img/energiakartta/sidebar/renovation-control-co2.svg'
     )
-
+    expect(icon).toHaveAttribute('width', '17.949')
     fireEvent.click(co2Button)
-
-    const activeCo2Button = within(energyPanel).getByRole('button', {
-      name: 'sidebar.building_info.panels.energy.primary.co2',
-    })
     expect(
-      within(activeCo2Button).getByTestId('building-info-icon-co2')
-    ).toHaveStyle({
-      fontSize: '1.4rem',
-    })
+      within(co2Button).getByTestId('building-info-icon-co2')
+    ).toHaveAttribute(
+      'src',
+      '/files/img/energiakartta/sidebar/renovation-control-co2.svg'
+    )
   })
 
   it('renders the same interactive energy section in the renovation tab', async () => {
@@ -3412,7 +3406,7 @@ describe('BuildingInfoPanel', () => {
     ).toBeInTheDocument()
     expect(
       document.querySelector(
-        'img[src="/files/img/energiakartta/sidebar/building-info-energy-lightning.svg"]'
+        'img[src="/files/img/energiakartta/sidebar/consumption-top-lightning.svg"]'
       )
     ).toBeInTheDocument()
     expect(

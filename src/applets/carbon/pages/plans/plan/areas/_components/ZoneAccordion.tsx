@@ -139,6 +139,7 @@ export const ZoneAreaListControls = ({
         }}
       >
         <DropDownMultiSelect
+          hint={null}
           ariaLabel={filterLabel}
           value={selectedFilterValues}
           options={filterSelectOptions}

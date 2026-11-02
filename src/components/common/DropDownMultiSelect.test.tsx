@@ -1,11 +1,12 @@
 import React from 'react'
+import { Tolgee, TolgeeProvider } from '@tolgee/react'
+import sharedEn from '@i18n/avoin-map/en.json'
 import '@testing-library/jest-dom'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import { AppThemeProvider } from '#/common/style/theme'
 import {
   SHARED_CONTROL_BORDER_RADIUS,
-  SHARED_CONTROL_INFINITE_BORDER_RADIUS,
   SHARED_PILL_HORIZONTAL_CONTENT_INSET,
 } from '#/common/style/theme/constants'
 import DropDownMultiSelect, {
@@ -13,7 +14,19 @@ import DropDownMultiSelect, {
 } from '#/components/common/DropDownMultiSelect'
 
 const renderWithTheme = (ui: React.ReactElement) => {
-  return render(<AppThemeProvider>{ui}</AppThemeProvider>)
+  const staticData = { 'en:avoin-map': sharedEn }
+  const tolgee = Tolgee().init({
+    language: 'en',
+    defaultNs: 'avoin-map',
+    staticData,
+  })
+  return render(ui, {
+    wrapper: ({ children }) => (
+      <TolgeeProvider tolgee={tolgee} ssr={{ language: 'en', staticData }}>
+        <AppThemeProvider>{children}</AppThemeProvider>
+      </TolgeeProvider>
+    ),
+  })
 }
 
 const options: DropDownMultiSelectOption[] = [
@@ -113,11 +126,11 @@ describe('DropDownMultiSelect', () => {
     const outline = trigger.querySelector('.MuiOutlinedInput-notchedOutline')
 
     expect(trigger).toHaveStyle({
-      borderRadius: SHARED_CONTROL_INFINITE_BORDER_RADIUS,
+      borderRadius: '10px',
     })
     expect(outline?.tagName).toBe('SPAN')
     expect(outline).toHaveStyle({
-      borderRadius: SHARED_CONTROL_INFINITE_BORDER_RADIUS,
+      borderRadius: '10px',
     })
     expect(outline?.querySelector('legend')).toBeNull()
   })
@@ -278,9 +291,7 @@ describe('DropDownMultiSelect', () => {
       objectFit: 'contain',
     })
     expect(
-      selectedOption.querySelector(
-        '[data-slot="unselected-option-indicator"]'
-      )
+      selectedOption.querySelector('[data-slot="unselected-option-indicator"]')
     ).not.toBeInTheDocument()
 
     expect(uncheckedOption).toHaveAttribute('aria-selected', 'false')
@@ -292,9 +303,7 @@ describe('DropDownMultiSelect', () => {
       display: 'block',
     })
     expect(
-      uncheckedOption.querySelector(
-        '[data-slot="selected-option-indicator"]'
-      )
+      uncheckedOption.querySelector('[data-slot="selected-option-indicator"]')
     ).not.toBeInTheDocument()
   })
 
@@ -395,12 +404,154 @@ test('connects trigger description and invalid state while options are portaled'
   const control = screen.getByRole('combobox', { name: 'Heating sources' })
   expect(control).toHaveAttribute('id', 'heat-control')
   expect(control).toHaveAccessibleDescription(
-    'Annual useful space heating excluding hot water'
+    'Annual useful space heating excluding hot water You can select several'
   )
   expect(control).toHaveAttribute('aria-invalid', 'true')
   fireEvent.click(control)
-  expect(await screen.findByRole('option', { name: 'Heat demand' })).toBeVisible()
+  expect(
+    await screen.findByRole('option', { name: 'Heat demand' })
+  ).toBeVisible()
   expect(control).toHaveAccessibleDescription(
-    'Annual useful space heating excluding hot water'
+    'Annual useful space heating excluding hot water You can select several'
   )
+})
+
+describe('tag dropdown states', () => {
+  it.each([{ defaultOpen: true }, { open: true }, {}])(
+    'does not open without choices (%j)',
+    async (openProps) => {
+      const onChange = jest.fn()
+      renderWithTheme(
+        <DropDownMultiSelect
+          {...openProps}
+          label="No choices"
+          value={[]}
+          options={[]}
+          onChange={onChange}
+        />
+      )
+      const trigger = screen.getByRole('combobox', { name: 'No choices' })
+      expect(trigger).toBeDisabled()
+      fireEvent.click(trigger)
+      fireEvent.keyDown(trigger, { key: 'ArrowDown' })
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+      expect(onChange).not.toHaveBeenCalled()
+    }
+  )
+
+  it('associates independent labels and hints and preserves explicit accessibility props', () => {
+    renderWithTheme(
+      <>
+        <span id="outside-description">Existing description</span>
+        <DropDownMultiSelect
+          label="Scenario A"
+          value={[]}
+          options={options}
+          onChange={() => {}}
+        />
+        <DropDownMultiSelect
+          label="Scenario B"
+          hint="Custom hint"
+          ariaLabel="Explicit B"
+          ariaDescribedby="outside-description"
+          value={[]}
+          options={options}
+          onChange={() => {}}
+        />
+        <DropDownMultiSelect
+          ariaLabel="No header"
+          hint={null}
+          value={[]}
+          options={options}
+          onChange={() => {}}
+        />
+      </>
+    )
+    const a = screen.getByRole('combobox', { name: 'Scenario A' })
+    const b = screen.getByRole('combobox', { name: 'Explicit B' })
+    expect(a).toHaveAccessibleDescription('You can select several')
+    expect(b).toHaveAccessibleDescription('Existing description Custom hint')
+    expect(a.getAttribute('aria-describedby')).not.toBe(
+      b.getAttribute('aria-describedby')
+    )
+    expect(
+      screen.getByRole('combobox', { name: 'No header' })
+    ).not.toHaveAttribute('aria-describedby')
+  })
+
+  it('hides an open popup when its options disappear and does not change selection', async () => {
+    const onChange = jest.fn()
+    const onOpenChange = jest.fn()
+    const props = {
+      value: ['heat'],
+      onChange,
+      onOpenChange,
+      ariaLabel: 'Changing options',
+      hint: null,
+    }
+    const view = renderWithTheme(
+      <DropDownMultiSelect {...props} options={options} open />
+    )
+    expect(
+      await screen.findByRole('option', { name: 'Heat demand' })
+    ).toBeVisible()
+    view.rerender(<DropDownMultiSelect {...props} options={[]} open />)
+    expect(screen.getByRole('combobox')).toBeDisabled()
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('renders ReactNode labels as tags and respects a custom selected renderer', () => {
+    renderWithTheme(
+      <>
+        <DropDownMultiSelect
+          ariaLabel="Tags"
+          hint={null}
+          value={['node']}
+          options={[{ value: 'node', label: <strong>Node label</strong> }]}
+          onChange={() => {}}
+        />
+        <DropDownMultiSelect
+          ariaLabel="Custom value"
+          hint={null}
+          value={['heat']}
+          options={options}
+          onChange={() => {}}
+          renderValue={() => <em>Custom chip</em>}
+        />
+      </>
+    )
+    expect(
+      screen
+        .getByRole('combobox', { name: 'Tags' })
+        .querySelector('[data-slot="selected-tag"] strong')
+    ).toHaveTextContent('Node label')
+    expect(
+      screen
+        .getByRole('combobox', { name: 'Custom value' })
+        .querySelector('[data-slot="selected-tag"]')
+    ).toBeNull()
+    expect(screen.getByText('Custom chip')).toBeInTheDocument()
+  })
+
+  it('allows deselecting the final selected option', async () => {
+    const onChange = jest.fn()
+    renderWithTheme(
+      <DropDownMultiSelect
+        ariaLabel="All selected"
+        hint={null}
+        value={['heat']}
+        options={[options[0]]}
+        onChange={onChange}
+        defaultOpen
+      />
+    )
+    const option = await screen.findByRole('option', { name: 'Heat demand' })
+    fireEvent.mouseMove(option)
+    fireEvent.click(option)
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({ target: { value: [] } })
+    )
+  })
 })
