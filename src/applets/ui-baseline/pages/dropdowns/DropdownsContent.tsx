@@ -37,9 +37,7 @@ const StatefulDropDownSelect = ({
   ariaLabel,
   label,
   allowEmpty = false,
-  autoFocus = false,
   successIndicatorMode,
-  open,
   applyNegativeMargins,
   selectSx,
 }: {
@@ -48,11 +46,9 @@ const StatefulDropDownSelect = ({
   ariaLabel: string
   label?: string
   allowEmpty?: boolean
-  autoFocus?: boolean
   successIndicatorMode?: React.ComponentProps<
     typeof DropDownSelect
   >['successIndicatorMode']
-  open?: boolean
   applyNegativeMargins?: boolean
   selectSx?: React.ComponentProps<typeof DropDownSelect>['selectSx']
 }) => {
@@ -67,9 +63,7 @@ const StatefulDropDownSelect = ({
       ariaLabel={ariaLabel}
       label={label}
       allowEmpty={allowEmpty}
-      autoFocus={autoFocus}
       successIndicatorMode={successIndicatorMode}
-      open={open}
       applyNegativeMargins={applyNegativeMargins}
       selectSx={selectSx}
     />
@@ -156,13 +150,11 @@ const StatefulDropDownMultiSelect = ({
   placeholder,
   ariaLabel,
   applyNegativeMargins,
-  open,
 }: {
   initialValue: string[]
   placeholder?: React.ReactNode
   ariaLabel: string
   applyNegativeMargins?: boolean
-  open?: boolean
 }) => {
   const [value, setValue] = useState(initialValue)
 
@@ -174,7 +166,6 @@ const StatefulDropDownMultiSelect = ({
       placeholder={placeholder}
       ariaLabel={ariaLabel}
       applyNegativeMargins={applyNegativeMargins}
-      open={open}
     />
   )
 }
@@ -183,14 +174,12 @@ const StatefulMultiSelectAutocomplete = ({
   initialValue = [],
   ariaLabel,
   placeholder,
-  open,
   defaultInputValue,
   disabled = false,
 }: {
   initialValue?: SelectOption[]
   ariaLabel: string
   placeholder: string
-  open?: boolean
   defaultInputValue?: string
   disabled?: boolean
 }) => {
@@ -203,7 +192,6 @@ const StatefulMultiSelectAutocomplete = ({
       onChange={(_event, nextValue) => setValue(nextValue)}
       placeholder={placeholder}
       ariaLabel={ariaLabel}
-      open={open}
       defaultInputValue={defaultInputValue}
       disabled={disabled}
     />
@@ -224,15 +212,14 @@ const GeometryReference = ({ children }: { children: React.ReactNode }) => (
 
 const DropdownsContent = () => (
   <Box sx={{ display: 'flex', flexDirection: 'column', gap: '1.75rem' }}>
-    <BaselineSection title="Open and empty-result states">
+    <BaselineSection title="Empty and no-result states">
       <BaselineExample
-        title="DropDownSelect empty selection menu"
+        title="DropDownSelect empty selection"
         minHeight="13rem"
       >
         <StatefulDropDownSelect
           initialValue=""
           allowEmpty
-          open
           placeholder="Choose layer"
           ariaLabel="Empty selection select"
         />
@@ -244,7 +231,6 @@ const DropdownsContent = () => (
         <StatefulMultiSelectAutocomplete
           placeholder="Compare plans"
           ariaLabel="No results autocomplete"
-          open
           defaultInputValue="zzz"
         />
       </BaselineExample>
@@ -330,11 +316,10 @@ const DropdownsContent = () => (
           ariaLabel="Placeholder select"
         />
       </BaselineExample>
-      <BaselineExample title="Focused selected value">
+      <BaselineExample title="Focusable selected value">
         <StatefulDropDownSelect
           initialValue="heat-demand"
           ariaLabel="Focused select"
-          autoFocus
         />
       </BaselineExample>
       <BaselineExample title="Selected value">
@@ -425,13 +410,12 @@ const DropdownsContent = () => (
         />
       </BaselineExample>
       <BaselineExample
-        title="Open checked and unchecked values"
+        title="Checked and unchecked values"
         minHeight="11rem"
       >
         <StatefulDropDownMultiSelect
           initialValue={['heat-demand']}
           ariaLabel="Open mixed-state multi-select"
-          open
         />
       </BaselineExample>
       <BaselineExample title="Disabled">
