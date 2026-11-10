@@ -55,9 +55,6 @@ const LAYER_STATUS_ICON_SIZE = `${LAYER_STATUS_ICON_SIZE_REM}rem`
 const LAYER_STATUS_ICON_HIGHLIGHT_WIDTH_REM = 1.5
 const LAYER_STATUS_ICON_HIGHLIGHT_WIDTH = `${LAYER_STATUS_ICON_HIGHLIGHT_WIDTH_REM}rem`
 const LAYER_STATUS_ICON_HIGHLIGHT_HEIGHT = '1rem'
-const LAYER_COLORED_VISIBLE_EYE_OFFSET = `${
-  (LAYER_STATUS_ICON_SIZE_REM - LAYER_STATUS_ICON_HIGHLIGHT_WIDTH_REM) / 2
-}rem`
 const LAYER_STATUS_ICON_SLOT_MARGIN_RIGHT = '0.75rem'
 const LAYER_TRAILING_ACTION_SLOT_SIZE = '1.75rem'
 const LAYER_TRAILING_ACTION_ICON_SIZE = '1rem'
@@ -145,7 +142,6 @@ const ColoredVisibleIcon = ({ color }: { color: string }) => {
           width: LAYER_STATUS_ICON_SIZE,
           height: LAYER_STATUS_ICON_SIZE,
           color: contrastColor,
-          transform: `translateX(${LAYER_COLORED_VISIBLE_EYE_OFFSET})`,
         }}
       />
     </Box>

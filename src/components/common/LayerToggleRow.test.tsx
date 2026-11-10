@@ -160,7 +160,7 @@ describe('LayerToggleRowLink', () => {
 })
 
 describe('LayerStatusIcon', () => {
-  it('keeps every basic status in the same slot and compensates the colored eye', () => {
+  it('keeps every basic status in the same slot and centers the colored eye', () => {
     const rows: ReadonlyArray<{
       label: string
       status: React.ComponentProps<typeof LayerToggleRow>['status']
@@ -218,12 +218,15 @@ describe('LayerStatusIcon', () => {
       width: '1.5rem',
       height: '1rem',
       borderRadius: '50%',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
     })
     expect(coloredEye).toHaveStyle({
       width: '1rem',
       height: '1rem',
-      transform: 'translateX(-0.25rem)',
     })
+    expect(getComputedStyle(coloredEye!).transform).toBe('')
   })
 
   it('preserves default accordion geometry and applies opt-in geometry in either expansion state', () => {
