@@ -79,6 +79,7 @@
     "@visx/tooltip": "^3.3.0",
     "@visx/zoom": "^3.3.0",
     "adm-zip": "^0.5.10",
+    "ajv": "^8.17.1",
     "autoprefixer": "^10.4.13",
     "axios": "^1.2.6",
     "better-auth": "^1.6.11",

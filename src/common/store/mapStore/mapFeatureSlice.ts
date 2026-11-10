@@ -24,8 +24,6 @@ import {
 } from '#/common/utils/map'
 import type { MapStoreHelpers, MapStateCreator } from './mapStore'
 
-const IS_DEV = process.env.NODE_ENV === 'development'
-
 export type MapFeatureVars = {
   activePopupData: PopupData[]
   selectedFeatures: MapGeoJSONFeature[]
@@ -185,9 +183,6 @@ export const createMapFeatureSlice: (
       set({
         selectedFeatures: features,
       })
-      if (IS_DEV) {
-        console.log('DEV DEBUG: Set selected features', features)
-      }
 
       // update the map filters, because some layer styling cannot use feature state
       for (const item of featureIdsBySource) {

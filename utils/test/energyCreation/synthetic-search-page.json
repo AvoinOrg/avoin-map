@@ -1,0 +1,352 @@
+{
+  "contract_version": "unified-search-v1",
+  "ranking_policy": "unified-rank-v1",
+  "effective": {
+    "selectors": {
+      "categories": [
+        "buildings"
+      ],
+      "datasets": [
+        "energy-buildings"
+      ],
+      "sources": null,
+      "layers": null
+    },
+    "eligible": [
+      {
+        "category": "buildings",
+        "dataset": "energy-buildings",
+        "source": "energy",
+        "layer": "building"
+      }
+    ],
+    "intent": "typeahead",
+    "lang": "fi",
+    "limit": 1,
+    "bbox": null,
+    "countrycodes": "",
+    "focus": null,
+    "probes": [
+      "building_key",
+      "permanent_building_identifier",
+      "address"
+    ],
+    "filters": {}
+  },
+  "datasets": [
+    {
+      "category": "buildings",
+      "dataset": "energy-buildings",
+      "source": "energy",
+      "layer": "building",
+      "availability": "configured"
+    },
+    {
+      "category": "places",
+      "dataset": "mml-nimisto",
+      "source": "nls",
+      "layer": "venue",
+      "availability": "configured"
+    },
+    {
+      "category": "estates",
+      "dataset": "mml-estates",
+      "source": "mml",
+      "layer": "estate",
+      "availability": "configured"
+    },
+    {
+      "category": "geographic",
+      "dataset": "geographic",
+      "source": "nominatim",
+      "layer": "location",
+      "availability": "configured"
+    }
+  ],
+  "outcome": "results",
+  "results": [
+    {
+      "category": "buildings",
+      "dataset": "energy-buildings",
+      "source": "energy",
+      "layer": "building",
+      "identity": {
+        "namespace": "energy-building-key",
+        "id": "B-1",
+        "part": null
+      },
+      "label": {
+        "text": "Koekatu 1",
+        "requested_language": "fi",
+        "language": "fi",
+        "availability": "available",
+        "fallback": false
+      },
+      "geometry": null,
+      "bbox": null,
+      "geometry_state": "missing_in_scope",
+      "ranking": {
+        "match_class": "byte_exact_address",
+        "token_overlap": 2,
+        "language_match": true,
+        "spatial_relevance": 0
+      },
+      "provenance": {
+        "samples": [],
+        "total": 0,
+        "omitted": 0
+      },
+      "requires_explicit_choice": true,
+      "building_key": "B-1",
+      "requires_canonical_confirmation": true,
+      "generation": {
+        "id": "fixture-g1",
+        "bundle_sha256": "20ecd0532d426122e46fe73897548d7734ede0a828a5397dca4fd5498c45da15",
+        "export_id": "synthetic-export-fixture-g1",
+        "provider_generation": null,
+        "provider_generation_status": "unknown",
+        "exported_at": "2026-01-01T00:00:00Z"
+      },
+      "building": {
+        "anchors": [
+          "main"
+        ],
+        "permanent": {
+          "value": "00001",
+          "status": "available",
+          "reason": null
+        },
+        "property": {
+          "value": "00012345678901",
+          "status": "available",
+          "reason": null
+        },
+        "identity_conflict": true,
+        "identity_fact_count": 1,
+        "identity_facts": [
+          {
+            "component": "main",
+            "permanent": {
+              "value": "00001",
+              "status": "available",
+              "reason": null
+            },
+            "property": {
+              "value": "00012345678901",
+              "status": "available",
+              "reason": null
+            },
+            "geometry": "missing_in_scope",
+            "source_row_id": null,
+            "source_modified": {
+              "value": null,
+              "status": "not_projected",
+              "reason": "no_provider_stamp"
+            }
+          }
+        ],
+        "identity_facts_omitted": 0,
+        "display_address": {
+          "namespace": "synthetic.address-v1",
+          "address_key": "a1",
+          "kind": "address_edge",
+          "fi": {
+            "value": "Koekatu 1",
+            "status": "available",
+            "reason": null
+          },
+          "sv": {
+            "value": "Testgatan 1",
+            "status": "available",
+            "reason": null
+          },
+          "postal_office_fi": {
+            "value": "Koekaupunki",
+            "status": "available",
+            "reason": null
+          },
+          "postal_office_sv": {
+            "value": "Teststad",
+            "status": "available",
+            "reason": null
+          },
+          "postal_code": {
+            "value": "00100",
+            "status": "available",
+            "reason": null
+          },
+          "municipality_number": {
+            "value": "091",
+            "status": "available",
+            "reason": null
+          }
+        },
+        "address_count": 1,
+        "matches": [
+          {
+            "class": "byte_exact_address",
+            "language": "fi",
+            "address": {
+              "namespace": "synthetic.address-v1",
+              "address_key": "a1",
+              "kind": "address_edge",
+              "fi": {
+                "value": "Koekatu 1",
+                "status": "available",
+                "reason": null
+              },
+              "sv": {
+                "value": "Testgatan 1",
+                "status": "available",
+                "reason": null
+              },
+              "postal_office_fi": {
+                "value": "Koekaupunki",
+                "status": "available",
+                "reason": null
+              },
+              "postal_office_sv": {
+                "value": "Teststad",
+                "status": "available",
+                "reason": null
+              },
+              "postal_code": {
+                "value": "00100",
+                "status": "available",
+                "reason": null
+              },
+              "municipality_number": {
+                "value": "091",
+                "status": "available",
+                "reason": null
+              }
+            },
+            "relationship_conflict": null,
+            "evidence": [],
+            "evidence_count": 0
+          }
+        ],
+        "match_count": 1,
+        "matches_omitted": 0,
+        "match_classes": [
+          "byte_exact_address"
+        ],
+        "relationship_conflict": false
+      }
+    }
+  ],
+  "categories": [
+    {
+      "category": "buildings",
+      "datasets": [
+        "energy-buildings"
+      ],
+      "state": "ok",
+      "code": "results",
+      "retry_after_ms": null,
+      "coverage": {
+        "enumeration": "complete_in_scope",
+        "national_completeness": "unknown",
+        "effective_countrycodes": "",
+        "effective_bbox": null,
+        "generation": {
+          "id": "fixture-g1",
+          "bundle_sha256": "20ecd0532d426122e46fe73897548d7734ede0a828a5397dca4fd5498c45da15",
+          "export_id": "synthetic-export-fixture-g1",
+          "provider_generation": null,
+          "provider_generation_status": "unknown",
+          "exported_at": "2026-01-01T00:00:00Z"
+        },
+        "building_coverage": {
+          "coverage_version": "canonical-coverage-v1",
+          "scope": "synthetic_fixture",
+          "national_completeness": "unknown",
+          "national_evidence": null,
+          "sources": [
+            {
+              "source": "main",
+              "projection_version": "energy-identity-address-v1",
+              "source_version": null,
+              "source_version_status": "unknown",
+              "modes": {
+                "address": "included",
+                "property_identifier": "included",
+                "permanent_building_identifier": "included"
+              },
+              "membership": "complete_export",
+              "address_edges": "not_applicable",
+              "fi": "available",
+              "sv": "not_projected",
+              "omissions": [
+                "synthetic_only"
+              ]
+            },
+            {
+              "source": "building",
+              "projection_version": "energy-identity-address-v1",
+              "source_version": null,
+              "source_version_status": "unknown",
+              "modes": {
+                "address": "included",
+                "property_identifier": "included",
+                "permanent_building_identifier": "included"
+              },
+              "membership": "complete_export",
+              "address_edges": "not_applicable",
+              "fi": "not_applicable",
+              "sv": "not_applicable",
+              "omissions": [
+                "synthetic_only"
+              ]
+            },
+            {
+              "source": "address",
+              "projection_version": "energy-identity-address-v1",
+              "source_version": null,
+              "source_version_status": "unknown",
+              "modes": {
+                "address": "included",
+                "property_identifier": "unsupported",
+                "permanent_building_identifier": "unsupported"
+              },
+              "membership": "complete_export",
+              "address_edges": "complete_export",
+              "fi": "available",
+              "sv": "partial",
+              "omissions": [
+                "synthetic_only"
+              ]
+            }
+          ],
+          "omissions": [
+            "No national input or canonical GET proof",
+            "Other Main invariants not projected"
+          ]
+        }
+      }
+    }
+  ],
+  "attribution": [
+    {
+      "category": "buildings",
+      "text": null,
+      "url": null,
+      "license_references": [
+        "synthetic-only"
+      ]
+    }
+  ],
+  "context": {
+    "id": "e1b9fcc304582618f2aca259ef371a80",
+    "created_at": "2026-01-01T00:00:00.000Z",
+    "expires_at": "2026-01-01T00:05:00.000Z",
+    "registry_version": "unified-datasets-v1"
+  },
+  "pagination": {
+    "limit": 1,
+    "offset": 0,
+    "total_retained": 2,
+    "has_more": true,
+    "next_cursor": "eyJ2IjoxLCJpZCI6ImUxYjlmY2MzMDQ1ODI2MThmMmFjYTI1OWVmMzcxYTgwIiwib2Zmc2V0IjoxLCJoYXNoIjoiZWFmMzc0ZGUyMDEwZjBlMWM3MzVlZmU0NmI1YTkwYmYzNzAxN2QwODdkZTkyN2RkNDhhNzVhZGY2MDdjZWQwOCIsInBvbGljeSI6IjA2Njg2ZGRmMjE5NGY1YjE3ZjFmOWI1YTM5OTM1NTYzNGQ5NjQwYTlkOGMwNTU5MzI2YTVkMDdkY2I0MDZhNzEiLCJjcmVhdGVkIjoxNzY3MjI1NjAwMDAwLCJleHBpcmVzIjoxNzY3MjI1OTAwMDAwfQ._tdYUy9AL6fty9_dWzKb9b17hgrXiaseHP8uPUCR_4o"
+  }
+}

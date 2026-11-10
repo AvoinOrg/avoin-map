@@ -7,41 +7,71 @@ import TText from '#/components/common/TText'
 import { useCreationDraft } from './CreationProvider'
 import { draftNeedsGuard } from './controller'
 
-export const useCreationNavigation = (key: string | null) => {
+export const useCreationNavigation = (
+  key: string | null,
+  onDeparture?: () => void
+) => {
   const { controller, draft } = useCreationDraft(key)
   const guarded = !!draft && draftNeedsGuard(draft)
   const unresolved =
     !!draft &&
     ['pending', 'outcome-unknown', 'conflict'].includes(draft.mutation)
   const [open, setOpen] = useState(false)
+  const current = useRef({ controller, key })
+  current.current = { controller, key }
   const pending = useRef<{
-    promise: Promise<boolean>
     resolve: (leave: boolean) => void
+    applicable: () => boolean
+    controller: typeof controller
+    key: typeof key
   } | null>(null)
-  const decide = async () => {
+  const decide = async (applicable: () => boolean = () => true) => {
+    pending.current?.resolve(false)
+    pending.current = null
+    setOpen(false)
+    if (!applicable()) return false
     try {
       controller?.scope.lease().assertCurrent()
     } catch {
-      return true
+      return false
     }
-    if (!guarded) return true
-    if (pending.current) return pending.current.promise
-    let resolve!: (leave: boolean) => void
-    const promise = new Promise<boolean>((done) => {
-      resolve = done
+    const entry = key ? controller?.get(key) : null
+    if (!entry || !draftNeedsGuard(entry)) return true
+    return new Promise<boolean>((resolve) => {
+      pending.current = { resolve, applicable, controller, key }
+      setOpen(true)
     })
-    pending.current = { promise, resolve }
-    setOpen(true)
-    return promise
   }
   const close = (leave: boolean) => {
-    if (leave && !unresolved && key) controller?.discardDraftEdits(key)
-    pending.current?.resolve(leave)
+    const decision = pending.current
     pending.current = null
     setOpen(false)
+    if (!decision) return
+    let accepted =
+      leave &&
+      decision.applicable() &&
+      decision.controller === current.current.controller &&
+      decision.key === current.current.key
+    try {
+      decision.controller?.scope.lease().assertCurrent()
+      const entry = decision.key ? decision.controller?.get(decision.key) : null
+      // Re-read at decision time: a write may have started while the dialog was open.
+      if (
+        accepted &&
+        entry &&
+        !['pending', 'outcome-unknown', 'conflict'].includes(entry.mutation)
+      )
+        decision.controller?.discardDraftEdits(decision.key!)
+    } catch {
+      accepted = false
+    }
+    decision.resolve(accepted)
   }
   useBlocker({
-    shouldBlockFn: async () => !(await decide()),
+    shouldBlockFn: async () => {
+      onDeparture?.()
+      return !(await decide())
+    },
     enableBeforeUnload: () => {
       try {
         controller?.scope.lease().assertCurrent()
@@ -52,15 +82,13 @@ export const useCreationNavigation = (key: string | null) => {
     },
   })
   useEffect(() => {
-    if (!controller) {
-      pending.current?.resolve(true)
-      pending.current = null
-      setOpen(false)
-    }
-  }, [controller])
+    pending.current?.resolve(false)
+    pending.current = null
+    setOpen(false)
+  }, [controller, key])
   useEffect(
     () => () => {
-      pending.current?.resolve(true)
+      pending.current?.resolve(false)
       pending.current = null
     },
     []
@@ -123,9 +151,12 @@ export const useCreationNavigation = (key: string | null) => {
     </Dialog.Root>
   )
   return {
-    run: async (intent: () => void) => {
-      if (await decide()) intent()
+    run: async (intent: () => void, applicable: () => boolean = () => true) => {
+      if (!(await decide(applicable)) || !applicable()) return false
+      intent()
+      return true
     },
+    cancel: () => close(false),
     dialog,
   }
 }

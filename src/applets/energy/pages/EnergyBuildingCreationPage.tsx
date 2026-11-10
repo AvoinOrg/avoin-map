@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom'
 import { CreationRecovery } from 'applets/energy/components/buildingCreation/CreationRecovery'
 import { CreationTip } from 'applets/energy/components/buildingCreation/CreationTip'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MapGeoJSONFeature } from 'maplibre-gl'
 import { useTranslate } from '@tolgee/react'
 import { Box, useMediaQuery } from '#/common/style/theme'
@@ -49,10 +49,19 @@ import {
   ENERGYMAP_BUILDING_POLYGONS_LAYER_GROUP_ID,
 } from 'applets/energy/layers/buildingPolygonsLayerConf'
 import { useAppletStore } from 'applets/energy/state/appletStore'
+import { BuildingLookup } from 'applets/energy/components/buildingCreation/BuildingLookup'
+import { getCreationCanonicalOrigin } from 'applets/energy/common/buildingCreation/config'
+import {
+  selectionLocation,
+  useSelectionMap,
+} from 'applets/energy/common/buildingCreation/useSelectionMap'
+import { isEnergymapBuildingFeature } from 'applets/energy/common/utils'
+import type { BuildingResult } from '#/common/search/unifiedSearch/types'
 
 const EnergyBuildingCreationPage = () => {
   const { t } = useTranslate('energiakartta')
-  const { status, origin } = useSavedBuildings()
+  const { status } = useSavedBuildings()
+  const origin = getCreationCanonicalOrigin()
   const features = useMapStore((state) => state.selectedFeatures)
   const setFeatures = useMapStore((state) => state.setSelectedFeatures)
   const setLayout = useMapStore((state) => state.setLayoutProperty)
@@ -69,13 +78,9 @@ const EnergyBuildingCreationPage = () => {
   const [confirmed, setConfirmed] = useState<{
     origin: string | null
     document: CanonicalBuildingV1
+    candidate?: BuildingResult
   } | null>(null)
   const canonical = confirmed?.origin === origin ? confirmed.document : null
-  const setCanonical = useCallback(
-    (document: CanonicalBuildingV1 | null) =>
-      setConfirmed(document ? { origin, document } : null),
-    [origin]
-  )
   const [read, setRead] = useState<
     | 'idle'
     | 'loading'
@@ -95,11 +100,19 @@ const EnergyBuildingCreationPage = () => {
   const { controller, draft } = useCreationDraft(
     canonical?.building_key ?? null
   )
-  const navigation = useCreationNavigation(canonical?.building_key ?? null)
+  const lookupScope = useMemo(
+    () => ({ origin, controller, status }),
+    [origin, controller, status]
+  )
+  const mapFeatures = useRef(features)
+  mapFeatures.current = features
+  const live = useRef({ origin, controller, status, canonical })
+  live.current = { origin, controller, status, canonical }
   const publicSelection = useRef(new CanonicalSelectionLane())
   const selectionIntent = useRef(0)
   const previousSelection = useRef<MapGeoJSONFeature[]>([])
   const observed = useRef<string | null>(null)
+  const lookupControl = useRef<{ retire: () => void }>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const href = useAppRouteHrefBuilder()
   const navigate = useNavigate()
@@ -118,95 +131,169 @@ const EnergyBuildingCreationPage = () => {
           buildingApplicable ? 'visible' : 'none'
         )
   }, [registered, buildingApplicable, setLayout])
-  const confirmCandidate = useCallback(
-    async (key: string) => {
-      setSelectionExpanded(true)
-      setRead('loading')
-      setCanonical(null)
-      setOverview(false)
-      setActive(null)
-      setDetails(false)
-      if (!origin) {
-        setRead('unavailable')
-        return
-      }
-      const result = await publicSelection.current.select({
-        origin,
-        buildingKey: key,
-      })
-      if (result.status === 'stale') return
-      if (result.status === 'confirmed') {
-        setCanonical(result.canonical)
-        setRead('confirmed')
-      } else
-        setRead(
-          ['invalid', 'ambiguous', 'missing', 'network', 'contract'].includes(
-            result.error.kind
-          )
-            ? (result.error.kind as 'invalid')
-            : 'unavailable'
-        )
-      setSidebar(true)
-    },
-    [origin, setSidebar, setCanonical]
+  const candidate = creationCandidate(features)
+  const mapSignature = (selected: MapGeoJSONFeature[]) => {
+    const value = creationCandidate(selected)
+    return JSON.stringify([
+      value.kind,
+      value.kind === 'candidate' ? value.key : null,
+    ])
+  }
+  const restoreSelection = useCallback(() => {
+    const accepted = [
+      ...mapFeatures.current.filter(
+        (feature) => !isEnergymapBuildingFeature(feature)
+      ),
+      ...previousSelection.current.filter(isEnergymapBuildingFeature),
+    ]
+    observed.current = mapSignature(accepted)
+    setFeatures(accepted)
+  }, [setFeatures])
+  const invalidateSelection = useCallback(() => {
+    selectionIntent.current++
+    publicSelection.current.clear()
+  }, [])
+  const navigation = useCreationNavigation(
+    canonical?.building_key ?? null,
+    () => {
+      invalidateSelection()
+      setRead(live.current.canonical ? 'confirmed' : 'idle')
+    }
   )
+  const requestSelection = async ({
+    key,
+    selected,
+    lookup,
+    current = () => true,
+  }: {
+    key: string
+    selected?: MapGeoJSONFeature[]
+    lookup?: BuildingResult
+    current?: () => boolean
+  }) => {
+    invalidateSelection()
+    navigation.cancel()
+    const intent = selectionIntent.current
+    const scope = live.current
+    const applicable = () =>
+      current() &&
+      intent === selectionIntent.current &&
+      live.current.origin === scope.origin &&
+      live.current.controller === scope.controller &&
+      live.current.status === scope.status
+    setRead('loading')
+    if (!origin || status === 'loading') {
+      setRead('unavailable')
+      restoreSelection()
+      return
+    }
+    const result = await publicSelection.current.select({
+      origin,
+      buildingKey: key,
+    })
+    if (!applicable() || result.status === 'stale') return
+    if (result.status === 'error') {
+      switch (result.error.kind) {
+        case 'invalid':
+        case 'ambiguous':
+        case 'missing':
+        case 'network':
+        case 'contract':
+          setRead(result.error.kind)
+          break
+        default:
+          setRead('unavailable')
+      }
+      restoreSelection()
+      setSidebar(true)
+      return
+    }
+    const accept = () => {
+      if (!applicable()) return
+      const same = live.current.canonical?.building_key === key
+      const snapshot = [
+        ...mapFeatures.current.filter(
+          (feature) => !isEnergymapBuildingFeature(feature)
+        ),
+        ...(selected?.filter(isEnergymapBuildingFeature) ?? []),
+      ]
+      previousSelection.current = snapshot
+      observed.current = mapSignature(snapshot)
+      setFeatures(snapshot)
+      setConfirmed({ origin, document: result.canonical, candidate: lookup })
+      setRead('confirmed')
+      if (!same) {
+        setSelectionExpanded(true)
+        setOverview(false)
+        setActive(null)
+        setDetails(false)
+      }
+      setSidebar(true)
+    }
+    if (scope.canonical?.building_key === key) accept()
+    else if (!(await navigation.run(accept, applicable)) && applicable()) {
+      setRead(scope.canonical ? 'confirmed' : 'idle')
+      restoreSelection()
+    }
+  }
   useEffect(() => {
     if (canonical && controller) controller.confirm(canonical)
   }, [canonical, controller])
-  const candidate = creationCandidate(features)
-  const signature = JSON.stringify([
-    origin,
-    candidate.kind,
-    candidate.kind === 'candidate' ? candidate.key : null,
-  ])
   useEffect(() => {
+    invalidateSelection()
+    navigation.cancel()
+    setRead(canonical ? 'confirmed' : 'idle')
+    // An initial public map intent survives session loading. Its old read is
+    // retired above and must be reconsidered once the current scope is ready.
+    if (!canonical) observed.current = null
+    return invalidateSelection
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [origin, controller, status])
+  const signature = mapSignature(features)
+  useEffect(() => {
+    if (status === 'loading') return
     if (observed.current === signature) return
     observed.current = signature
-    const intentGeneration = ++selectionIntent.current
-    if (
-      candidate.kind === 'candidate' &&
-      candidate.key === canonical?.building_key
-    ) {
-      previousSelection.current = features
-      return
-    }
-    void navigation
-      .run(() => {
-        if (intentGeneration !== selectionIntent.current) return
-        previousSelection.current = features
-        if (candidate.kind === 'candidate') void confirmCandidate(candidate.key)
-        else {
-          publicSelection.current.clear()
-          setCanonical(null)
-          setRead(candidate.kind === 'empty' ? 'idle' : candidate.kind)
+    invalidateSelection()
+    navigation.cancel()
+    setRead(canonical ? 'confirmed' : 'idle')
+    lookupControl.current?.retire()
+    if (candidate.kind === 'candidate') {
+      if (canonical) restoreSelection()
+      void requestSelection({ key: candidate.key, selected: features })
+    } else if (candidate.kind !== 'empty') {
+      setRead(candidate.kind)
+      restoreSelection()
+    } else if (canonical) {
+      const intent = selectionIntent.current
+      const scope = live.current
+      const applicable = () =>
+        intent === selectionIntent.current &&
+        live.current.controller === scope.controller &&
+        live.current.origin === scope.origin &&
+        live.current.status === scope.status
+      void navigation
+        .run(() => {
+          previousSelection.current = features
+          setConfirmed(null)
+          setRead('idle')
           setOverview(false)
           setActive(null)
-        }
-      })
-      .then(() => {
-        if (intentGeneration !== selectionIntent.current) return
-        // A rejected intent restores the active public highlight, never retargets edits.
-        if (previousSelection.current !== features) {
-          const prior = creationCandidate(previousSelection.current)
-          observed.current = JSON.stringify([
-            origin,
-            prior.kind,
-            prior.kind === 'candidate' ? prior.key : null,
-          ])
-          setFeatures(previousSelection.current)
-        }
-      })
-  }, [
-    signature,
-    origin,
-    features,
-    candidate,
+          setDetails(false)
+        }, applicable)
+        .then((accepted) => {
+          if (!accepted && applicable()) restoreSelection()
+        })
+    }
+    // Readiness can retire an initial read without changing the public polygon.
+    // Programmatic restoration is observed above and is not another intent.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signature, origin, controller, status])
+  useSelectionMap({
     canonical,
-    navigation,
-    confirmCandidate,
-    setFeatures,
-    setCanonical,
-  ])
+    candidate: confirmed?.candidate,
+    revision: features,
+  })
   useEffect(() => {
     if (status !== 'authenticated') {
       setOverview(false)
@@ -215,11 +302,8 @@ const EnergyBuildingCreationPage = () => {
   }, [status])
   useEffect(() => {
     heading.current?.focus()
-    const lane = publicSelection.current
-    return () => {
-      lane.clear()
-    }
-  }, [])
+    return invalidateSelection
+  }, [invalidateSelection])
   const showMap = () => setSidebar(false)
   const selectionBody = (
     <>
@@ -229,9 +313,18 @@ const EnergyBuildingCreationPage = () => {
       <Button ref={setMapAnchor} onClick={showMap}>
         <Copy name="select_map" />
       </Button>
-      <Box component="p" sx={{ color: '#555' }}>
-        <Copy name="lookup_unavailable" />
-      </Box>
+      <BuildingLookup
+        ref={lookupControl}
+        scope={lookupScope}
+        onInvalidate={() => {
+          invalidateSelection()
+          navigation.cancel()
+          setRead(canonical ? 'confirmed' : 'idle')
+        }}
+        onChoose={(lookup, current) =>
+          requestSelection({ key: lookup.building_key, lookup, current })
+        }
+      />
       {read === 'loading' && (
         <Box role="status">
           <Copy name="loading" />
@@ -240,19 +333,15 @@ const EnergyBuildingCreationPage = () => {
       {!['idle', 'loading', 'confirmed'].includes(read) && (
         <Box role="alert">
           <Copy name={`error.${read}`} />
-          <Button
-            onClick={() => {
-              if (candidate.kind === 'candidate')
-                void confirmCandidate(candidate.key)
-            }}
-            disabled={candidate.kind !== 'candidate'}
-          >
-            <Copy name="retry" />
-          </Button>
         </Box>
       )}
       {canonical && (
         <>
+          {!selectionLocation(canonical, confirmed?.candidate) && (
+            <Box role="status">
+              <Copy name="lookup.no_focus" />
+            </Box>
+          )}
           <Box
             sx={{
               border: '0.5px solid #0e6145',
