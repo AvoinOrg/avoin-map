@@ -232,3 +232,35 @@ it('sanitizes provider/network errors and refuses invalid origins', async () => 
   ])
     expect(() => resolveBuildingApiOrigin(origin)).toThrow('configuration')
 })
+it('shares v5 whole-key URL and exact accepted-result validation with the writer', async () => {
+  const { ownerBuildingUrl, validateOwnerResult } = await import('./client')
+  const { default: v5 } = await import('./__fixtures__/personal-v5.json')
+  const o = options(),
+    value = v5.owner_read
+  const tag = `"ub1:${value.saved_id}:${value.revision}"`
+  o.fetch.mockResolvedValue(reply(value, tag))
+  const accepted = await fetchSavedBuilding({
+    ...o,
+    buildingKey: value.building_key,
+    personalSchemaVersion: 5,
+  })
+  expect(accepted).toEqual(
+    validateOwnerResult({ value, etag: tag, buildingKey: value.building_key })
+  )
+  expect(o.fetch.mock.calls[0][0]).toBe(
+    ownerBuildingUrl({ origin: o.origin, buildingKey: value.building_key })
+  )
+  expect(ownerBuildingUrl({ origin: o.origin, buildingKey: '..' })).toBe(
+    '/api/energy/saved-building?building_key=..&personal_schema_version=5'
+  )
+  expect(
+    ownerBuildingUrl({ origin: o.origin, buildingKey: 'a/b%?é' })
+  ).toContain('/a%2Fb%25%3F%C3%A9?personal_schema_version=5')
+  expect(() =>
+    validateOwnerResult({
+      value,
+      etag: 'W/' + tag,
+      buildingKey: value.building_key,
+    })
+  ).toThrow()
+})

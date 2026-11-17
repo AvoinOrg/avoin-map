@@ -48,7 +48,7 @@ export const projectSystemsCopy = ({
       })
   }
   if (
-    document.schema_version === 3 &&
+    (document.schema_version === 3 || document.schema_version === 5) &&
     Object.hasOwn(document.scenario_inputs, 'systems')
   ) {
     const systems = SystemsSchema.nullable().parse(
@@ -61,7 +61,8 @@ export const projectSystemsCopy = ({
           ...(destination.values[SYSTEMS_PATH]?.heating?.sources ?? []).map(
             (source) => source.source_id
           ),
-          ...(destination.baseline?.document.schema_version === 3
+          ...(destination.baseline?.document.schema_version === 3 ||
+          destination.baseline?.document.schema_version === 5
             ? (destination.baseline.document.scenario_inputs.systems?.heating
                 ?.sources ?? [])
             : []

@@ -15,6 +15,7 @@ Object.defineProperty(globalThis, 'crypto', {
   configurable: true,
 })
 jest.mock('../../savedBuildings/client', () => ({
+  ...jest.requireActual('../../savedBuildings/client'),
   fetchSavedBuilding: jest.fn(),
 }))
 jest.mock('#/common/auth/client', () => ({
@@ -57,7 +58,6 @@ const setup = async (pristine = false) => {
     validate: () => [],
     render: () => null,
   })
-  jest.spyOn(controller.representation, 'resolve').mockResolvedValue(3)
   jest.mocked(fetchSavedBuilding).mockResolvedValue({
     document: parseSavedBuilding({
       value: examples.owner_read,
@@ -139,7 +139,7 @@ test.each([
   'sibling',
   'reset',
   'discard',
-  'save',
+  'owner-refresh',
   'scope',
   'unmount',
   'cancel',
@@ -173,7 +173,13 @@ test.each([
   if (action === 'reset') controller.resetSection({ key, section: 'systems' })
   if (action === 'discard')
     controller.discardSectionEdits({ key, section: 'systems' })
-  if (action === 'save') await controller.loadBaseline(key)
+  if (action === 'owner-refresh') {
+    const baseline = controller.get(key)!.baseline!
+    jest
+      .mocked(fetchSavedBuilding)
+      .mockResolvedValueOnce(structuredClone(baseline))
+    await controller.loadBaseline(key)
+  }
   if (action === 'scope') scope.clear()
   if (action === 'unmount') disconnect()
   if (action === 'cancel') session.cancel()

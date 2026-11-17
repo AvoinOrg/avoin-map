@@ -1,3 +1,4 @@
+import { SavedUtilitiesInputs } from './savedBuildings/SavedUtilitiesInputs'
 import { SavedSystemsInputs } from './savedBuildings/SavedSystemsInputs'
 import React from 'react'
 import { useTranslate, useTolgee } from '@tolgee/react'
@@ -312,7 +313,14 @@ const SavedBuildingDetailView = ({ document }: { document: SavedBuilding }) => {
       </Section>
       <Section title="assumptions">
         <BuildingDetailRows rows={[view.resident, ...view.personal]} />
-        {document.schema_version === 3 && <SavedSystemsInputs document={document} />}
+        {document.schema_version === 5 && (
+          <SavedUtilitiesInputs
+            utilities={document.scenario_inputs.utilities}
+          />
+        )}
+        {(document.schema_version === 3 || document.schema_version === 5) && (
+          <SavedSystemsInputs document={document} />
+        )}
         <Box component="p">
           <Copy name={`resident.${view.resident.presence}`} />
         </Box>

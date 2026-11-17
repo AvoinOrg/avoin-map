@@ -151,14 +151,13 @@ a new trusted session starts from fresh owner reads and conditional safety.
 ## Transport and verification
 
 Personal detail/list/mutations share a session/API-scoped representation policy.
-Verified closed HVAC discovery envelope 2 with the reviewed capability and content
-pin selects `personal_schema_version=3`. A positive older-service 404 retains v2;
-unknown/incompatible envelopes fail closed. A transient outage is unavailable
-before negotiation and never downgrades known v3. Compatible v3 list/detail readers
-precede writes; cache identities and mutation refresh include the version.
-Canonical/base remains v1. Query/read identities include the representation
-version. v1 parsers/legacy reads remain intact, and no lossy v1 write retry exists.
-Existing stored v1 is promoted only by an explicit conditional v2 mutation.
+Private reads select `personal_schema_version=5` and writes use `schema_version:5`,
+independently of HVAC catalog availability. Catalog failures affect HVAC choices,
+never the selected private representation. Unsupported responses fail closed;
+there is no lower-version write fallback. Cache identities and mutation refresh
+include the version. Canonical/base remains v1, and legacy DTO parsers remain
+intact. Historical stored documents are promoted only by an explicit conditional
+v5 mutation; viewing and selection never write saved state.
 Purpose discovery validates the adopted seven-code catalog pin, uses actual
 localized labels and no-store, and has an explicit retryable unavailable state.
 Catalog outage does not block unrelated sparse writes or reset.
@@ -178,9 +177,10 @@ synthetic sessions/introspection/canonical fixtures are not real Zitadel or live
 source/owner/deployed durability acceptance. Ordinary-user deployed cases stay
 with F107.3.2/F107.9. No extra product save control exists for adapter testing.
 
-Both named probes require a doctor-verified disposable reviewed-v2 runtime.
-Canonical reads stay v1; personal reads/writes and conditional DELETE cleanup
-explicitly select v2. Independent PUT/PATCH bodies include `schema_version: 2`.
+Both named probes require a doctor-verified disposable reviewed-v2 runtime and
+pin their controller representation to v2 inside the test module. Canonical
+reads stay v1; personal reads/writes and conditional DELETE cleanup explicitly
+select v2. Independent PUT/PATCH bodies include `schema_version: 2`.
 Cleanup is limited to the manifest's synthetic owners/keys (plus the designated
 `delayed-building` uncertainty fixture), asserts DELETE 204 and a fresh GET 404,
 and runs on completion/failure so both checks can be repeated. The test-only raw
@@ -210,8 +210,10 @@ catalog outage after v3 was established. New choices require selectable discover
 entries. Reorder/primary switches preserve UUIDs; replacements and re-additions
 allocate new identities and discard the removed source's answers.
 
-A separate guarded v3 persistence probe uses `.dev/energy-hvac-v3-runtime.json`
-and refuses normal port 6903, an unreviewed commit or a non-disposable target:
+A separate guarded v3 persistence probe pins its controller representation to
+v3, explicitly loads the reviewed HVAC catalog, uses
+`.dev/energy-hvac-v3-runtime.json`, and refuses normal port 6903, an unreviewed
+commit or a non-disposable target:
 
 ```sh
 yarn test --runInBand --runTestsByPath src/applets/energy/common/buildingCreation/systems/integration.test.ts

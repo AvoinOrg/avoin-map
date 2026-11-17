@@ -17,6 +17,15 @@ jest.mock('#/common/auth/client', () => ({
   getAuthAccessTokenForSession: jest.fn(),
 }))
 let stored = structuredClone(examples.owner_read)
+// Keep this existing transport regression suite pinned to its frozen v3 service.
+// Production v5 selection/catalog independence is covered by representation/utilities tests.
+jest.mock('../../savedBuildings/representation', () => {
+  const actual = jest.requireActual('../../savedBuildings/representation')
+  return {
+    ...actual,
+    PERSONAL_SCHEMA_VERSION: 3,
+  }
+})
 const scopes: SavedBuildingsScope[] = []
 const response = () =>
   new Response(JSON.stringify(stored), {
@@ -49,6 +58,7 @@ const setup = async () => {
     validate: () => [],
     render: () => null,
   })
+  await controller.loadHvacCatalog()
   controller.confirm(stored.base!)
   await controller.loadBaseline(stored.building_key)
   return { controller, key: stored.building_key }
@@ -333,11 +343,11 @@ test('retained historical destination choices remain valid; copied heating UUIDs
   ).toBe(false)
 })
 
-test('an incompatible discovery retry gates all subsequent writes until read recovery', async () => {
+test('catalog loss retains the owner baseline and existing structured answers', async () => {
   const { controller, key } = await setup()
   global.fetch = jest.fn(async () => new Response('{}', { status: 404 }))
   await controller.loadHvacCatalog()
-  expect(controller.get(key)?.baselineStatus).toBe('unavailable')
+  expect(controller.get(key)?.baselineStatus).toBe('present')
   expect(
     sectionStatus(controller.get(key)!, controller.registration('systems'))
       .canSave

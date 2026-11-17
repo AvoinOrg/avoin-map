@@ -22,6 +22,15 @@ import { getAuthAccessTokenForSession } from '#/common/auth/client'
 jest.mock('#/common/auth/client', () => ({
   getAuthAccessTokenForSession: jest.fn(),
 }))
+// This disposable integration probe remains pinned to its frozen v2 backend.
+// Production selects v5; the controller pin keeps reads, writes and cleanup aligned.
+jest.mock('../savedBuildings/representation', () => {
+  const actual = jest.requireActual('../savedBuildings/representation')
+  return {
+    ...actual,
+    PERSONAL_SCHEMA_VERSION: 2,
+  }
+})
 
 type Runtime = {
   origin: string

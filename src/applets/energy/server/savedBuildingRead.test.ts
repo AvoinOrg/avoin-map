@@ -217,7 +217,7 @@ it('marks bridge transport failure after write dispatch as uncertain rather than
     await new Promise<void>((done) => server.close(() => done()))
   }
 })
-it.each([2, 3])(
+it.each([2, 3, 5])(
   'forwards selected personal v%s without widening canonical queries',
   async (version) => {
     let observed = ''

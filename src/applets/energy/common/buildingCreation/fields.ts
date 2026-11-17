@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { UtilitiesSchema, RenovationsSchema } from '../savedBuildings/utilities'
 import { SystemsSchema } from '../savedBuildings/hvac'
 import {
   immutableValue,
@@ -24,6 +25,8 @@ const text = (max: number, multiline = false) =>
 const quantity = (max: number) => z.number().finite().min(0).max(max)
 const code = text(16)
 export const writeFields = {
+  'scenario_inputs.utilities': UtilitiesSchema.nullable(),
+  'scenario_inputs.renovations': RenovationsSchema.nullable(),
   'scenario_inputs.systems': SystemsSchema.nullable(),
   display_name: text(120).nullable(),
   'overrides.address_fin': text(300).nullable(),
@@ -99,6 +102,18 @@ export const validateValues = (
     if (!isWritablePath(path)) throw new Error('Unsupported personal field')
     if (
       !writeFields[path].safeParse(value).success ||
+      (path === 'scenario_inputs.utilities' &&
+        value != null &&
+        typeof value === 'object' &&
+        ['electricity', 'water'].some((group) => {
+          const observation = (
+            value as Record<string, { calendar_year?: number | null } | null>
+          )[group]
+          return (
+            observation?.calendar_year != null &&
+            observation.calendar_year >= year
+          )
+        })) ||
       (path === 'overrides.construction_year' &&
         typeof value === 'number' &&
         value > year + 5) ||

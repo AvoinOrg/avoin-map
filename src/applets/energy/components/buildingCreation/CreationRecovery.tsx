@@ -1,3 +1,5 @@
+import { UtilitiesCopy } from './UtilitiesCopy'
+import { UTILITIES_PATH } from 'applets/energy/common/savedBuildings/utilities'
 import { Box } from '#/common/style/theme'
 import { Button } from '#/components/common/Button'
 import { useCreationDraft } from 'applets/energy/common/buildingCreation/CreationProvider'
@@ -44,6 +46,9 @@ export const CreationRecovery = ({ buildingKey }: { buildingKey: string }) => {
             <>
               <Box component="p">
                 <Copy name="reconcile_notice" />
+                {dirtyPaths(draft).includes(UTILITIES_PATH) && (
+                  <UtilitiesCopy name="reconcile_notice" />
+                )}
               </Box>
               <Button
                 onClick={() =>

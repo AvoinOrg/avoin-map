@@ -174,7 +174,8 @@ export const invalidSystemsControls = ({
   const systems = values[SYSTEMS_PATH]
   if (!systems) return []
   const old =
-    entry.baseline?.document.schema_version === 3
+    entry.baseline?.document.schema_version === 3 ||
+    entry.baseline?.document.schema_version === 5
       ? entry.baseline.document.scenario_inputs.systems
       : null
   const errors: SystemsControl[] = []
@@ -223,7 +224,8 @@ export const validateSystems = (
 export const systemsCompletion = (entry: DraftEntry) => {
   const required = ['overrides.floor_area', 'overrides.heating_method'] as const
   if (
-    entry.baseline?.document.schema_version === 3 &&
+    (entry.baseline?.document.schema_version === 3 ||
+      entry.baseline?.document.schema_version === 5) &&
     !dirtyPaths(entry, required).length
   )
     return entry.baseline.document.input_status.systems

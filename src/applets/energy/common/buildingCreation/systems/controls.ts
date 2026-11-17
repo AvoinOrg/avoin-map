@@ -1,4 +1,10 @@
 import {
+  UTILITIES_PATH,
+  UTILITY_FIELDS,
+  utilityControl,
+  type UtilitiesControl,
+} from '../../savedBuildings/utilities'
+import {
   SYSTEMS_PATH,
   type Systems,
   type QUANTITY_KEYS,
@@ -11,9 +17,13 @@ export type SystemsControl =
   | `${typeof SYSTEMS_PATH}:primary`
   | `${typeof SYSTEMS_PATH}:cooling`
   | `${typeof SYSTEMS_PATH}:ventilation`
-export type ControlKey = WritablePath | SystemsControl
+export type ControlKey = WritablePath | SystemsControl | UtilitiesControl
 export const controlOwner = (key: ControlKey): WritablePath =>
-  key.startsWith(SYSTEMS_PATH + ':') ? SYSTEMS_PATH : (key as WritablePath)
+  key.startsWith(UTILITIES_PATH + '.')
+    ? UTILITIES_PATH
+    : key.startsWith(SYSTEMS_PATH + ':')
+      ? SYSTEMS_PATH
+      : (key as WritablePath)
 export const shareControl = (id: string): SystemsControl =>
   `${SYSTEMS_PATH}:share:${id}`
 export const sourceControl = (id: string): SystemsControl =>
@@ -52,4 +62,18 @@ export const submittedControl = ({
   if (parts[0] === 'heating' && parts[1] === 'primary_source_id')
     return `${SYSTEMS_PATH}:primary`
   return null
+}
+
+export const submittedUtilityControl = (
+  location: unknown[]
+): UtilitiesControl | null => {
+  const path = location
+    .filter(
+      (part) => typeof part === 'string' && part !== 'body' && part !== 'set'
+    )
+    .join('.')
+  return (
+    UTILITY_FIELDS.map(utilityControl).find((control) => control === path) ??
+    null
+  )
 }

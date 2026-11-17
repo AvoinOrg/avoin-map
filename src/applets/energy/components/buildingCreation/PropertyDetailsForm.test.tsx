@@ -3,6 +3,17 @@ jest.mock('applets/energy/common/savedBuildings/hvacCatalog', () => ({
   ...jest.requireActual('applets/energy/common/savedBuildings/hvacCatalog'),
   fetchHvacCatalog: jest.fn(async () => null),
 }))
+// Preserve the v2 request/response contract of these historical regressions.
+// Production v5 selection is covered by representation/utilities tests.
+jest.mock('applets/energy/common/savedBuildings/representation', () => {
+  const actual = jest.requireActual(
+    'applets/energy/common/savedBuildings/representation'
+  )
+  return {
+    ...actual,
+    PERSONAL_SCHEMA_VERSION: 2,
+  }
+})
 import { SavedBuildingError } from 'applets/energy/common/savedBuildings/errors'
 import { fetchSavedBuilding } from 'applets/energy/common/savedBuildings/client'
 import '@testing-library/jest-dom'
@@ -27,6 +38,7 @@ import { PropertyDetailsForm } from './PropertyDetailsForm'
 let mockController: CreationController
 let mockKey: string
 jest.mock('applets/energy/common/savedBuildings/client', () => ({
+  ...jest.requireActual('applets/energy/common/savedBuildings/client'),
   fetchSavedBuilding: jest.fn(),
 }))
 jest.mock('#/common/auth/client', () => ({
@@ -111,7 +123,9 @@ const setup = async ({ loadBaseline = true } = {}) => {
 }
 const originalFetch = global.fetch
 beforeEach(() => {
-  jest.mocked(fetchSavedBuilding).mockRejectedValue(new SavedBuildingError('not-found'))
+  jest
+    .mocked(fetchSavedBuilding)
+    .mockRejectedValue(new SavedBuildingError('not-found'))
 })
 afterEach(() => {
   global.fetch = originalFetch
@@ -256,7 +270,9 @@ test('baseline service errors expose an in-form retry and retain personal edits 
 test('clearing a name during initial loading stays visibly unsaved and the explicit save clears the stored name', async () => {
   const document = personalV2SavedBuilding()
   document.display_name = 'Personal home'
-  let finishRead!: (value: Awaited<ReturnType<typeof fetchSavedBuilding>>) => void
+  let finishRead!: (
+    value: Awaited<ReturnType<typeof fetchSavedBuilding>>
+  ) => void
   jest.mocked(fetchSavedBuilding).mockReturnValue(
     new Promise((resolve) => {
       finishRead = resolve
@@ -268,7 +284,9 @@ test('clearing a name during initial loading stays visibly unsaved and the expli
   fireEvent.change(name, { target: { value: 'a' } })
   fireEvent.change(name, { target: { value: '' } })
   expect(name).toHaveValue('')
-  expect(screen.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  expect(
+    screen.getByRole('button', { name: 'Save', exact: true })
+  ).toBeDisabled()
   await act(async () => {
     finishRead({
       document,
@@ -278,7 +296,9 @@ test('clearing a name during initial loading stays visibly unsaved and the expli
   expect(name).toHaveValue('')
   expect(screen.getByText('Unsaved changes', { exact: true })).toBeVisible()
   expect(screen.queryByText('Saved', { exact: true })).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
+  expect(
+    screen.getByRole('button', { name: 'Save', exact: true })
+  ).toBeEnabled()
   const saved = {
     ...document,
     display_name: null,
@@ -306,7 +326,9 @@ test('clearing a name during initial loading stays visibly unsaved and the expli
   })
   expect(name).toHaveValue('')
   expect(screen.getByText('Saved', { exact: true })).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  expect(
+    screen.getByRole('button', { name: 'Save', exact: true })
+  ).toBeDisabled()
   act(() => scope.clear())
 })
 
@@ -336,6 +358,8 @@ test('a semantically clean name buffer follows the refreshed baseline visibly an
   await act(async () => mockController.loadBaseline(mockKey))
   expect(name).toHaveValue(refreshed.display_name)
   expect(screen.getByText('Saved', { exact: true })).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  expect(
+    screen.getByRole('button', { name: 'Save', exact: true })
+  ).toBeDisabled()
   act(() => scope.clear())
 })

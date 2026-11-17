@@ -1,0 +1,71 @@
+/** @jest-environment node */
+import { parseSavedBuilding, parseSavedBuildingPage } from './contract'
+import { UtilitiesSchema } from './utilities'
+import examples from './__fixtures__/personal-v5.json'
+import { utilityDocument } from './__fixtures__/utilities'
+
+it('parses reviewed backend owner/list v5 with HVAC and renovations intact', () => {
+  const result = parseSavedBuilding({
+    value: examples.owner_read,
+    buildingKey: examples.owner_read.building_key,
+  })
+  expect(result).toEqual(examples.owner_read)
+  expect(parseSavedBuildingPage(examples.summary_page)).toEqual(
+    examples.summary_page
+  )
+  for (const version of [1, 2, 3, 4, 5]) {
+    const value = { ...examples.owner_read, document_schema_version: version }
+    expect(
+      parseSavedBuilding({ value, buildingKey: value.building_key })
+        .schema_version
+    ).toBe(5)
+  }
+})
+it.each([
+  undefined,
+  null,
+  {},
+  { electricity: null },
+  { water: {} },
+  { electricity: { grid_import_kwh: 0 } },
+  { water: { calendar_year: 9999 } },
+])('retains sparse state %j without normalizing reads', (utilities) => {
+  const value = utilityDocument(utilities)
+  expect(
+    parseSavedBuilding({ value, buildingKey: value.building_key })
+  ).toEqual(value)
+})
+it.each([
+  { electricity: { grid_import_kwh: '0' } },
+  { water: { supplied_volume_m3: false } },
+  { electricity: { grid_import_kwh: -1 } },
+  { electricity: { grid_import_kwh: Infinity } },
+  { electricity: { calendar_year: 0 } },
+  { water: { calendar_year: 1.1 } },
+  { meter: 'x' },
+])('rejects closed or invalid utility payload %j', (value) =>
+  expect(UtilitiesSchema.safeParse(value).success).toBe(false)
+)
+it.each([
+  'projection',
+  'source',
+  'dependencies',
+  'availability',
+  'override',
+  'new-version',
+  'renovations',
+])('fails closed on incoherent %s', (kind) => {
+  const value = utilityDocument(null)
+  const path = 'scenario_inputs.utilities.water.calendar_year'
+  if (kind === 'projection') value.effective.scenario_inputs.utilities = {}
+  if (kind === 'source') value.field_provenance[path].source = 'certificate'
+  if (kind === 'dependencies') value.field_provenance[path].dependencies = []
+  if (kind === 'availability')
+    value.source_availability[path].status = 'available'
+  if (kind === 'override') value.field_provenance[path].is_override = false
+  if (kind === 'new-version') value.schema_version = 6
+  if (kind === 'renovations') value.scenario_inputs.renovations.meter = 1
+  expect(() =>
+    parseSavedBuilding({ value, buildingKey: value.building_key })
+  ).toThrow()
+})

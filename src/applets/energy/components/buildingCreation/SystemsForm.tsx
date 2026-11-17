@@ -177,7 +177,6 @@ export const SystemsForm = ({
   const systems = draft.values[SYSTEMS_PATH]
   const sources = systems?.heating?.sources ?? []
   const capability = controller.representation
-  const structuredAvailable = capability.version === 3 && !capability.blocked
   const change = (next: Systems) =>
     controller.editSection({
       key: buildingKey,
@@ -495,7 +494,6 @@ export const SystemsForm = ({
           ariaInvalid={!!error(control)}
           ariaDescribedby={`systems-${group}-state${error(control) ? ` error-${control}` : ''}`}
           placeholder={<SystemsCopy name="select" />}
-          disabled={!structuredAvailable}
           onChange={(event) => {
             const codes = event.target.value,
               next = current()
@@ -535,7 +533,6 @@ export const SystemsForm = ({
             <Button
               key={action}
               type="button"
-              disabled={!structuredAvailable}
               aria-label={`${t('systems.' + group)}: ${t('systems.' + action)}`}
               onClick={() => {
                 const next = { ...current() }
@@ -656,7 +653,7 @@ export const SystemsForm = ({
       data-testid="energy-systems-form"
       onSubmit={(event) => {
         event.preventDefault()
-        if (status.canSave && !capability.blocked) void save()
+        if (status.canSave) void save()
       }}
       sx={{
         bgcolor: '#f4f4f4',
@@ -747,10 +744,7 @@ export const SystemsForm = ({
             </Button>
           </Box>
         )}
-        <fieldset
-          disabled={!structuredAvailable}
-          style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}
-        >
+        <fieldset style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
           <Group name="heating" disclaimer>
             <Box sx={{ display: 'flex', alignItems: 'end' }}>
               <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -914,7 +908,6 @@ export const SystemsForm = ({
                 <Box key={key} sx={{ my: 4 }}>
                   <SwitchWithLabel
                     checked={value === true}
-                    disabled={!structuredAvailable}
                     onChange={(_event, checked) => setEquipment(checked)}
                     ariaLabel={t('systems.equipment.' + key)}
                     inputProps={{
@@ -1056,7 +1049,7 @@ export const SystemsForm = ({
           </Button>
           <Button
             type="submit"
-            disabled={!status.canSave || capability.blocked}
+            disabled={!status.canSave}
             variant="contained"
             sx={{ bgcolor: '#bce9b4', color: '#111' }}
           >

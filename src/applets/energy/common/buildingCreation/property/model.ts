@@ -1,9 +1,6 @@
 import type { DraftEntry } from '../controller'
 import { createPreview, dirtyPaths } from '../controller'
-import {
-  type PersonalValues,
-  type WritablePath,
-} from '../fields'
+import { type PersonalValues, type WritablePath } from '../fields'
 import { PROPERTY_REQUIRED_PATHS } from 'applets/energy/common/savedBuildings/schema'
 import type { PurposeCatalog } from './catalog'
 
@@ -45,8 +42,11 @@ export const propertyCompletion = (
     (path) => path.replace('details.', 'overrides.') as WritablePath
   )
   if (
-    entry.baseline && entry.baseline.document.schema_version !== 1 &&
-    (entry.baseline.document.schema_version === 3 || catalog) &&
+    entry.baseline &&
+    entry.baseline.document.schema_version !== 1 &&
+    (entry.baseline.document.schema_version === 3 ||
+      entry.baseline.document.schema_version === 5 ||
+      catalog) &&
     !dirtyPaths(entry, requiredOverrides).length
   )
     return entry.baseline.document.input_status.property

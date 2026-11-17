@@ -9,6 +9,7 @@ import {
   type SavedBuildingErrorKind,
 } from 'applets/energy/common/savedBuildings/errors'
 import type { SavedBuildingSummary } from 'applets/energy/common/savedBuildings/schema'
+import { PERSONAL_SCHEMA_VERSION } from 'applets/energy/common/savedBuildings/representation'
 import { copyReplacesAnswers, projectSystemsCopy } from './copy'
 
 type Ticket = {
@@ -57,8 +58,7 @@ export class SystemsCopySession {
         !!entry &&
         ['absent', 'present'].includes(entry.baselineStatus) &&
         !['pending', 'conflict', 'outcome-unknown'].includes(entry.mutation) &&
-        !!this.controller.registration('systems')?.available &&
-        !this.controller.representation.blocked
+        !!this.controller.registration('systems')?.available
       )
     } catch {
       return false
@@ -117,8 +117,6 @@ export class SystemsCopySession {
       )
     }, 15000)
     try {
-      const version = await this.controller.representation.resolve()
-      if (!this.current(ticket)) return
       const result = await this.controller.scope.read({
         id: `systems-copy:${crypto.randomUUID()}`,
         signal: ticket.abort.signal,
@@ -126,7 +124,7 @@ export class SystemsCopySession {
           fetchSavedBuilding({
             ...options,
             origin: this.controller.origin,
-            personalSchemaVersion: version,
+            personalSchemaVersion: PERSONAL_SCHEMA_VERSION,
             buildingKey: source.building_key,
           }),
       })

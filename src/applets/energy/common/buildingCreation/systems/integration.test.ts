@@ -1,7 +1,6 @@
 /** @jest-environment node */
 // Mutation-bearing proof: exclusively a doctor-owned disposable v3 manifest.
 import fs from 'node:fs'
-import { fetchHvacCatalog } from '../../savedBuildings/hvacCatalog'
 import {
   fetchSavedBuilding,
   fetchSavedBuildingsPage,
@@ -16,6 +15,14 @@ import { getAuthAccessTokenForSession } from '#/common/auth/client'
 jest.mock('#/common/auth/client', () => ({
   getAuthAccessTokenForSession: jest.fn(),
 }))
+// Keep the reviewed disposable HVAC probe internally on personal v3.
+jest.mock('../../savedBuildings/representation', () => {
+  const actual = jest.requireActual('../../savedBuildings/representation')
+  return {
+    ...actual,
+    PERSONAL_SCHEMA_VERSION: 3,
+  }
+})
 const run =
   process.argv.includes('--runTestsByPath') &&
   process.argv.some((arg) => arg.endsWith('systems/integration.test.ts'))
@@ -122,6 +129,8 @@ run(
         validate: () => [],
         render: () => null,
       })
+      await controller.loadHvacCatalog()
+      expect(controller.hvacCatalog).not.toBeNull()
       controller.confirm(
         await fetchCanonicalBuilding({
           origin: runtime.origin,
@@ -133,9 +142,6 @@ run(
       return controller
     }
     try {
-      expect(
-        await fetchHvacCatalog({ origin: runtime.origin, signal })
-      ).not.toBeNull()
       const controller = await setup()
       expect(controller.get(key)?.baselineStatus).toBe('absent')
       controller.editSection({

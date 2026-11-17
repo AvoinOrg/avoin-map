@@ -1,28 +1,10 @@
-import { useEffect, useMemo, useSyncExternalStore } from 'react'
-import { personalRepresentation } from './representation'
+import { useEffect, useMemo } from 'react'
+import { PERSONAL_SCHEMA_VERSION } from './representation'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { fetchSavedBuilding, fetchSavedBuildingsPage } from './client'
 import { useSavedBuildings } from './SavedBuildingsProvider'
 import { SavedBuildingError } from './errors'
 import type { SavedBuildingPage, SavedBuildingSummary } from './schema'
-
-const noop = () => () => {}
-const zero = () => 0
-const usePersonalVersion = (
-  scope: ReturnType<typeof useSavedBuildings>['scope'],
-  origin: string | null
-) => {
-  const policy = scope && origin ? personalRepresentation(scope, origin) : null
-  useSyncExternalStore(
-    policy?.subscribe ?? noop,
-    policy?.getVersion ?? zero,
-    zero
-  )
-  useEffect(() => {
-    if (policy) void policy.resolve().catch(() => {})
-  }, [policy])
-  return policy
-}
 
 export const flattenSavedBuildingPages = (pages: SavedBuildingPage[]) => {
   const positions = new Map<string, number>()
@@ -42,8 +24,7 @@ export const flattenSavedBuildingPages = (pages: SavedBuildingPage[]) => {
 // provider's stable private client; ownership is a separately fenced scope.
 export const useSavedBuilding = (buildingKey: string | null) => {
   const { scope, origin, client, ...context } = useSavedBuildings()
-  const policy = usePersonalVersion(scope, origin)
-  const version = policy?.version
+  const version = PERSONAL_SCHEMA_VERSION
   const queryKey = useMemo(
     () =>
       [
@@ -61,8 +42,6 @@ export const useSavedBuilding = (buildingKey: string | null) => {
       enabled:
         !!scope &&
         !!origin &&
-        version != null &&
-        !policy?.blocked &&
         buildingKey !== null &&
         typeof window !== 'undefined',
       gcTime: 0,
@@ -104,39 +83,19 @@ export const useSavedBuilding = (buildingKey: string | null) => {
     },
     [client, queryKey]
   )
-  const error =
-    policy?.status === 'unavailable' && (version !== 3 || policy.blocked)
-      ? new SavedBuildingError('unavailable')
-      : query.error instanceof SavedBuildingError
-        ? query.error
-        : null
+  const error = query.error instanceof SavedBuildingError ? query.error : null
   const retain =
     !error || error.kind === 'network' || error.kind === 'unavailable'
   return {
     ...context,
     error,
     data: scope && retain ? query.data : undefined,
-    isLoading:
-      !!scope &&
-      !!origin &&
-      query.isPending &&
-      policy?.status !== 'unavailable',
+    isLoading: !!scope && !!origin && query.isPending,
     isRefreshing: query.isFetching,
     configured: !!origin,
     refresh: async () => {
-      if (!scope || !origin || !policy) return
-      const wasBlocked = policy.blocked
-      try {
-        // New or unblocked representations enable their own query. Never
-        // refetch this closure's unresolved/older version after discovery.
-        if ((await policy.resolve(true)) !== version || wasBlocked) return
-      } catch {
-        // The policy publishes unavailable/blocked state and retains owner data.
-        // Refresh is also used by fire-and-forget UI events.
-        return
-      }
+      if (!scope || !origin) return
       await client.cancelQueries({ queryKey, exact: true })
-      if (policy.version !== version || policy.blocked) return
       return query.refetch()
     },
   }
@@ -146,8 +105,7 @@ export const useSavedBuildingsList = ({
   limit = 20,
 }: { limit?: number } = {}) => {
   const { scope, origin, client, ...context } = useSavedBuildings()
-  const policy = usePersonalVersion(scope, origin)
-  const version = policy?.version
+  const version = PERSONAL_SCHEMA_VERSION
   const queryKey = [
     'energy-owner-list',
     scope?.identity,
@@ -158,12 +116,7 @@ export const useSavedBuildingsList = ({
   const query = useInfiniteQuery(
     {
       queryKey,
-      enabled:
-        !!scope &&
-        !!origin &&
-        version != null &&
-        !policy?.blocked &&
-        typeof window !== 'undefined',
+      enabled: !!scope && !!origin && typeof window !== 'undefined',
       initialPageParam: null as string | null,
       queryFn: ({ signal, pageParam }) =>
         scope!.read({
@@ -197,15 +150,8 @@ export const useSavedBuildingsList = ({
       client.getQueryState(queryKey)?.fetchMeta?.fetchMore?.direction ===
         'forward',
     items: flattenSavedBuildingPages(pages),
-    error:
-      policy?.status === 'unavailable' && (version !== 3 || policy.blocked)
-        ? new SavedBuildingError('unavailable')
-        : query.error,
-    isLoading:
-      !!scope &&
-      !!origin &&
-      query.isPending &&
-      policy?.status !== 'unavailable',
+    error: query.error,
+    isLoading: !!scope && !!origin && query.isPending,
     isFetching: query.isFetching,
     next_cursor: pages.at(-1)?.next_cursor ?? null,
     hasNextPage: !!scope && query.hasNextPage,
@@ -214,16 +160,8 @@ export const useSavedBuildingsList = ({
         ? query.fetchNextPage({ cancelRefetch: false })
         : Promise.resolve(),
     refresh: async () => {
-      if (!scope || !origin || !policy) return
-      const wasBlocked = policy.blocked
-      try {
-        if ((await policy.resolve(true)) !== version || wasBlocked) return
-      } catch {
-        // Discovery failures are rendered by the policy, not rejected into UI events.
-        return
-      }
+      if (!scope || !origin) return
       await client.cancelQueries({ queryKey, exact: true })
-      if (policy.version !== version || policy.blocked) return
       client.removeQueries({ queryKey, exact: true })
       return query.refetch()
     },

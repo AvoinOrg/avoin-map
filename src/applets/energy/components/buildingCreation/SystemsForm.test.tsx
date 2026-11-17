@@ -69,6 +69,7 @@ jest.mock('applets/energy/common/savedBuildings/hvacCatalog', () => ({
   fetchHvacCatalog: jest.fn(async () => null),
 }))
 jest.mock('applets/energy/common/savedBuildings/client', () => ({
+  ...jest.requireActual('applets/energy/common/savedBuildings/client'),
   fetchSavedBuilding: jest.fn(async () => {
     const { SavedBuildingError } = jest.requireActual(
       'applets/energy/common/savedBuildings/errors'
@@ -95,7 +96,6 @@ const setup = async () => {
   mockController.confirm(personalV2SavedBuilding().base!)
   mockKey = personalV2SavedBuilding().building_key
   await mockController.loadBaseline(mockKey)
-  mockController.representation.version = 3
   mockController.representation.catalog = HvacCatalogSchema.parse(
     examples.catalog
   )

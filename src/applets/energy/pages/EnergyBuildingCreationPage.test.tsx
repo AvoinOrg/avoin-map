@@ -3,6 +3,17 @@ jest.mock('applets/energy/common/savedBuildings/hvacCatalog', () => ({
   ...jest.requireActual('applets/energy/common/savedBuildings/hvacCatalog'),
   fetchHvacCatalog: jest.fn(async () => null),
 }))
+// Preserve the v2 request/response contract of these historical regressions.
+// Production v5 selection is covered by representation/utilities tests.
+jest.mock('applets/energy/common/savedBuildings/representation', () => {
+  const actual = jest.requireActual(
+    'applets/energy/common/savedBuildings/representation'
+  )
+  return {
+    ...actual,
+    PERSONAL_SCHEMA_VERSION: 2,
+  }
+})
 import React, { useEffect } from 'react'
 import { TextEncoder } from 'node:util'
 import '@testing-library/jest-dom'
@@ -100,6 +111,7 @@ jest.mock('applets/energy/common/buildingCreation/client', () => ({
   fetchCanonicalBuilding: jest.fn(),
 }))
 jest.mock('applets/energy/common/savedBuildings/client', () => ({
+  ...jest.requireActual('applets/energy/common/savedBuildings/client'),
   fetchSavedBuilding: jest.fn(),
 }))
 jest.mock('#/common/auth/client', () => ({
@@ -301,9 +313,10 @@ test.each(['entry-loading', 'interrupted-read'] as const)(
     let finishOld: ((value: typeof canonical) => void) | undefined
     if (scenario === 'interrupted-read')
       jest.mocked(fetchCanonicalBuilding).mockImplementationOnce(
-        () => new Promise((resolve) => {
-          finishOld = resolve
-        })
+        () =>
+          new Promise((resolve) => {
+            finishOld = resolve
+          })
       )
     else mockStatus = 'loading'
     const polygon = feature(canonical.building_key)
@@ -322,7 +335,9 @@ test.each(['entry-loading', 'interrupted-read'] as const)(
       mockStatus = 'authenticated'
       view.rerender(<Harness />)
       await waitFor(() =>
-        expect(screen.getByRole('button', { name: 'Use this building' })).toBeEnabled()
+        expect(
+          screen.getByRole('button', { name: 'Use this building' })
+        ).toBeEnabled()
       )
       const controller = mockController!
       expect(controller.get(canonical.building_key)).toBeDefined()
@@ -719,9 +734,10 @@ const dirtyA = () =>
 test('deselecting the first polygon retires loading and ignores its late confirmation', async () => {
   let finish!: (value: typeof canonical) => void
   jest.mocked(fetchCanonicalBuilding).mockImplementationOnce(
-    () => new Promise((resolve) => {
-      finish = resolve
-    })
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      })
   )
   const view = render(<Harness register />)
   mockMap.selectedFeatures = [feature(canonical.building_key)]
@@ -741,7 +757,9 @@ test('deselecting the first polygon retires loading and ignores its late confirm
   expect(mockMap.selectedFeatures).toEqual([])
   expect(mockController!.get(canonical.building_key)).toBeUndefined()
   expect(fetchSavedBuilding).not.toHaveBeenCalled()
-  expect(screen.queryByRole('button', { name: 'Use this building' })).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'Use this building' })
+  ).not.toBeInTheDocument()
 })
 test('staying after route departure retires B confirmation and preserves dirty A', async () => {
   const view = render(<Harness register />)
@@ -752,9 +770,10 @@ test('staying after route departure retires B confirmation and preserves dirty A
   await search()
   let finish!: (value: typeof canonical) => void
   jest.mocked(fetchCanonicalBuilding).mockImplementationOnce(
-    () => new Promise((resolve) => {
-      finish = resolve
-    })
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      })
   )
   await choose()
   expect(screen.getByText('Confirming building…')).toBeVisible()
@@ -772,7 +791,9 @@ test('staying after route departure retires B confirmation and preserves dirty A
   await act(async () => finish({ ...canonical, building_key: 'B-1' }))
   expect(screen.queryByText('Confirming building…')).not.toBeInTheDocument()
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  expect(screen.getByText(new RegExp(`: ${canonical.building_key}$`))).toBeVisible()
+  expect(
+    screen.getByText(new RegExp(`: ${canonical.building_key}$`))
+  ).toBeVisible()
   expect(controller.get(canonical.building_key)).toBe(entry)
   expect(controller.get('B-1')).toBeUndefined()
   expect(mockMap.selectedFeatures).toEqual([feature(canonical.building_key)])
@@ -1045,7 +1066,11 @@ test('lookup beats an older map confirmation that ignores abort', async () => {
   await act(async () => finish({ ...canonical, building_key: 'C' }))
   expect(mockController!.get('C')).toBeUndefined()
 })
-test.each(['same-session', 'replacement-session', 'replacement-account'] as const)(
+test.each([
+  'same-session',
+  'replacement-session',
+  'replacement-account',
+] as const)(
   '%s fences pending canonical lookup before draft admission',
   async (change) => {
     const view = render(<Harness register />)

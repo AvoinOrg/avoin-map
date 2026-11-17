@@ -29,6 +29,15 @@ import { CreationError } from './client'
 jest.mock('#/common/auth/client', () => ({
   getAuthAccessTokenForSession: jest.fn(),
 }))
+// Keep this existing transport regression suite pinned to its frozen v2 service.
+// Production v5 selection/catalog independence is covered by representation/utilities tests.
+jest.mock('../savedBuildings/representation', () => {
+  const actual = jest.requireActual('../savedBuildings/representation')
+  return {
+    ...actual,
+    PERSONAL_SCHEMA_VERSION: 2,
+  }
+})
 const canonical = () => personalV2SavedBuilding().base!
 const registration = (
   id: SectionRegistration['id'],
@@ -1266,9 +1275,11 @@ test('a clean raw buffer follows a refreshed owner baseline while invalid and di
     raw: '5',
     value: 5,
   })
-  jest.mocked(fetch).mockResolvedValueOnce(
-    accepted({ ...refreshed, 'scenario_inputs.resident_count': 5 }, 3)
-  )
+  jest
+    .mocked(fetch)
+    .mockResolvedValueOnce(
+      accepted({ ...refreshed, 'scenario_inputs.resident_count': 5 }, 3)
+    )
   await controller.saveSection({ key, section: 'property' })
   expect(
     JSON.parse(jest.mocked(fetch).mock.calls.at(-1)![1]!.body as string)

@@ -1,3 +1,9 @@
+import {
+  UtilitiesSchema,
+  RenovationsSchema,
+  UTILITIES_PROVENANCE_PATHS,
+  RENOVATIONS_PROVENANCE_PATHS,
+} from './utilities'
 // Read DTOs from avoin-energy-map-service d0b3451b6c47cb34578411b754a1274af4cf0471
 // src/api/building-contract-v1.schema.json. No defaults/coercion: sparse personal
 // presence is preserved. Read quantities are finite, without new-input bounds.
@@ -650,12 +656,67 @@ export const SavedBuildingPageV3Schema = SavedBuildingPageV2Schema.extend({
   items: z.array(SavedBuildingSummaryV3Schema),
 })
 export type SavedBuildingV3 = z.infer<typeof SavedBuildingV3Schema>
-export type SavedBuilding = SavedBuildingV1 | SavedBuildingV2 | SavedBuildingV3
+// Reviewed personal-v5 envelope; canonical source DTOs remain v1.
+export const ScenarioInputsV5Schema = ScenarioInputsV3Schema.extend({
+  renovations: RenovationsSchema.nullable().optional(),
+  utilities: UtilitiesSchema.nullable().optional(),
+})
+const v5Keys = new Set([
+  ...v3Keys,
+  ...RENOVATIONS_PROVENANCE_PATHS,
+  ...UTILITIES_PROVENANCE_PATHS,
+])
+const documentVersion = z.union([
+  z.literal(1),
+  z.literal(2),
+  z.literal(3),
+  z.literal(4),
+  z.literal(5),
+])
+export const SavedBuildingV5Schema = SavedBuildingV3Schema.extend({
+  schema_version: z.literal(5),
+  document_schema_version: documentVersion,
+  scenario_inputs: ScenarioInputsV5Schema,
+  effective: EffectiveV1Schema.extend({
+    scenario_inputs: ScenarioInputsV5Schema,
+  }),
+  field_provenance: z.record(
+    z.string().refine((key) => v5Keys.has(key)),
+    FieldProvenanceV1Schema
+  ),
+  source_availability: z.record(
+    z
+      .string()
+      .refine(
+        (key) =>
+          v5Keys.has(key) || ['geometry', 'source_observed_at'].includes(key)
+      ),
+    AvailabilityV1Schema
+  ),
+})
+export type SavedBuildingV5 = z.infer<typeof SavedBuildingV5Schema>
+export const SavedBuildingSummaryV5Schema = SavedBuildingSummaryV3Schema.extend(
+  {
+    schema_version: z.literal(5),
+    document_schema_version: documentVersion,
+  }
+)
+export const SavedBuildingPageV5Schema = SavedBuildingPageV3Schema.extend({
+  schema_version: z.literal(5),
+  items: z.array(SavedBuildingSummaryV5Schema),
+})
+export type SavedBuilding =
+  | SavedBuildingV1
+  | SavedBuildingV2
+  | SavedBuildingV3
+  | SavedBuildingV5
 export type SavedBuildingSummary =
   | SavedBuildingSummaryV1
   | z.infer<typeof SavedBuildingSummaryV2Schema>
   | z.infer<typeof SavedBuildingSummaryV3Schema>
+  | z.infer<typeof SavedBuildingSummaryV5Schema>
 export type SavedBuildingPage =
   | SavedBuildingPageV1
   | z.infer<typeof SavedBuildingPageV2Schema>
   | z.infer<typeof SavedBuildingPageV3Schema>
+  | z.infer<typeof SavedBuildingPageV5Schema>

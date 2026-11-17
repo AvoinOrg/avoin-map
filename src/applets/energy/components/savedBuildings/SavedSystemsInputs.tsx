@@ -6,13 +6,16 @@ import {
   EQUIPMENT_KEYS,
   isKnownHvacChoice,
 } from 'applets/energy/common/savedBuildings/hvac'
-import type { SavedBuildingV3 } from 'applets/energy/common/savedBuildings/schema'
+import type {
+  SavedBuildingV3,
+  SavedBuildingV5,
+} from 'applets/energy/common/savedBuildings/schema'
 
 // Personal-only preview for owner detail and reconciliation. No model/report mapping.
 export const SavedSystemsInputs = ({
   document,
 }: {
-  document: SavedBuildingV3
+  document: SavedBuildingV3 | SavedBuildingV5
 }) => {
   const { t } = useTranslate('energiakartta')
   const systems = document.scenario_inputs.systems

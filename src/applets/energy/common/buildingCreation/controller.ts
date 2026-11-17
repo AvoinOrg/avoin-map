@@ -1,15 +1,24 @@
-import { personalRepresentation } from '../savedBuildings/representation'
+import { UTILITIES_PATH } from 'applets/energy/common/savedBuildings/utilities'
+import {
+  PERSONAL_SCHEMA_VERSION,
+  personalRepresentation,
+} from '../savedBuildings/representation'
 import { SYSTEMS_PATH } from '../savedBuildings/hvac'
 import {
   controlOwner,
   submittedControl,
+  submittedUtilityControl,
   type ControlKey,
 } from './systems/controls'
 import { fetchPurposeCatalog, type PurposeCatalog } from './property/catalog'
 import type { AuthAccessTokenResult } from '#/common/auth/types'
 import type { ComponentType } from 'react'
 import type { SavedBuildingsScope } from '../savedBuildings/lifecycle'
-import { fetchSavedBuilding } from '../savedBuildings/client'
+import {
+  fetchSavedBuilding,
+  ownerBuildingUrl,
+  validateOwnerResult,
+} from '../savedBuildings/client'
 import {
   SavedBuildingError,
   personalServiceFailure,
@@ -23,8 +32,6 @@ import {
 import {
   CreationError,
   statusKind,
-  buildingUrl,
-  validateMutationResult,
   type AcceptedBuilding,
   type MutationRequest,
 } from './client'
@@ -319,7 +326,7 @@ export class CreationController {
   }
   loadHvacCatalog = async () => {
     try {
-      await this.representation.resolve(true)
+      await this.representation.loadCatalog(true)
     } catch {
       /* readable unavailable state */
     }
@@ -366,13 +373,6 @@ export class CreationController {
   ) {
     this.representation = personalRepresentation(scope, origin)
     this.representation.subscribe(() => {
-      if (this.representation.blocked)
-        for (const [key, entry] of this.entries)
-          this.entries.set(key, {
-            ...entry,
-            baselineStatus: 'unavailable',
-            error: new CreationError('contract'),
-          })
       this.emit()
     })
     scope.onClear(() => {
@@ -484,17 +484,13 @@ export class CreationController {
     try {
       const value = await fetchSavedBuilding({
         origin: this.origin,
-        personalSchemaVersion: await this.representation.resolve(),
+        personalSchemaVersion: PERSONAL_SCHEMA_VERSION,
         buildingKey: key,
         signal: controller.signal,
         ...lease,
       })
       lease.assertCurrent()
-      return validateMutationResult({
-        value: value.document,
-        etag: value.etag,
-        buildingKey: key,
-      })
+      return value
     } catch (error) {
       lease.assertCurrent()
       if (error instanceof SavedBuildingError && error.kind === 'not-found')
@@ -579,8 +575,6 @@ export class CreationController {
         result.document.revision < current.baseline.document.revision)
     )
       return
-    if (result !== 'absent' && result.document.schema_version === 3)
-      this.representation.observeV3()
     // Fence an older in-flight editor read before publishing this observation.
     this.reads.set(key, ++this.sequence)
     // Rebase the parsed value and its display buffer together. Dirty/invalid
@@ -591,14 +585,20 @@ export class CreationController {
     const values = { ...current.values }
     const buffers = { ...current.buffers }
     const changed = dirtyPaths(current)
-    // An atomic systems replacement cannot silently rebase across another
+    // An atomic section replacement cannot silently rebase across another
     // writer's different subtree. Use the same deliberate recovery lane as 412.
     if (
-      current.baseline &&
       result !== 'absent' &&
-      changed.includes(SYSTEMS_PATH) &&
-      !sameValue({ a: previous, b: next, path: SYSTEMS_PATH }) &&
-      !sameValue({ a: current.values, b: next, path: SYSTEMS_PATH })
+      ([SYSTEMS_PATH, UTILITIES_PATH] as const).some(
+        (path) =>
+          changed.includes(path) &&
+          !sameValue({ a: previous, b: next, path }) &&
+          (!sameValue({ a: current.values, b: next, path }) ||
+            Object.entries(current.buffers ?? {}).some(
+              ([control, buffer]) =>
+                controlOwner(control as ControlKey) === path && buffer?.invalid
+            ))
+      )
     ) {
       this.replace(key, {
         mutation: 'conflict',
@@ -807,14 +807,7 @@ export class CreationController {
       (!entry.baseline && !entry.canonical)
     )
       throw new Error('Draft is not saveable')
-    const personalSchemaVersion = this.representation.version ?? 2
-    if (
-      Object.hasOwn(entry.values, SYSTEMS_PATH) &&
-      personalSchemaVersion !== 3
-    )
-      throw new Error('HVAC capability unavailable')
-    if (this.representation.blocked)
-      throw new Error('Incompatible HVAC capability')
+    const personalSchemaVersion = PERSONAL_SCHEMA_VERSION
     const initial = entry.baselineStatus === 'absent'
     const changed = dirtyPaths(entry, registration.paths)
     const supplied = Object.fromEntries(
@@ -1178,10 +1171,10 @@ const sendCreationMutation = async ({
   onDispatch: () => void
 }): Promise<AcceptedBuilding> => {
   const body = encodeWriteBody(request.body)
-  const url = buildingUrl({
+  const url = ownerBuildingUrl({
     origin,
     buildingKey,
-    personalSchemaVersion: (request.body as { schema_version: 2 | 3 })
+    personalSchemaVersion: (request.body as { schema_version: 1 | 2 | 3 | 5 })
       .schema_version,
   })
   if (request.method === 'PATCH' && !request.etag)
@@ -1236,6 +1229,8 @@ const sendCreationMutation = async ({
         if (Array.isArray(value?.detail))
           for (const item of value.detail) {
             if (!Array.isArray(item?.loc)) continue
+            const utilityControl = submittedUtilityControl(item.loc)
+            if (utilityControl) controls.push(utilityControl)
             if (item.loc.includes('systems')) {
               const submitted = request.body as {
                 scenario_inputs?: {
@@ -1279,12 +1274,17 @@ const sendCreationMutation = async ({
     throw new CreationError(kind, response.status, fields, controls)
   }
   try {
-    const result = validateMutationResult({
+    const result = validateOwnerResult({
       value: await response.json(),
       etag: response.headers.get('etag'),
       buildingKey,
     })
     assertCurrent()
+    if (
+      result.document.schema_version !==
+      (request.body as { schema_version: number }).schema_version
+    )
+      throw new CreationError('contract')
     return result
   } catch {
     throw new CreationError('outcome-unknown')

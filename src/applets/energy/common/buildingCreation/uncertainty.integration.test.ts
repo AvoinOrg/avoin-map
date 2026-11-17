@@ -12,6 +12,14 @@ import { getAuthAccessTokenForSession } from '#/common/auth/client'
 jest.mock('#/common/auth/client', () => ({
   getAuthAccessTokenForSession: jest.fn(),
 }))
+// This response-loss probe shares the frozen v2 fixture and cleanup contract.
+jest.mock('../savedBuildings/representation', () => {
+  const actual = jest.requireActual('../savedBuildings/representation')
+  return {
+    ...actual,
+    PERSONAL_SCHEMA_VERSION: 2,
+  }
+})
 const integrationTest =
   process.argv.includes('--runTestsByPath') &&
   process.argv.some((arg) =>
@@ -26,7 +34,12 @@ integrationTest(
     const runtime = JSON.parse(
       fs.readFileSync('.dev/energy-creation-runtime.json', 'utf8')
     ) as { origin: string; tokens: string[] }
-    if (!/^http:\/\/(127\.0\.0\.1|localhost):[0-9]+$/.test(runtime.origin))
+    if (
+      !/^http:\/\/(127\.0\.0\.1|localhost|172\.(17|18)\.[0-9.]+):[0-9]+$/.test(
+        runtime.origin
+      ) ||
+      new URL(runtime.origin).port === '6903'
+    )
       throw new Error('Isolated runtime required')
     const nativeFetch = global.fetch
     jest.mocked(getAuthAccessTokenForSession).mockResolvedValue({

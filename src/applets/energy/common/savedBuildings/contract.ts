@@ -1,3 +1,4 @@
+import { UTILITIES_PATH, UTILITIES_PROVENANCE_PATHS } from './utilities'
 import { equalPersonalValue } from './personalValue'
 import { SYSTEMS_PATH, SYSTEMS_PROVENANCE_PATHS } from './hvac'
 import { SavedBuildingError } from './errors'
@@ -5,6 +6,8 @@ import {
   SavedBuildingV1Schema,
   SavedBuildingV2Schema,
   SavedBuildingV3Schema,
+  SavedBuildingV5Schema,
+  SavedBuildingPageV5Schema,
   SavedBuildingPageV3Schema,
   SavedBuildingPageV2Schema,
   SavedBuildingPageV1Schema,
@@ -52,14 +55,19 @@ export const parseSavedBuilding = ({
     typeof value === 'object' &&
     value !== null &&
     'schema_version' in value &&
-    value.schema_version === 3
-      ? SavedBuildingV3Schema
+    value.schema_version === 5
+      ? SavedBuildingV5Schema
       : typeof value === 'object' &&
           value !== null &&
           'schema_version' in value &&
-          value.schema_version === 2
-        ? SavedBuildingV2Schema
-        : SavedBuildingV1Schema
+          value.schema_version === 3
+        ? SavedBuildingV3Schema
+        : typeof value === 'object' &&
+            value !== null &&
+            'schema_version' in value &&
+            value.schema_version === 2
+          ? SavedBuildingV2Schema
+          : SavedBuildingV1Schema
   ).safeParse(value)
   if (!result.success || result.data.building_key !== buildingKey)
     throw new SavedBuildingError('contract')
@@ -101,7 +109,7 @@ export const parseSavedBuilding = ({
     )
       throw new SavedBuildingError('contract')
   }
-  if (document.schema_version === 3) {
+  if (document.schema_version === 3 || document.schema_version === 5) {
     const systems = document.scenario_inputs.systems
     if (
       !equalPersonalValue(
@@ -191,6 +199,56 @@ export const parseSavedBuilding = ({
     )
       throw new SavedBuildingError('contract')
   }
+  if (document.schema_version === 5) {
+    const utilities = document.scenario_inputs.utilities
+    if (
+      !equalPersonalValue(
+        utilities,
+        document.effective.scenario_inputs.utilities
+      ) ||
+      Object.hasOwn(document.scenario_inputs, 'utilities') !==
+        Object.hasOwn(document.effective.scenario_inputs, 'utilities')
+    )
+      throw new SavedBuildingError('contract')
+    for (const path of UTILITIES_PROVENANCE_PATHS) {
+      let value: unknown = utilities
+      let ancestor: string = UTILITIES_PATH
+      for (const key of path
+        .slice(UTILITIES_PATH.length)
+        .split('.')
+        .filter(Boolean)) {
+        if (value == null) break
+        value = (value as Record<string, unknown>)[key]
+        ancestor += '.' + key
+      }
+      const provenance = document.field_provenance[path]
+      const availability = document.source_availability[path]
+      const status =
+        value === undefined
+          ? 'missing'
+          : value === null
+            ? 'user_unknown'
+            : 'available'
+      if (
+        !provenance ||
+        !availability ||
+        provenance.status !== status ||
+        availability.status !== status ||
+        availability.reason !== provenance.reason ||
+        provenance.origin !== (value === undefined ? 'unavailable' : 'user') ||
+        provenance.is_override !== (value !== undefined) ||
+        (value !== undefined && provenance.source !== ancestor) ||
+        (value === undefined && provenance.source != null) ||
+        (value === null &&
+          ancestor !== path &&
+          !provenance.dependencies?.includes(ancestor)) ||
+        (value === undefined &&
+          (provenance.reason !== 'no_personal_default' ||
+            availability.reason !== 'no_personal_default'))
+      )
+        throw new SavedBuildingError('contract')
+    }
+  }
   return document
 }
 
@@ -199,14 +257,19 @@ export const parseSavedBuildingPage = (value: unknown) => {
     typeof value === 'object' &&
     value !== null &&
     'schema_version' in value &&
-    value.schema_version === 3
-      ? SavedBuildingPageV3Schema
+    value.schema_version === 5
+      ? SavedBuildingPageV5Schema
       : typeof value === 'object' &&
           value !== null &&
           'schema_version' in value &&
-          value.schema_version === 2
-        ? SavedBuildingPageV2Schema
-        : SavedBuildingPageV1Schema
+          value.schema_version === 3
+        ? SavedBuildingPageV3Schema
+        : typeof value === 'object' &&
+            value !== null &&
+            'schema_version' in value &&
+            value.schema_version === 2
+          ? SavedBuildingPageV2Schema
+          : SavedBuildingPageV1Schema
   ).safeParse(value)
   if (!result.success) throw new SavedBuildingError('contract')
   result.data.items.forEach(assertIdentity)
