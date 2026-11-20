@@ -2538,7 +2538,7 @@ describe('BuildingInfoPanel', () => {
       expect(within(modeled).queryByText('Korjaa ikkunat.')).toBeNull()
       expect(
         within(modeled).queryAllByTestId('renovation-consumption-values')
-      ).toHaveLength(available ? 2 : 0)
+      ).toHaveLength(available ? 4 : 0)
       expect(
         within(modeled).getByTestId('building-info-provenance-trigger')
       ).toBeInTheDocument()

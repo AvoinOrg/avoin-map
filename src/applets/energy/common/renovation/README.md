@@ -165,7 +165,7 @@ and selections when results are unavailable and rounds only for display.
 | `evaluateScenario({ context, selection })` | Single scenario result using the same evaluator as recommendation/comparison |
 | `recommendRenovations(context)` | Baseline, per-candidate scenario/saving results, coverage, winner or explicit unavailability/no positive improvement |
 | `recommendOverallRenovation({ input, factors? })` | Package with a positive overall score, no positive improvement, or unavailable, with ranking evidence per category |
-| `compareRenovations({ context, a, b })` | Independently evaluated A/B plus signed difference/direction/percentage or explicit unavailability |
+| `compareRenovations({ context, a, b })` | Independently evaluated A/B values on native and supported annual bases, each with its signed percentage change from the same unchanged baseline |
 | `calculatePercentage({ difference, denominator })` | Available unrounded percent only for a positive denominator and finite representable result |
 | `rankCandidates(candidates)` | Positive unrounded absolute-saving order, exact ties by stable selection ID; recommendation itself additionally requires complete coverage |
 
@@ -184,9 +184,17 @@ one addition maps exactly to its target-system row, against the original
 baseline. Selecting an already current pump alone retains its selection and gives
 no change. Conflicting replacements, multiple distinct additions, roof insulation,
 unknown tokens or unsupported type/system/measure tuples make the **whole**
-selection unavailable. No saving sums, percentage products or supported-subset
-calculation are used. Unsupported selections still carry every token for UI
-highlighting.
+selection unavailable to the exact resolver. Unsupported selections still carry
+every token for UI highlighting.
+
+The lower comparison first uses that exact full-selection result. When it is
+absent, it deterministically covers the selection with the largest represented
+pair plus represented singletons, or all represented singletons. Every measure
+appears at most once. Equal covers use canonical selection IDs. A composed value
+is the unchanged baseline plus each contributor's change from that same baseline;
+it is labeled as a derived estimate with its contributing subsets. Conflicting
+replacement systems are never composed. An incomplete cover keeps the full
+selection and reports the uncovered measures instead of showing a partial value.
 
 ## Metrics and numerical policy
 
@@ -226,14 +234,19 @@ candidate are complete. Otherwise `status: 'unavailable'`, `winner: null` and
 results remain available. `no-positive-improvement` requires complete coverage;
 it does not mean no renovation is needed.
 
-Comparison `difference.amount` = XA − XB. Positive means `direction: 'b-lower'`,
-negative `a-lower`, zero `equal`. `percentRelativeToA` = 100 × (XA − XB) / XA only
-when XA > 0; a nonpositive denominator leaves absolute difference valid and
-percentage unavailable. A valid A/B is retained even if the other is unsupported.
+Each comparison side exposes its normalized result, optional annual result,
+calculation kind (`exact`, `estimate` or `unavailable`), contributing subsets and
+signed `change` from the unchanged building baseline. Percentage change is
+100 × (scenario − baseline) / baseline on the unrounded native per-m² basis. A
+nonpositive or unavailable baseline leaves any independently valid scenario
+amount visible while its percentage is unavailable. A valid A/B side is retained
+even if the other is unsupported.
 
 The source example dh/delec/agegroup_4 gives 246.1346154 → 208.0673077 with AAHP:
 38.0673077 kWh/m²/year saving, approximately 15.466052%. At an explicitly assumed
-100 m², amounts are 24613.46154 → 20806.73077 kWh/year. A metric-dependent fixture
+100 m², amounts are 24613.46154 → 20806.73077 kWh/year. GSHP + solar plus the AAHP
+singleton composes to about 97.8076923 kWh/m²/year, 9780.76923 kWh/year and
+−60.2625% from the same baseline. A metric-dependent fixture
 is dh/wood/agegroup_1: Energy and Cost select gshp + windows/doors (about
 284.0769231 kWh/m²/year and EUR 14.93331548/m²/year savings), while fossil CO₂
 selects combined solar on wood (about 0.177836538 kg CO₂/m²/year). A pump replacement

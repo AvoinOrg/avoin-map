@@ -46,6 +46,8 @@ export type ReasonCode =
   | 'unsupported-roof-insulation'
   | 'missing-factor'
   | 'incomplete-coverage'
+  | 'comparison-incomplete-coverage'
+  | 'comparison-nonpositive-denominator'
   | 'invalid-numerical-result'
   | 'missing-annual-area'
   | 'nonpositive-denominator'
@@ -202,15 +204,23 @@ export type OverallRecommendation = Readonly<{
     ))[]
   reasons: readonly Reason[]
 }>
-export type Comparison = Readonly<{
-  a: ScenarioResult
-  b: ScenarioResult
-  difference: Availability<{
-    amount: number
-    direction: 'b-lower' | 'a-lower' | 'equal'
-    percentRelativeToA: Availability<{ value: number }>
-    unit: MetricUnit
-    basis: AreaBasis
+export type ComparisonScenario = Readonly<{
+  selection: CanonicalSelection
+  calculation: 'exact' | 'estimate' | 'unavailable'
+  contributors: readonly CanonicalSelection[]
+  normalized: Availability<{ value: MetricValue }>
+  annual?: Availability<{ value: MetricValue }>
+  change: Availability<{
+    value: number
+    direction: 'decrease' | 'increase' | 'unchanged'
   }>
+}>
+export type Comparison = Readonly<{
+  baseline: Readonly<{
+    normalized: Availability<{ value: MetricValue }>
+    annual?: Availability<{ value: MetricValue }>
+  }>
+  a: ComparisonScenario
+  b: ComparisonScenario
   provenance: ModelProvenance
 }>

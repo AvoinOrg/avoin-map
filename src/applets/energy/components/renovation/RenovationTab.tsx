@@ -15,7 +15,6 @@ import {
 import {
   MEASURE_KEYS,
   RENOVATION_MEASURES,
-  formatRenovationNumber,
   renovationKey as key,
 } from 'applets/energy/common/renovation/presentation'
 import type {
@@ -29,11 +28,10 @@ import RenovationMetricControls from './RenovationMetricControls'
 import RenovationBuildingWireframe from './RenovationBuildingWireframe'
 import {
   RenovationBasis,
+  RenovationComparisonOutput,
   RenovationConsumptionResult,
   RenovationLimitations,
-  RenovationQuantity,
   RenovationReasons,
-  RenovationScenarioOutput,
 } from './RenovationResults'
 
 const textSx = {
@@ -498,125 +496,83 @@ const RenovationTab = ({
           bgcolor: '#fdfdfd',
         }}
       >
-        {(['a', 'b'] as const).map((id) => (
-          <Box
-            key={id}
-            data-testid={`renovation-scenario-${id}`}
-            sx={{
-              pb: '2.5rem',
-              mb: '2.5rem',
-              borderBottom: '1px solid #dbdbdb',
-            }}
-          >
-            <DropDownMultiSelect
-              sx={{ width: stacked ? '100%' : '16.25rem', maxWidth: '100%' }}
-              label={
-                <TText ns="energiakartta" keyName={key(`scenario.${id}`)} />
-              }
-              placeholder={t(key('baseline'))}
-              value={selections[id]}
-              options={options}
-              ariaLabel={t(key(`scenario.${id}.select`))}
-              onChange={(event) =>
-                change(
-                  id,
-                  event.target.value.filter((value): value is SelectionToken =>
-                    RENOVATION_MEASURES.includes(value as SelectionToken)
-                  )
-                )
-              }
-            />
-            <ButtonBase
-              type="button"
-              aria-label={t(key(`scenario.${id}.clear`))}
-              onClick={() => change(id, [])}
-              sx={{
-                mt: '0.75rem',
-                p: 0,
-                border: 0,
-                bgcolor: 'transparent',
-                textDecoration: 'underline',
-                cursor: 'pointer',
-                fontSize: '0.625rem',
-                color: '#555',
-              }}
-            >
-              <TText ns="energiakartta" keyName={key('clear')} />
-            </ButtonBase>
+        {(['a', 'b'] as const).map((id) => {
+          const scenarioLabel = t(key(`scenario.${id}`))
+          return (
             <Box
+              key={id}
+              data-testid={`renovation-scenario-${id}`}
+              data-calculation={comparison[id].calculation}
               sx={{
-                display: 'flex',
-                gap: '0.75rem',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                mt: '1.5rem',
-                flexWrap: stacked ? 'wrap' : 'nowrap',
+                pb: '2.5rem',
+                mb: '2.5rem',
+                borderBottom: '1px solid #dbdbdb',
               }}
             >
-              <Box sx={{ minWidth: 0, flex: '1 1 10rem' }}>
-                <RenovationScenarioOutput
-                  scenario={comparison[id]}
-                  locale={locale}
-                />
-              </Box>
-              <RenovationBuildingWireframe selection={selections[id]} />
-            </Box>
-          </Box>
-        ))}
-        <Box data-testid="renovation-difference" sx={textSx}>
-          <Box component="h3" sx={textSx}>
-            <TText ns="energiakartta" keyName={key('difference')} />
-          </Box>
-          {comparison.difference.status === 'available' ? (
-            <>
-              <RenovationQuantity
-                amount={comparison.difference.amount}
-                unit={comparison.difference.unit}
-                locale={locale}
+              <DropDownMultiSelect
+                applyNegativeMargins
+                sx={{
+                  width: stacked ? '100%' : '16.25rem',
+                  maxWidth: '100%',
+                  '& > [data-slot="multi-select-header"]': { px: 0 },
+                }}
+                label={
+                  <TText ns="energiakartta" keyName={key(`scenario.${id}`)} />
+                }
+                placeholder={t(key('baseline'))}
+                value={selections[id]}
+                options={options}
+                ariaLabel={t(key(`scenario.${id}.select`))}
+                onChange={(event) =>
+                  change(
+                    id,
+                    event.target.value.filter(
+                      (value): value is SelectionToken =>
+                        RENOVATION_MEASURES.includes(value as SelectionToken)
+                    )
+                  )
+                }
               />
-              <Box component="p">
-                <TText
-                  ns="energiakartta"
-                  keyName={key(`direction.${comparison.difference.direction}`)}
-                />
-              </Box>
-              {comparison.difference.percentRelativeToA.status ===
-              'available' ? (
-                <Box
-                  sx={{
-                    color: '#a347ff',
-                    bgcolor: '#f4e9ff',
-                    borderRadius: '1rem',
-                    px: '0.75rem',
-                    py: '0.375rem',
-                    display: 'inline-block',
-                  }}
-                >
-                  <TText
-                    ns="energiakartta"
-                    keyName={key('difference_percent')}
-                    params={{
-                      percent: formatRenovationNumber(
-                        comparison.difference.percentRelativeToA.value,
-                        locale
-                      ),
-                    }}
+              <ButtonBase
+                type="button"
+                aria-label={t(key(`scenario.${id}.clear`))}
+                onClick={() => change(id, [])}
+                sx={{
+                  mt: '0.75rem',
+                  p: 0,
+                  border: 0,
+                  bgcolor: 'transparent',
+                  textDecoration: 'underline',
+                  cursor: 'pointer',
+                  fontSize: '0.625rem',
+                  color: '#555',
+                }}
+              >
+                <TText ns="energiakartta" keyName={key('clear')} />
+              </ButtonBase>
+              <Box
+                sx={{
+                  display: 'flex',
+                  gap: '0.75rem',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  mt: '1.5rem',
+                  flexWrap: stacked ? 'wrap' : 'nowrap',
+                }}
+              >
+                <Box sx={{ minWidth: 0, flex: '1 1 10rem' }}>
+                  <RenovationComparisonOutput
+                    scenario={comparison[id]}
+                    basis={basis}
+                    locale={locale}
+                    label={scenarioLabel}
                   />
                 </Box>
-              ) : (
-                <RenovationReasons
-                  reasons={comparison.difference.percentRelativeToA.reasons}
-                />
-              )}
-              <RenovationBasis
-                basis={comparison.difference.basis}
-                locale={locale}
-              />
-            </>
-          ) : (
-            <RenovationReasons reasons={comparison.difference.reasons} />
-          )}
-        </Box>
+                <RenovationBuildingWireframe selection={selections[id]} />
+              </Box>
+            </Box>
+          )
+        })}
         <RenovationLimitations
           provenance={comparison.provenance}
           locale={locale}

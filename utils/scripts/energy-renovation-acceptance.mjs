@@ -52,6 +52,8 @@ const record = (name) => {
 }
 const current = (page) => page.getByTestId('renovation-top-controls')
 const recommended = (page) => page.getByTestId('renovation-recommendation')
+const scenario = (page, side) =>
+  page.getByTestId(`renovation-scenario-${side}`)
 const table = (panel) => panel.getByTestId('renovation-consumption-values')
 const row = (panel, basis) =>
   table(panel).locator(`[data-metric-value-id="${basis}"]`)
@@ -86,6 +88,12 @@ const select = async (page, side, measures) => {
       .click()
   await page.keyboard.press('Escape')
 }
+const formattedPercent = (amount) =>
+  new Intl.NumberFormat(values.locale, {
+    style: 'percent',
+    maximumFractionDigits: 2,
+    signDisplay: amount === 0 ? 'auto' : 'always',
+  }).format(amount / 100)
 
 // This seam only changes in-memory selection inside the owned test context.
 const selectFixture = async (page, properties = {}) => {
@@ -248,6 +256,61 @@ const checkNoOverflow = async (page) => {
     expect(contentWidth).toBeLessThanOrEqual(panelWidth)
 }
 
+const checkScenarioAlignment = async (page, side) => {
+  const panel = scenario(page, side)
+  const geometry = await panel.evaluate((element) => {
+    const box = (node) => {
+      const { left, right } = node.getBoundingClientRect()
+      return { left, right }
+    }
+    const label = element.querySelector(
+      '[data-slot="multi-select-header"] > span:first-child'
+    )
+    const trigger = element.querySelector('[data-slot="trigger"]')
+    const row = element.querySelector('[data-metric-value-id="annualTotal"]')
+    const icon = row?.children[0]
+    const value = row?.children[1]
+    return {
+      content: box(element),
+      label: box(label),
+      trigger: box(trigger),
+      icon: box(icon),
+      value: box(value),
+      document: [document.documentElement.scrollWidth, innerWidth],
+    }
+  })
+  expect(Math.abs(geometry.label.left - geometry.content.left)).toBeLessThanOrEqual(
+    1
+  )
+  expect(Math.abs(geometry.value.left - geometry.content.left)).toBeLessThanOrEqual(
+    1
+  )
+  expect(geometry.trigger.left).toBeLessThan(geometry.content.left)
+  expect(geometry.icon.left).toBeLessThan(geometry.content.left)
+  expect(geometry.document[0]).toBeLessThanOrEqual(geometry.document[1])
+  return geometry
+}
+
+const checkScenarioHelpOrder = async (page) => {
+  const trigger = page.getByRole('combobox', {
+    name: copy('scenario.a.select'),
+    exact: true,
+  })
+  const clear = scenario(page, 'a').getByRole('button', {
+    name: copy('scenario.a.clear'),
+    exact: true,
+  })
+  const help = row(scenario(page, 'a'), 'annualTotal').getByRole('button', {
+    name: copy('table.area_help').replace('{section}', copy('scenario.a')),
+    exact: true,
+  })
+  await trigger.focus()
+  await page.keyboard.press('Tab')
+  await expect(clear).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(help).toBeFocused()
+}
+
 const realBuilding = async (page) => {
   await expect
     .poll(
@@ -353,6 +416,82 @@ const desktop = async (page) => {
 
   await checkHelpOrder(page)
 
+  await selectFixture(page, {
+    building_key: 'F114.2-in-memory-direct-electric',
+    construction_year: 1990,
+    heating_energy_source: '04',
+    heating_method: '03',
+  })
+
+  await select(page, 'a', ['gshp', 'solar'])
+  const scenarioA = scenario(page, 'a')
+  const scenarioB = scenario(page, 'b')
+  await expect(scenarioA).toHaveAttribute('data-calculation', 'exact')
+  const stableA = await scenarioA.innerText()
+  await select(page, 'b', ['gshp', 'solar'])
+  await expect(scenarioB).toHaveAttribute('data-calculation', 'exact')
+  await select(page, 'b', ['aahp'])
+  await expect(scenarioB).toHaveAttribute('data-calculation', 'estimate')
+  await expect(scenarioB).toContainText(copy('comparison.estimate'))
+  await checkAmount(scenarioB, 'annualTotal', {
+    amount: 9780.76923,
+    unit: 'kWh',
+  })
+  await checkAmount(scenarioB, 'perSquareMeter', {
+    amount: 97.8076923,
+    unit: 'kWh',
+  })
+  await expect(scenarioB).toContainText(
+    copy('comparison.change.decrease').replace(
+      '{percent}',
+      formattedPercent(-60.262520515)
+    )
+  )
+  await expect(
+    row(scenarioB, 'annualTotal').locator(
+      ':scope > [aria-hidden="true"] img'
+    )
+  ).toHaveAttribute('src', /consumption-table-recommendation\.svg$/)
+  evidence.scenarioAlignment = {
+    a: await checkScenarioAlignment(page, 'a'),
+    b: await checkScenarioAlignment(page, 'b'),
+  }
+  await checkScenarioHelpOrder(page)
+  await expect(page.getByTestId('renovation-difference')).toHaveCount(0)
+  await screenshot(page, 'desktop-scenario-comparison', scenarioA)
+
+  await scenarioB
+    .getByRole('button', { name: copy('scenario.b.clear'), exact: true })
+    .click()
+  await expect(scenarioB).toHaveAttribute('data-calculation', 'exact')
+  expect(await scenarioA.innerText()).toBe(stableA)
+  await select(page, 'b', ['gshp', 'awhp', 'solar', 'windows'])
+  await expect(scenarioB).toHaveAttribute('data-calculation', 'unavailable')
+  for (const measure of ['gshp', 'awhp', 'solar', 'windows'])
+    await expect(scenarioB).toContainText(copy(`measure.${measure}`))
+  await expect(scenarioB).toContainText(
+    copy('reason.conflicting-replacements')
+  )
+  await expect(scenarioB).not.toContainText(
+    copy('reason.unsupported-combination')
+  )
+  await expect(table(scenarioB)).toHaveCount(0)
+  await select(page, 'b', ['awhp'])
+  await expect(scenarioB).toHaveAttribute('data-calculation', 'estimate')
+  await expect(scenarioB).toContainText(copy('comparison.estimate'))
+  await expect(scenarioB).not.toContainText(
+    copy('reason.conflicting-replacements')
+  )
+  await expect(table(scenarioB)).toBeVisible()
+  await scenarioB
+    .getByRole('button', { name: copy('scenario.b.clear'), exact: true })
+    .click()
+  expect(await scenarioA.innerText()).toBe(stableA)
+  record(
+    'exact-to-estimated baseline comparison, aligned overflow, keyboard help and conflicting replacements'
+  )
+
+  await selectFixture(page)
   const electricity = current(page).getByRole('button', {
     name: copy('component.electricity'),
     exact: true,
@@ -372,8 +511,7 @@ const desktop = async (page) => {
 
   await metric(page, 'bottom', 'co2').click()
   await select(page, 'b', ['awhp', 'windows'])
-  const scenarioB = page.getByTestId('renovation-scenario-b')
-  await expect(scenarioB).toContainText(copy('unit.co2_annual'))
+  await expect(row(scenarioB, 'annualTotal')).toContainText('kg CO₂')
   const prior = await scenarioB.innerText()
   await metric(page, 'top', 'cost').click()
   await checkUpper(page, {
@@ -456,8 +594,27 @@ const mobile = async (page) => {
   )
   await checkNoOverflow(page)
   await checkHelpOrder(page)
+  for (const side of ['a', 'b']) {
+    await checkAmount(scenario(page, side), 'annualTotal', {
+      amount: 45500,
+      unit: 'kWh',
+    })
+    await checkAmount(scenario(page, side), 'perSquareMeter', {
+      amount: 455,
+      unit: 'kWh',
+    })
+    await expect(scenario(page, side)).toContainText(
+      copy('comparison.change.unchanged').replace(
+        '{percent}',
+        formattedPercent(0)
+      )
+    )
+    await checkScenarioAlignment(page, side)
+  }
+  await checkScenarioHelpOrder(page)
   await screenshot(page, 'mobile-current', table(current(page)))
   await screenshot(page, 'mobile-recommendation', table(recommended(page)))
+  await screenshot(page, 'mobile-scenario-comparison', scenario(page, 'a'))
 
   await page.setViewportSize({ width: 320, height: 780 })
   await checkNoOverflow(page)
@@ -465,6 +622,9 @@ const mobile = async (page) => {
     (await recommended(page).boundingBox()).y
   )
   await checkHelpOrder(page)
+  await checkScenarioAlignment(page, 'a')
+  await checkScenarioAlignment(page, 'b')
+  await checkScenarioHelpOrder(page)
   await page
     .getByRole('button', { name: aria('collapse'), exact: true })
     .click()
@@ -505,6 +665,16 @@ const mobile = async (page) => {
     await expect(row(panel, 'annualTotal')).toHaveCount(0)
     await checkAmount(panel, 'perSquareMeter', { amount, unit: 'kWh' })
     await expect(panel).toContainText(copy('reason.missing-annual-area'))
+  }
+  for (const side of ['a', 'b']) {
+    await expect(row(scenario(page, side), 'annualTotal')).toHaveCount(0)
+    await checkAmount(scenario(page, side), 'perSquareMeter', {
+      amount: 455,
+      unit: 'kWh',
+    })
+    await expect(scenario(page, side)).toContainText(
+      copy('reason.missing-annual-area')
+    )
   }
   await screenshot(page, 'mobile-missing-area', table(recommended(page)))
 
@@ -552,6 +722,14 @@ const mobile = async (page) => {
     }
   }
   await screenshot(page, 'mobile-annual-overflow', table(projected))
+  for (const side of ['a', 'b']) {
+    await expect(row(scenario(page, side), 'annualTotal')).toHaveCount(0)
+    await checkAmount(scenario(page, side), 'perSquareMeter', {
+      amount: 107.8365385,
+      unit: 'kWh',
+    })
+    await expect(scenario(page, side)).toContainText(reason)
+  }
   record('320px normalized rows, complete floor-area disclosure and numerical reason fit')
 
   await selectFixture(page, {

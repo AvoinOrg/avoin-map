@@ -163,11 +163,12 @@ const Reader = ({ building }: { building: EnergymapSelectedBuilding }) => {
   const projected =
     winner &&
     evaluateScenario({ context, selection: winner.selection.measures }).result
-  const bottom = compareRenovations({
+  const compared = compareRenovations({
     context,
     a: [],
     b: [],
-  }).a.result
+  }).a
+  const bottom = compared.annual ?? compared.normalized
   return (
     <output data-testid="results">
       {JSON.stringify({

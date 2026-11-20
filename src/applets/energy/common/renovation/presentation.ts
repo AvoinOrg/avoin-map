@@ -36,3 +36,9 @@ export const FIELD_KEYS: Record<string, string> = Object.fromEntries(
 )
 export const formatRenovationNumber = (amount: number, locale: string) =>
   new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(amount)
+export const formatRenovationPercent = (amount: number, locale: string) =>
+  new Intl.NumberFormat(locale, {
+    style: 'percent',
+    maximumFractionDigits: 2,
+    signDisplay: amount === 0 ? 'auto' : 'always',
+  }).format(amount / 100)

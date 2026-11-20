@@ -8,17 +8,21 @@ import { Box, type AppSxProps } from '#/common/style/theme'
 import TText from '#/components/common/TText'
 import {
   FIELD_KEYS,
+  MEASURE_KEYS,
   UNIT_KEYS,
+  formatRenovationPercent,
   formatRenovationNumber,
   renovationKey as key,
 } from 'applets/energy/common/renovation/presentation'
 import type {
   AreaBasis,
+  ComparisonScenario,
   MetricUnit,
   ModelProvenance,
   MetricValue,
   Reason,
   ScenarioResult,
+  SelectionToken,
 } from 'applets/energy/common/renovation/types'
 
 export const RenovationReasons = ({
@@ -50,7 +54,23 @@ export const RenovationReasons = ({
     >
       {unique.map((r, index) => (
         <li key={index}>
-          <TText ns="energiakartta" keyName={key(`reason.${r.code}`)} />
+          <TText
+            ns="energiakartta"
+            keyName={key(`reason.${r.code}`)}
+            params={
+              r.selection
+                ? {
+                    measures: r.selection
+                      .map((measure) => {
+                        const measureKey =
+                          MEASURE_KEYS[measure as SelectionToken]
+                        return measureKey ? t(measureKey) : measure
+                      })
+                      .join(', '),
+                  }
+                : undefined
+            }
+          />
           {r.field && FIELD_KEYS[r.field] && <> — {t(FIELD_KEYS[r.field])}</>}
           {r.carrier && <> — {t(key(`carrier.${r.carrier}`))}</>}
           {r.component && ['heating', 'electricity'].includes(r.component) && (
@@ -195,6 +215,8 @@ export const RenovationConsumptionResult = ({
   locale,
   variant = 'current',
   tableSx,
+  helpLabel,
+  childrenBeforeBasis,
   children,
 }: {
   normalized: ScenarioResult['result'] | null
@@ -203,6 +225,8 @@ export const RenovationConsumptionResult = ({
   locale: string
   variant?: 'current' | 'recommendation'
   tableSx?: AppSxProps
+  helpLabel?: string
+  childrenBeforeBasis?: ReactNode
   children?: ReactNode
 }) => {
   const { t } = useTranslate('energiakartta')
@@ -214,9 +238,11 @@ export const RenovationConsumptionResult = ({
         modeledRow({
           value: result.value,
           locale,
-          helpLabel: t(key('table.area_help'), {
-            section: t(key(`${variant}.title`)),
-          }),
+          helpLabel:
+            helpLabel ??
+            t(key('table.area_help'), {
+              section: t(key(`${variant}.title`)),
+            }),
         })
       )
     } else if (result?.status === 'unavailable') {
@@ -235,6 +261,7 @@ export const RenovationConsumptionResult = ({
       )}
       <Box data-renovation-result-details="">
         {reasons.length > 0 && <RenovationReasons reasons={reasons} />}
+        {childrenBeforeBasis}
         {basis && (rows.length > 0 || normalized?.status === 'unavailable') && (
           <Box sx={{ overflowWrap: 'anywhere' }}>
             <RenovationBasis basis={basis} locale={locale} />
@@ -243,6 +270,100 @@ export const RenovationConsumptionResult = ({
         {children}
       </Box>
     </>
+  )
+}
+
+export const RenovationComparisonOutput = ({
+  scenario,
+  basis,
+  locale,
+  label,
+}: {
+  scenario: ComparisonScenario
+  basis?: AreaBasis
+  locale: string
+  label: string
+}) => {
+  const { t } = useTranslate('energiakartta')
+  const sources = scenario.contributors
+    .map((contributor) =>
+      contributor.measures
+        .map((measure) => t(MEASURE_KEYS[measure as SelectionToken]))
+        .join(' + ')
+    )
+    .join('; ')
+  return (
+    <RenovationConsumptionResult
+      normalized={scenario.normalized}
+      annual={scenario.annual}
+      basis={basis}
+      locale={locale}
+      variant="recommendation"
+      helpLabel={t(key('table.area_help'), { section: label })}
+      tableSx={{
+        mt: 0,
+        ml: '-1.875rem',
+        width: 'calc(100% + 1.875rem)',
+        '& > [data-metric-value-id]': { width: '100%', maxWidth: 'none' },
+      }}
+      childrenBeforeBasis={
+        <>
+          {scenario.calculation === 'estimate' && (
+            <Box
+              data-testid="renovation-scenario-estimate"
+              sx={{ mt: '0.625rem', overflowWrap: 'anywhere' }}
+            >
+              <Box component="strong">
+                <TText
+                  ns="energiakartta"
+                  keyName={key('comparison.estimate')}
+                />
+              </Box>
+              <Box>
+                <TText
+                  ns="energiakartta"
+                  keyName={key('comparison.estimate_sources')}
+                  params={{ sources }}
+                />
+              </Box>
+            </Box>
+          )}
+          {scenario.normalized.status === 'available' &&
+            (scenario.change.status === 'available' ? (
+              <Box
+                data-testid="renovation-scenario-change"
+                sx={{
+                  mt: '0.75rem',
+                  color: '#a347ff',
+                  bgcolor: 'rgba(163, 71, 255, 0.1)',
+                  borderRadius: '0.75rem',
+                  px: '0.75rem',
+                  py: '0.125rem',
+                  display: 'inline-block',
+                  fontSize: '0.625rem',
+                  lineHeight: '1.125rem',
+                  letterSpacing: '0.1em',
+                }}
+              >
+                <TText
+                  ns="energiakartta"
+                  keyName={key(
+                    `comparison.change.${scenario.change.direction}`
+                  )}
+                  params={{
+                    percent: formatRenovationPercent(
+                      scenario.change.value,
+                      locale
+                    ),
+                  }}
+                />
+              </Box>
+            ) : (
+              <RenovationReasons reasons={scenario.change.reasons} />
+            ))}
+        </>
+      }
+    />
   )
 }
 

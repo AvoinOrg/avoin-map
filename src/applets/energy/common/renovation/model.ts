@@ -11,6 +11,7 @@ import type {
   CandidateResult,
   CanonicalSelection,
   Comparison,
+  ComparisonScenario,
   EvaluationContext,
   InputResolution,
   MetricUnit,
@@ -545,6 +546,230 @@ export const recommendOverallRenovation = ({
   }
 }
 
+type ComparisonPlan = Readonly<{
+  selection: CanonicalSelection
+  calculation: ComparisonScenario['calculation']
+  contributors: readonly CanonicalSelection[]
+  reasons: readonly Reason[]
+}>
+
+const resolveComparisonPlan = ({
+  input,
+  selection,
+}: {
+  input: InputResolution
+  selection: readonly string[]
+}): ComparisonPlan => {
+  const canonical = canonicalizeSelection(selection)
+  if (input.status === 'unavailable')
+    return {
+      selection: canonical,
+      calculation: 'unavailable',
+      contributors: [],
+      reasons: input.reasons,
+    }
+
+  const exact = resolveScenario({
+    inputs: input.inputs,
+    selection: canonical.measures,
+  })
+  if (exact.status === 'available')
+    return {
+      selection: canonical,
+      calculation: 'exact',
+      contributors: [canonical],
+      reasons: [],
+    }
+  if (
+    !canonical.measures.length ||
+    exact.reasons.some((reason) => reason.code === 'conflicting-replacements')
+  )
+    return {
+      selection: canonical,
+      calculation: 'unavailable',
+      contributors: [],
+      reasons: exact.reasons.filter(
+        (reason) => reason.code !== 'unsupported-combination'
+      ),
+    }
+
+  const resolveSubset = (measures: readonly string[]) => {
+    const resolved = resolveScenario({ inputs: input.inputs, selection: measures })
+    return resolved.status === 'available'
+      ? { selection: resolved.selection, reasons: [] as readonly Reason[] }
+      : { selection: resolved.selection, reasons: resolved.reasons }
+  }
+  const candidates: {
+    contributors: CanonicalSelection[]
+    uncovered: string[]
+    reasons: Reason[]
+  }[] = []
+  for (let left = 0; left < canonical.measures.length; left += 1) {
+    for (let right = left + 1; right < canonical.measures.length; right += 1) {
+      const pair = resolveSubset([
+        canonical.measures[left],
+        canonical.measures[right],
+      ])
+      if (pair.reasons.length) continue
+      const contributors = [pair.selection]
+      const uncovered: string[] = []
+      const reasons: Reason[] = []
+      for (const measure of canonical.measures.filter(
+        (_, index) => index !== left && index !== right
+      )) {
+        const singleton = resolveSubset([measure])
+        if (singleton.reasons.length) {
+          uncovered.push(measure)
+          reasons.push(...singleton.reasons)
+        } else contributors.push(singleton.selection)
+      }
+      candidates.push({ contributors, uncovered, reasons })
+    }
+  }
+
+  const singletons = canonical.measures.map((measure) => resolveSubset([measure]))
+  candidates.push({
+    contributors: singletons.flatMap((candidate) =>
+      candidate.reasons.length ? [] : [candidate.selection]
+    ),
+    uncovered: singletons.flatMap((candidate) =>
+      candidate.reasons.length ? [...candidate.selection.measures] : []
+    ),
+    reasons: singletons.flatMap((candidate) => candidate.reasons),
+  })
+  const covered = (candidate: (typeof candidates)[number]) =>
+    candidate.contributors.reduce(
+      (total, contributor) => total + contributor.measures.length,
+      0
+    )
+  const largestSubset = (candidate: (typeof candidates)[number]) =>
+    Math.max(0, ...candidate.contributors.map((item) => item.measures.length))
+  const signature = (candidate: (typeof candidates)[number]) =>
+    candidate.contributors
+      .map((item) => item.id)
+      .sort(compareIds)
+      .join('|')
+  const best = candidates.sort(
+    (left, right) =>
+      covered(right) - covered(left) ||
+      largestSubset(right) - largestSubset(left) ||
+      compareIds(signature(left), signature(right))
+  )[0]
+  const contributors = [...best.contributors].sort((left, right) =>
+    compareIds(left.id, right.id)
+  )
+  return best.uncovered.length
+    ? {
+        selection: canonical,
+        calculation: 'unavailable',
+        contributors,
+        reasons: [
+          {
+            code: 'comparison-incomplete-coverage',
+            selection: [...best.uncovered].sort(compareIds),
+          },
+          ...best.reasons,
+        ],
+      }
+    : {
+        selection: canonical,
+        calculation: 'estimate',
+        contributors,
+        reasons: [],
+      }
+}
+
+const combineComparisonValues = ({
+  baseline,
+  contributors,
+}: {
+  baseline: MetricValue
+  contributors: readonly MetricValue[]
+}): Availability<{ value: MetricValue }> => {
+  if (contributors.some((value) => value.unit !== baseline.unit))
+    return unavailable({ code: 'invalid-numerical-result' })
+  const amount = contributors.reduce(
+    (total, value) => total + (value.amount - baseline.amount),
+    baseline.amount
+  )
+  return Number.isFinite(amount) && amount >= 0
+    ? {
+        status: 'available',
+        value: { ...baseline, amount, components: null },
+      }
+    : unavailable({ code: 'invalid-numerical-result' })
+}
+
+const evaluateComparisonPlan = ({
+  context,
+  plan,
+}: {
+  context: EvaluationContext
+  plan: ComparisonPlan
+}): Availability<{ value: MetricValue }> => {
+  const issue = metricIssue(context)
+  if (plan.calculation === 'unavailable')
+    return unavailable(...plan.reasons, ...(issue ? [issue] : []))
+  if (plan.calculation === 'exact')
+    return evaluateScenario({
+      context,
+      selection: plan.selection.measures,
+    }).result
+
+  const baseline = evaluateScenario({ context, selection: [] }).result
+  const contributors = plan.contributors.map(
+    ({ measures }) => evaluateScenario({ context, selection: measures }).result
+  )
+  const reasons = [baseline, ...contributors].flatMap((result) =>
+    result.status === 'unavailable' ? result.reasons : []
+  )
+  return reasons.length || baseline.status === 'unavailable'
+    ? unavailable(...reasons)
+    : combineComparisonValues({
+        baseline: baseline.value,
+        contributors: contributors.flatMap((result) =>
+          result.status === 'available' ? [result.value] : []
+        ),
+      })
+}
+
+const comparisonChange = ({
+  baseline,
+  scenario,
+}: {
+  baseline: Availability<{ value: MetricValue }>
+  scenario: Availability<{ value: MetricValue }>
+}): ComparisonScenario['change'] => {
+  if (baseline.status === 'unavailable' || scenario.status === 'unavailable')
+    return unavailable(
+      ...(baseline.status === 'unavailable' ? baseline.reasons : []),
+      ...(scenario.status === 'unavailable' ? scenario.reasons : [])
+    )
+  const difference = scenario.value.amount - baseline.value.amount
+  const percentage = calculatePercentage({
+    difference,
+    denominator: baseline.value.amount,
+  })
+  if (percentage.status === 'unavailable')
+    return unavailable(
+      ...percentage.reasons.map((reason) =>
+        reason.code === 'nonpositive-denominator'
+          ? { ...reason, code: 'comparison-nonpositive-denominator' as const }
+          : reason
+      )
+    )
+  return {
+    status: 'available',
+    value: percentage.value,
+    direction:
+      percentage.value < 0
+        ? 'decrease'
+        : percentage.value > 0
+          ? 'increase'
+          : 'unchanged',
+  }
+}
+
 export const compareRenovations = ({
   context,
   a,
@@ -554,28 +779,55 @@ export const compareRenovations = ({
   a: readonly string[]
   b: readonly string[]
 }): Comparison => {
-  const scenarioA = evaluateScenario({ context, selection: a })
-  const scenarioB = evaluateScenario({ context, selection: b })
-  const saving = savingBetween({ baseline: scenarioA, scenario: scenarioB })
+  const normalizedContext = {
+    ...context,
+    input: onNativeAreaBasis(context.input),
+  }
+  const baseline = {
+    normalized: evaluateScenario({
+      context: normalizedContext,
+      selection: [],
+    }).result,
+    ...(context.input.status === 'available' &&
+    context.input.inputs.basis.kind === 'annual'
+      ? {
+          annual: evaluateScenario({ context, selection: [] }).result,
+        }
+      : {}),
+  }
+  const scenario = (selection: readonly string[]): ComparisonScenario => {
+    const plan = resolveComparisonPlan({ input: context.input, selection })
+    const normalized = evaluateComparisonPlan({
+      context: normalizedContext,
+      plan,
+    })
+    const annual =
+      context.input.status === 'available' &&
+      context.input.inputs.basis.kind === 'annual'
+        ? evaluateComparisonPlan({ context, plan })
+        : undefined
+    const calculation =
+      plan.calculation === 'estimate' &&
+      normalized.status === 'unavailable' &&
+      (!annual || annual.status === 'unavailable')
+        ? 'unavailable'
+        : plan.calculation
+    return {
+      selection: plan.selection,
+      calculation,
+      contributors: plan.contributors,
+      normalized,
+      ...(annual ? { annual } : {}),
+      change: comparisonChange({
+        baseline: baseline.normalized,
+        scenario: normalized,
+      }),
+    }
+  }
   return {
-    a: scenarioA,
-    b: scenarioB,
-    difference:
-      saving.status === 'unavailable'
-        ? saving
-        : {
-            status: 'available',
-            amount: saving.saving,
-            direction:
-              saving.saving > 0
-                ? 'b-lower'
-                : saving.saving < 0
-                  ? 'a-lower'
-                  : 'equal',
-            percentRelativeToA: saving.savingPercent,
-            unit: saving.unit,
-            basis: saving.basis,
-          },
+    baseline,
+    a: scenario(a),
+    b: scenario(b),
     provenance: provenanceFor(context),
   }
 }

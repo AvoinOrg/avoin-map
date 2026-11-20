@@ -83,12 +83,21 @@ it('reproduces the source example without rounding and rescales consistently', (
   expect(amount(perM2)).toBe(246.1346154)
   expect(amount(perM2, ['aahp'])).toBe(208.0673077)
   const comparison = compareRenovations({ context: perM2, a: [], b: ['aahp'] })
-  expect(comparison.difference).toMatchObject({
+  expect(comparison.b).toMatchObject({
+    calculation: 'exact',
+    normalized: {
+      status: 'available',
+      value: { amount: 208.0673077, unit: 'kWh/m²/year' },
+    },
+    change: {
+      status: 'available',
+      value: expect.closeTo(-15.46605, 4),
+      direction: 'decrease',
+    },
+  })
+  expect(comparison.baseline.normalized).toMatchObject({
     status: 'available',
-    amount: expect.closeTo(38.0673077, 7),
-    direction: 'b-lower',
-    unit: 'kWh/m²/year',
-    percentRelativeToA: { value: expect.closeTo(15.46605, 4) },
+    value: { amount: 246.1346154, unit: 'kWh/m²/year' },
   })
   const annual = contextFor({ area: 100 })
   expect(amount(annual)).toBeCloseTo(24613.46154, 7)
@@ -100,14 +109,14 @@ it('reproduces the source example without rounding and rescales consistently', (
   })
   const single = compareRenovations({ context: annual, a: [], b: ['aahp'] })
   if (
-    doubled.difference.status !== 'available' ||
-    single.difference.status !== 'available'
+    doubled.b.annual?.status !== 'available' ||
+    single.b.annual?.status !== 'available'
   )
     throw new Error('comparison unavailable')
-  expect(doubled.difference.amount).toBe(single.difference.amount * 2)
-  expect(doubled.difference.percentRelativeToA).toEqual(
-    single.difference.percentRelativeToA
+  expect(doubled.b.annual.value.amount).toBe(
+    single.b.annual.value.amount * 2
   )
+  expect(doubled.b.change).toEqual(single.b.change)
   expect(recommendRenovations(annual).winner?.scenario.selection).toEqual(
     recommendRenovations(contextFor({ area: 200 })).winner?.scenario.selection
   )
@@ -417,9 +426,9 @@ it('does not label a partial candidate search overall best, while retaining comp
   expect(result.coverage.complete).toBeGreaterThan(0)
   expect(result.coverage.complete).toBeLessThan(result.coverage.eligible)
   const comparison = compareRenovations({ context, a: ['solar'], b: ['gshp'] })
-  expect(comparison.a.result.status).toBe('available')
-  expect(comparison.b.result.status).toBe('unavailable')
-  expect(comparison.difference.status).toBe('unavailable')
+  expect(comparison.a.normalized.status).toBe('available')
+  expect(comparison.b.normalized.status).toBe('unavailable')
+  expect(comparison.b.change.status).toBe('unavailable')
   const overall = recommendOverallRenovation(context)
   expect(overall).toMatchObject({
     status: 'recommended',
@@ -539,61 +548,287 @@ it('ranks strictly positive unrounded values and exact ties by stable ID', () =>
     )
   ).toHaveLength(0)
 })
-it('keeps comparison direction, A denominator, independent valid selections and zero absolute results', () => {
+it('compares each independent scenario with the same unchanged baseline', () => {
   const context = contextFor()
-  expect(
-    compareRenovations({ context, a: [], b: [] }).difference
-  ).toMatchObject({
-    amount: 0,
-    direction: 'equal',
-    percentRelativeToA: { value: 0 },
+  const unchanged = compareRenovations({ context, a: [], b: [] })
+  expect(unchanged.a.change).toMatchObject({
+    value: 0,
+    direction: 'unchanged',
   })
-  const forward = compareRenovations({ context, a: [], b: ['aahp'] }).difference
-  const reverse = compareRenovations({ context, a: ['aahp'], b: [] }).difference
-  if (forward.status !== 'available' || reverse.status !== 'available')
-    throw new Error('comparison unavailable')
-  expect(reverse.amount).toBe(-forward.amount)
-  expect(reverse.direction).toBe('a-lower')
-  expect(reverse.percentRelativeToA).toMatchObject({
-    value: expect.closeTo((100 * reverse.amount) / 208.0673077, 8),
+  expect(unchanged.b.change).toEqual(unchanged.a.change)
+  const comparison = compareRenovations({
+    context,
+    a: ['aahp'],
+    b: ['solar'],
+  })
+  expect(comparison.a.change).toMatchObject({
+    value: expect.closeTo(-15.46605, 4),
+    direction: 'decrease',
+  })
+  expect(comparison.b.change).toMatchObject({
+    value: expect.any(Number),
+    direction: 'decrease',
   })
   const unsupported = compareRenovations({
     context,
     a: ['roof-insulation'],
     b: [],
   })
-  expect(unsupported.a.result.status).toBe('unavailable')
-  expect(unsupported.b.result.status).toBe('available')
+  expect(unsupported.a.normalized.status).toBe('unavailable')
+  expect(unsupported.b.normalized.status).toBe('available')
 })
-it('preserves a zero scenario and zero A while rejecting nonpositive percent denominators', () => {
+it('preserves valid absolute zeros while rejecting a zero comparison baseline', () => {
   const original = reference.lookupReference
   jest.spyOn(reference, 'lookupReference').mockImplementation((tuple) => {
     const row = original(tuple)
-    return row && tuple.measure === 'solar'
-      ? { ...row, heat: 0, elec: 0, total: 0 }
-      : row
+    return row ? { ...row, heat: 0, elec: 0, total: 0 } : row
   })
   const context = contextFor()
   expect(amount(context, ['solar'])).toBe(0)
-  const difference = compareRenovations({
+  const comparison = compareRenovations({
     context,
     a: ['solar'],
     b: [],
-  }).difference
-  expect(difference).toMatchObject({
+  })
+  expect(comparison.a.normalized).toMatchObject({
     status: 'available',
-    amount: -246.1346154,
-    direction: 'a-lower',
-    percentRelativeToA: {
-      status: 'unavailable',
-      reasons: [{ code: 'nonpositive-denominator' }],
-    },
+    value: { amount: 0 },
+  })
+  expect(comparison.a.change).toMatchObject({
+    status: 'unavailable',
+    reasons: [{ code: 'comparison-nonpositive-denominator' }],
   })
   for (const denominator of [0, -10])
     expect(calculatePercentage({ difference: 1, denominator })).toMatchObject({
       status: 'unavailable',
       reasons: [{ code: 'nonpositive-denominator' }],
     })
+})
+it('prefers an exact package, then estimates from the largest compatible subsets', () => {
+  const comparison = compareRenovations({
+    context: contextFor({ area: 100 }),
+    a: ['solar', 'gshp'],
+    b: ['aahp', 'solar', 'gshp'],
+  })
+  expect(comparison.a).toMatchObject({
+    selection: canonicalizeSelection(['gshp', 'solar']),
+    calculation: 'exact',
+    contributors: [canonicalizeSelection(['gshp', 'solar'])],
+  })
+  expect(comparison.b).toMatchObject({
+    selection: canonicalizeSelection(['aahp', 'gshp', 'solar']),
+    calculation: 'estimate',
+    contributors: [
+      canonicalizeSelection(['aahp']),
+      canonicalizeSelection(['gshp', 'solar']),
+    ],
+    normalized: {
+      status: 'available',
+      value: { amount: expect.closeTo(97.8076923, 6) },
+    },
+    annual: {
+      status: 'available',
+      value: { amount: expect.closeTo(9780.76923, 5) },
+    },
+    change: {
+      status: 'available',
+      value: expect.closeTo(-60.26252, 4),
+      direction: 'decrease',
+    },
+  })
+})
+
+it('uses singleton composition and resolves equal pair covers canonically', () => {
+  const singleton = compareRenovations({
+    context: contextFor(),
+    a: ['solar', 'aahp'],
+    b: [],
+  }).a
+  expect(singleton).toMatchObject({
+    calculation: 'estimate',
+    contributors: [
+      canonicalizeSelection(['aahp']),
+      canonicalizeSelection(['solar']),
+    ],
+  })
+  const forward = compareRenovations({
+    context: contextFor(),
+    a: ['windows', 'gshp', 'solar'],
+    b: [],
+  }).a
+  const reverse = compareRenovations({
+    context: contextFor(),
+    a: ['solar', 'gshp', 'windows'],
+    b: [],
+  }).a
+  expect(forward.contributors).toEqual(reverse.contributors)
+  expect(forward.contributors).toEqual([
+    canonicalizeSelection(['gshp', 'solar']),
+    canonicalizeSelection(['windows']),
+  ])
+})
+
+it('retains full unavailable selections and explains uncovered and conflicting measures', () => {
+  const uncovered = compareRenovations({
+    context: contextFor(),
+    a: ['aahp', 'roof-insulation'],
+    b: [],
+  }).a
+  expect(uncovered).toMatchObject({
+    selection: canonicalizeSelection(['aahp', 'roof-insulation']),
+    calculation: 'unavailable',
+    contributors: [canonicalizeSelection(['aahp'])],
+    normalized: {
+      status: 'unavailable',
+      reasons: expect.arrayContaining([
+        {
+          code: 'comparison-incomplete-coverage',
+          selection: ['roof-insulation'],
+        },
+        expect.objectContaining({ code: 'unsupported-roof-insulation' }),
+      ]),
+    },
+  })
+  const conflict = compareRenovations({
+    context: contextFor(),
+    a: ['gshp', 'awhp', 'solar', 'windows'],
+    b: [],
+  }).a
+  expect(conflict).toMatchObject({
+    selection: canonicalizeSelection(['gshp', 'awhp', 'solar', 'windows']),
+    calculation: 'unavailable',
+    contributors: [],
+    normalized: {
+      reasons: expect.arrayContaining([
+        expect.objectContaining({ code: 'conflicting-replacements' }),
+      ]),
+    },
+  })
+  expect(conflict.normalized).not.toMatchObject({
+    reasons: expect.arrayContaining([
+      expect.objectContaining({ code: 'unsupported-combination' }),
+    ]),
+  })
+  expect(
+    compareRenovations({
+      context: contextFor(),
+      a: ['gshp', 'solar', 'windows'],
+      b: [],
+    }).a
+  ).toMatchObject({
+    calculation: 'estimate',
+    contributors: [
+      canonicalizeSelection(['gshp', 'solar']),
+      canonicalizeSelection(['windows']),
+    ],
+    normalized: { status: 'available' },
+  })
+})
+
+it('keeps an exact absolute value when its unchanged baseline factor is missing', () => {
+  const factors = factorsCopy()
+  factors.emissionFactors.byCarrier.pellet = {
+    status: 'unsupported',
+    reason: 'not-supplied',
+  }
+  const scenario = compareRenovations({
+    context: contextFor({
+      system: 'wood',
+      year: 1970,
+      metric: { metric: 'co2' },
+      factors,
+    }),
+    a: ['gshp'],
+    b: [],
+  }).a
+  expect(scenario.normalized.status).toBe('available')
+  expect(scenario.change).toMatchObject({
+    status: 'unavailable',
+    reasons: expect.arrayContaining([
+      expect.objectContaining({ code: 'missing-factor', carrier: 'pellet' }),
+    ]),
+  })
+})
+
+it('reports increases, missing area, annual overflow and zero-emission percentages', () => {
+  const increase = compareRenovations({
+    context: contextFor({
+      system: 'wood',
+      year: 1970,
+      metric: { metric: 'co2' },
+    }),
+    a: ['gshp'],
+    b: [],
+  }).a
+  expect(increase.change).toMatchObject({
+    status: 'available',
+    direction: 'increase',
+    value: expect.any(Number),
+  })
+
+  const withoutArea = compareRenovations({
+    context: contextFor(),
+    a: ['aahp'],
+    b: [],
+  }).a
+  expect(withoutArea.normalized.status).toBe('available')
+  expect(withoutArea.annual).toBeUndefined()
+
+  const overflow = compareRenovations({
+    context: contextFor({ area: Number.MAX_VALUE }),
+    a: ['aahp'],
+    b: [],
+  }).a
+  expect(overflow.normalized.status).toBe('available')
+  expect(overflow.annual).toMatchObject({
+    status: 'unavailable',
+    reasons: expect.arrayContaining([
+      expect.objectContaining({ code: 'invalid-numerical-result' }),
+    ]),
+  })
+
+  const factors = factorsCopy()
+  for (const carrier of Object.keys(factors.emissionFactors.byCarrier))
+    factors.emissionFactors.byCarrier[carrier] = {
+      status: 'supported',
+      value: 0,
+    }
+  const zero = compareRenovations({
+    context: contextFor({ metric: { metric: 'co2' }, factors }),
+    a: ['aahp'],
+    b: [],
+  }).a
+  expect(zero.normalized).toMatchObject({
+    status: 'available',
+    value: { amount: 0 },
+  })
+  expect(zero.change).toMatchObject({
+    status: 'unavailable',
+    reasons: [{ code: 'comparison-nonpositive-denominator' }],
+  })
+})
+
+it('rejects a negative derived total instead of presenting invalid arithmetic', () => {
+  const original = reference.lookupReference
+  jest.spyOn(reference, 'lookupReference').mockImplementation((tuple) => {
+    const row = original(tuple)
+    if (!row) return row
+    const total = tuple.measure === 'default' ? 100 : 10
+    return { ...row, heat: 0, elec: total, total }
+  })
+  expect(
+    compareRenovations({
+      context: contextFor(),
+      a: ['aahp', 'solar'],
+      b: [],
+    }).a
+  ).toMatchObject({
+    calculation: 'unavailable',
+    normalized: {
+      status: 'unavailable',
+      reasons: [{ code: 'invalid-numerical-result' }],
+    },
+  })
 })
 it.each(['water', 'investment', 'payback'] as const)(
   'keeps %s unavailable without fallback to energy',

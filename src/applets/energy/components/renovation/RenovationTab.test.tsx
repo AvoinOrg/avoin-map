@@ -26,6 +26,7 @@ import { useRenovationController } from './useRenovationController'
 import { RenovationStateProvider } from './RenovationStateProvider'
 import RenovationTab from './RenovationTab'
 import {
+  RenovationComparisonOutput,
   RenovationConsumptionResult,
   RenovationScenarioOutput,
 } from './RenovationResults'
@@ -169,17 +170,16 @@ it('uses real model values, independent metrics/components and complete scenario
     await screen.findByTestId('renovation-recommendation')
   ).toHaveTextContent('Ground-source heat pump')
   expect(top()).toHaveTextContent('24,613') // same annual precision as the basic table
-  expect(a()).toHaveTextContent('24,613.46')
-  expect(screen.getByTestId('renovation-difference')).toHaveTextContent(
-    '0% relative to scenario A'
-  )
+  expect(a()).toHaveTextContent('24,613 kWh')
+  expect(a()).toHaveTextContent('0% — no change from the unchanged baseline')
+  expect(screen.queryByTestId('renovation-difference')).toBeNull()
   await select('B', ['Air-to-water heat pump (AWHP)', 'Windows + doors'])
   await waitFor(() =>
     expect(b()).toHaveTextContent('Air-to-water heat pump (AWHP)')
   )
   expect(b()).toHaveTextContent('Windows + doors')
   expect(b()).not.toHaveTextContent('no exact reference row')
-  const before = b().textContent
+  const before = { a: a().textContent, b: b().textContent }
   fireEvent.click(
     within(top()).getByRole('button', { name: 'Display metric: Water' })
   )
@@ -189,13 +189,14 @@ it('uses real model values, independent metrics/components and complete scenario
   expect(screen.getByTestId('renovation-recommendation')).toHaveTextContent(
     'Water-saving effects are unavailable'
   )
-  expect(b().textContent).toBe(before)
+  expect(a().textContent).toBe(before.a)
+  expect(b().textContent).toBe(before.b)
   fireEvent.click(
     within(bottom()).getByRole('button', {
       name: 'Comparison metric: Operational CO₂',
     })
   )
-  expect(b()).toHaveTextContent('kg CO₂/year')
+  expect(b()).toHaveTextContent('kg CO₂ / all')
   expect(
     within(top()).getByRole('button', { name: 'Display metric: Water' })
   ).toHaveAttribute('aria-pressed', 'true')
@@ -249,25 +250,116 @@ it('retains unsupported combinations and composable highlights; baseline and the
     'true'
   )
   expect(a().querySelector('[data-part="solar"]')).toBeInTheDocument()
-  expect(b()).toHaveTextContent('24,613.46')
-  expect(screen.getByTestId('renovation-difference')).not.toHaveTextContent(
-    '0% relative'
-  )
+  expect(b()).toHaveTextContent('24,613 kWh')
+  expect(screen.queryByTestId('renovation-difference')).toBeNull()
   fireEvent.click(
     screen.getByRole('button', { name: 'Clear scenario A to baseline' })
   )
-  expect(a()).toHaveTextContent('24,613.46')
+  expect(a()).toHaveTextContent('24,613 kWh')
   await select('A', [
     'Ground-source heat pump (GSHP)',
     'Solar PV + solar thermal',
   ])
-  expect(a()).toHaveTextContent('kWh/year')
+  expect(a()).toHaveTextContent('kWh / all')
   expect(a()).not.toHaveTextContent('no exact reference row')
-  expect(screen.getByTestId('renovation-difference')).toHaveTextContent(
-    'A uses less than B'
-  )
-  await select('A', ['Air-to-water heat pump (AWHP)'])
+  expect(a()).toHaveTextContent('less than the unchanged baseline')
+  await select('A', [
+    'Air-to-water heat pump (AWHP)',
+    'Windows + doors',
+  ])
   expect(a()).toHaveTextContent('Select only one replacement heating system')
+  expect(a()).not.toHaveTextContent('Individual savings are not added')
+  expect(a()).toHaveTextContent('Windows + doors')
+  await select('A', ['Air-to-water heat pump (AWHP)'])
+  expect(a()).toHaveAttribute('data-calculation', 'estimate')
+  expect(a()).toHaveTextContent('Derived estimate')
+  expect(a()).not.toHaveTextContent('Select only one replacement heating system')
+}, 15000)
+
+it('keeps a failed composed selection without presenting it as an estimate', async () => {
+  render(
+    <Provider>
+      <Harness
+        selected={building({
+          construction_year: 1970,
+          heating_energy_source: '02',
+          heating_method: '01',
+        })}
+      />
+    </Provider>
+  )
+  await screen.findByTestId('renovation-tab')
+  fireEvent.click(
+    within(bottom()).getByRole('button', { name: 'Heating energy' })
+  )
+  await select('A', [
+    'Ground-source heat pump (GSHP)',
+    'Air-to-air heat pump (AAHP)',
+    'Solar PV + solar thermal',
+    'Windows + doors',
+  ])
+  expect(a()).toHaveAttribute('data-calculation', 'unavailable')
+  for (const label of [
+    'Ground-source heat pump (GSHP)',
+    'Air-to-air heat pump (AAHP)',
+    'Solar PV + solar thermal',
+    'Windows + doors',
+  ])
+    expect(a()).toHaveTextContent(label)
+  expect(a()).toHaveTextContent('A finite valid result could not be calculated.')
+  expect(a()).not.toHaveTextContent('Derived estimate')
+  expect(
+    within(a()).queryByTestId('renovation-consumption-values')
+  ).toBeNull()
+}, 15000)
+
+it('moves one scenario from exact to estimated without changing the other scenario', async () => {
+  render(
+    <Provider>
+      <Harness />
+    </Provider>
+  )
+  await screen.findByTestId('renovation-tab')
+  await select('A', [
+    'Ground-source heat pump (GSHP)',
+    'Solar PV + solar thermal',
+  ])
+  expect(a()).toHaveAttribute('data-calculation', 'exact')
+  expect(a()).not.toHaveTextContent('Derived estimate')
+  const scenarioA = a().textContent
+
+  await select('B', [
+    'Ground-source heat pump (GSHP)',
+    'Solar PV + solar thermal',
+  ])
+  expect(b()).toHaveAttribute('data-calculation', 'exact')
+  await select('B', ['Air-to-air heat pump (AAHP)'])
+  expect(b()).toHaveAttribute('data-calculation', 'estimate')
+  expect(b()).toHaveTextContent('Derived estimate')
+  expect(b()).toHaveTextContent(
+    'Calculated subsets: Air-to-air heat pump (AAHP); Ground-source heat pump (GSHP) + Solar PV + solar thermal.'
+  )
+  expect(b()).toHaveTextContent('9,781 kWh')
+  expect(b()).toHaveTextContent('97.8 kWh')
+  expect(b()).toHaveTextContent('-60.26% less than the unchanged baseline')
+  expect(a().textContent).toBe(scenarioA)
+
+  expect(
+    within(a()).getByRole('button', {
+      name: 'Scenario A · Floor area and annual estimate',
+    })
+  ).toBeInTheDocument()
+  expect(
+    within(b()).getByRole('button', {
+      name: 'Scenario B · Floor area and annual estimate',
+    })
+  ).toBeInTheDocument()
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Clear scenario B to baseline' })
+  )
+  expect(b()).toHaveAttribute('data-calculation', 'exact')
+  expect(b()).not.toHaveTextContent('Derived estimate')
+  expect(a().textContent).toBe(scenarioA)
 }, 15000)
 
 it('refreshes same-building inputs, preserves state through remount/mobile, and resets on building/owner changes', async () => {
@@ -282,7 +374,7 @@ it('refreshes same-building inputs, preserves state through remount/mobile, and 
       <Harness selected={building({ floor_area: 200 })} mobile />
     </Provider>
   )
-  expect(b()).toHaveTextContent('41,613.46')
+  expect(b()).toHaveTextContent('41,613 kWh')
   expect(upperTable(top())).toHaveTextContent('49,227 kWh')
   rerender(
     <Provider>
@@ -336,9 +428,7 @@ it.each(['en', 'fi'])(
     expect(await screen.findByTestId('renovation-tab')).not.toHaveTextContent(
       'renovation_model.'
     )
-    expect(a()).toHaveTextContent(
-      locale === 'en' ? 'kWh/m²/year' : 'kWh/m²/vuosi'
-    )
+    expect(a()).toHaveTextContent('kWh / m²')
     for (const side of [top(), recommendation()]) {
       const rows = upperTable(side).querySelectorAll('[data-metric-value-id]')
       expect(rows).toHaveLength(1)
@@ -372,20 +462,25 @@ it('renders a valid zero without truthiness pruning', async () => {
     a: [],
     b: ['aahp'],
   })
-  expect(comparison.difference).toMatchObject({
+  expect(comparison.a.normalized).toMatchObject({
     status: 'available',
-    amount: 0,
-    percentRelativeToA: { status: 'unavailable' },
+    value: { amount: 0 },
   })
+  expect(comparison.a.change.status).toBe('unavailable')
   expect(
     recommendRenovations({ input, metric: { metric: 'co2' }, factors }).status
   ).toBe('no-positive-improvement')
   render(
     <Provider>
-      <RenovationScenarioOutput scenario={comparison.a} locale="en" />
+      <RenovationComparisonOutput
+        scenario={comparison.a}
+        basis={input.status === 'available' ? input.inputs.basis : undefined}
+        locale="en"
+        label="Scenario A"
+      />
     </Provider>
   )
-  expect(await screen.findByText('0')).toBeInTheDocument()
+  expect((await screen.findAllByText('0')).length).toBeGreaterThan(0)
 })
 
 it('projects a stable whole-building package through every available display metric', async () => {
@@ -676,13 +771,14 @@ it('shows an absolute zero and an unavailable percentage for the lower compariso
         name: 'Comparison metric: Operational CO₂',
       })
     )
-    const difference = screen.getByTestId('renovation-difference')
-    expect(a()).toHaveTextContent('0 kg CO₂/year')
-    expect(difference).toHaveTextContent('0 kg CO₂/year')
-    expect(
-      within(difference).getByText(/A percentage is unavailable/)
-    ).toBeVisible()
-    expect(difference).not.toHaveTextContent('0% relative')
+    for (const scenario of [a(), b()]) {
+      expect(scenario).toHaveTextContent('0 kg CO₂')
+      expect(
+        within(scenario).getByText(/percentage change is unavailable/i)
+      ).toBeVisible()
+      expect(scenario).not.toHaveTextContent(/0% relative|0% less|0% more/)
+    }
+    expect(screen.queryByTestId('renovation-difference')).toBeNull()
   } finally {
     comparison.mockRestore()
   }
