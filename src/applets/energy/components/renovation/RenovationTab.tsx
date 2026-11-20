@@ -7,8 +7,10 @@ import { Box } from '#/common/style/theme'
 import TText from '#/components/common/TText'
 import DropDownMultiSelect from '#/components/common/DropDownMultiSelect'
 import {
-  recommendRenovations,
   compareRenovations,
+  evaluateScenario,
+  onNativeAreaBasis,
+  recommendOverallRenovation,
 } from 'applets/energy/common/renovation/model'
 import {
   MEASURE_KEYS,
@@ -18,6 +20,7 @@ import {
 } from 'applets/energy/common/renovation/presentation'
 import type {
   InputResolution,
+  OverallRecommendation,
   SelectionToken,
 } from 'applets/energy/common/renovation/types'
 import type { RenovationController } from './useRenovationController'
@@ -115,23 +118,102 @@ const Heading = ({ id, color = '#111' }: { id: string; color?: string }) => (
     <TText ns="energiakartta" keyName={key(id)} />
   </Box>
 )
-const MeasureNames = ({ measures }: { measures: readonly string[] }) => (
-  <>
-    {measures.length ? (
-      measures.map((measure, index) => (
-        <Box component="span" key={measure}>
-          {index > 0 && ' + '}
-          <TText
-            ns="energiakartta"
-            keyName={MEASURE_KEYS[measure as SelectionToken]}
-          />
-        </Box>
-      ))
+const RecommendationMeasures = ({
+  group,
+  measures,
+}: {
+  group: 'renovation' | 'energy'
+  measures: readonly string[]
+}) => (
+  <Box
+    sx={{
+      display: 'grid',
+      gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+      gap: '1rem',
+      mt: '2rem',
+      pt: '1rem',
+      borderTop: '0.3px solid #cfcfcf',
+      overflowWrap: 'anywhere',
+    }}
+  >
+    <Box component="h3" sx={{ ...textSx, m: 0, fontWeight: 400 }}>
+      <TText ns="energiakartta" keyName={key(`measures.${group}`)} />
+    </Box>
+    {measures.length > 0 ? (
+      <Box
+        component="ul"
+        sx={{
+          listStyle: 'none',
+          p: 0,
+          m: 0,
+          textAlign: 'right',
+          fontWeight: 700,
+        }}
+      >
+        {measures.map((measure) => (
+          <li key={measure}>
+            <TText
+              ns="energiakartta"
+              keyName={MEASURE_KEYS[measure as SelectionToken]}
+            />
+          </li>
+        ))}
+      </Box>
     ) : (
-      <TText ns="energiakartta" keyName={key('baseline')} />
+      <Box sx={{ textAlign: 'right' }}>
+        <TText ns="energiakartta" keyName={key('measures.empty')} />
+      </Box>
     )}
-  </>
+  </Box>
 )
+
+const RankingDisclosure = ({
+  evidence,
+}: {
+  evidence: OverallRecommendation['evidence']
+}) => {
+  const { t } = useTranslate('energiakartta')
+  return (
+    <>
+      <p>
+        <TText ns="energiakartta" keyName={key('ranking.method')} />
+      </p>
+      {evidence.length > 0 && (
+        <Box component="ul" sx={{ pl: '1rem' }}>
+          {evidence.map((category) => (
+            <li key={category.metric}>
+              <TText
+                ns="energiakartta"
+                keyName={key(`ranking.${category.status}`)}
+                params={{
+                  metric: t(
+                    key(
+                      category.metric === 'energy'
+                        ? 'component.total'
+                        : `metric.${category.metric}`
+                    )
+                  ),
+                }}
+              />
+              {category.status === 'excluded' &&
+                (category.reasons[0]?.code === 'nonpositive-denominator' ? (
+                  <>
+                    {' '}
+                    <TText
+                      ns="energiakartta"
+                      keyName={key('ranking.positive_baseline')}
+                    />
+                  </>
+                ) : (
+                  <RenovationReasons reasons={category.reasons} />
+                ))}
+            </li>
+          ))}
+        </Box>
+      )}
+    </>
+  )
+}
 
 const RenovationTab = ({
   input,
@@ -140,7 +222,6 @@ const RenovationTab = ({
   locale,
   forceMobileLayout,
   buildingInformation,
-  certificateAdvice,
   detailsFooter,
 }: {
   input: InputResolution
@@ -149,30 +230,65 @@ const RenovationTab = ({
   locale: string
   forceMobileLayout: boolean
   buildingInformation?: ReactNode
-  certificateAdvice?: ReactNode
   detailsFooter?: ReactNode
 }) => {
   const { t } = useTranslate('energiakartta')
   const { selections, change } = controller
-  const recommendation = recommendRenovations({
-    input,
+  const recommendation = recommendOverallRenovation({ input })
+  const basis = input.status === 'available' ? input.inputs.basis : undefined
+  const context = {
+    input: onNativeAreaBasis(input),
     metric: selections.topMetric,
-  })
+  }
+  const current = evaluateScenario({ context, selection: [] })
+  const measures = recommendation.winner?.selection.measures ?? []
+  const recommended = recommendation.winner
+    ? evaluateScenario({ context, selection: measures })
+    : null
+  const annual = (selection: readonly string[]) =>
+    basis?.kind === 'annual'
+      ? evaluateScenario({ context: { ...context, input }, selection }).result
+      : undefined
   const comparison = compareRenovations({
     context: { input, metric: selections.bottomMetric },
     a: selections.a,
     b: selections.b,
   })
-  const winner = recommendation.winner
   const isMobile = useIsMobile()
   const stacked = forceMobileLayout || isMobile
   const panelSx = {
-    '--building-info-consumption-results-gap': stacked ? '1.5rem' : '5rem',
     minWidth: 0,
     px: stacked ? BUILDING_INFO_MOBILE_PADDING_X : '3.75rem',
     pt: '7.5rem',
     pb: '5rem',
   }
+  // Share the two basis rows while keeping each panel together in the DOM.
+  const upperPanelSx = stacked
+    ? {}
+    : {
+        display: 'grid',
+        gridTemplateColumns: 'minmax(0, 1fr)',
+        gridTemplateRows: 'subgrid',
+        gridRow: '1 / span 4',
+        minHeight: 1300,
+        '& > [data-renovation-result-details]': { gridRow: 4 },
+      }
+  const tableSx = stacked
+    ? undefined
+    : {
+        mt: 0,
+        display: 'grid',
+        gridRow: '2 / span 2',
+        gridTemplateColumns: 'minmax(0, 1fr)',
+        gridTemplateRows: 'subgrid',
+        '& > [data-metric-value-id="annualTotal"]': { gridRow: 1 },
+        '& > [data-metric-value-id="perSquareMeter"]': { gridRow: 2 },
+      }
+  const upperHeaderSx = {
+    gridRow: stacked ? undefined : 1,
+    pb: stacked ? 0 : '5rem',
+  }
+  const upperPadding = 'calc((100% - 13rem) / 2)'
   const options = RENOVATION_MEASURES.map((value) => ({
     value,
     label: t(MEASURE_KEYS[value]),
@@ -190,37 +306,54 @@ const RenovationTab = ({
         gridTemplateColumns: stacked
           ? 'minmax(0, 1fr)'
           : 'minmax(0, 440fr) minmax(0, 560fr) minmax(0, 440fr)',
+        gridTemplateRows: stacked ? undefined : 'auto auto auto minmax(0, 1fr)',
         alignItems: 'stretch',
       }}
     >
       <Box
         component="section"
         data-testid="renovation-top-controls"
+        aria-label={t(key('current.title'))}
         sx={{
           ...panelSx,
-          px: stacked ? panelSx.px : '4.875rem',
-          minHeight: stacked ? undefined : 1300,
+          ...upperPanelSx,
+          gridColumn: stacked ? undefined : 1,
+          px: stacked ? panelSx.px : `clamp(1rem, ${upperPadding}, 4.875rem)`,
           bgcolor: '#fdfdfd',
         }}
       >
-        <Heading id="current.title" color="#075cff" />
-        <Box component="p" sx={{ ...textSx, mt: '2rem' }}>
-          <TText ns="energiakartta" keyName={key('current.description')} />
-        </Box>
-        <RenovationMetricControls
-          group="top"
-          metric={selections.topMetric}
-          onChange={(value) => change('topMetric', value)}
+        <Box
+          sx={{
+            ...upperHeaderSx,
+            '& > [data-renovation-controls]': {
+              mt: stacked ? '4rem' : '7.5rem',
+            },
+          }}
         >
-          <RenovationConsumptionResult
-            scenario={recommendation.baseline}
-            locale={locale}
+          <Heading id="current.title" color="#075cff" />
+          <Box component="p" sx={{ ...textSx, mt: '2rem' }}>
+            <TText ns="energiakartta" keyName={key('current.description')} />
+          </Box>
+          <RenovationMetricControls
+            group="top"
             metric={selections.topMetric}
+            onChange={(value) => change('topMetric', value)}
           />
-        </RenovationMetricControls>
-        <Box sx={{ ...textSx, mt: '2rem' }} data-testid="renovation-read-state">
-          <TText ns="energiakartta" keyName={key(`read.${readState}`)} />
         </Box>
+        <RenovationConsumptionResult
+          normalized={current.result}
+          annual={annual([])}
+          basis={basis}
+          locale={locale}
+          tableSx={tableSx}
+        >
+          <Box
+            sx={{ ...textSx, mt: '2rem' }}
+            data-testid="renovation-read-state"
+          >
+            <TText ns="energiakartta" keyName={key(`read.${readState}`)} />
+          </Box>
+        </RenovationConsumptionResult>
       </Box>
       <Box
         component="section"
@@ -228,111 +361,70 @@ const RenovationTab = ({
         aria-label={t(key('recommendation.title'))}
         sx={{
           ...panelSx,
-          pr: stacked ? panelSx.px : '4.375rem',
-          minHeight: stacked ? undefined : 1300,
+          ...upperPanelSx,
+          gridColumn: stacked ? undefined : 2,
+          pl: stacked ? panelSx.px : `clamp(1rem, ${upperPadding}, 3.75rem)`,
+          pr: stacked ? panelSx.px : `clamp(1rem, ${upperPadding}, 4.375rem)`,
           bgcolor: '#fafafa',
         }}
       >
-        <Heading id="recommendation.title" color="#a347ff" />
-        <Box
-          sx={{
-            display: 'flex',
-            justifyContent: stacked ? 'center' : 'flex-start',
-            pl: stacked ? 0 : '4.5rem',
-            mt: stacked ? '4rem' : '2.5rem',
-            mb: '4rem',
-          }}
-        >
-          <img
-            src="/files/img/energiakartta/sidebar/building-info-renovation-building.svg"
-            alt=""
-            width="239.785"
-            height="300"
-            style={{ maxWidth: '100%', height: 'auto' }}
-          />
-        </Box>
-        <Box sx={{ mt: '1.5rem' }}>
-          <TText ns="energiakartta" keyName={key('baseline_x0')} />
-          <RenovationScenarioOutput
-            scenario={recommendation.baseline}
-            locale={locale}
-          />
-        </Box>
-        {recommendation.status === 'recommended' && winner && (
-          <>
-            <Box component="h3" sx={{ ...textSx, color: '#a347ff' }}>
-              <MeasureNames measures={winner.scenario.selection.measures} />
-            </Box>
-            <TText ns="energiakartta" keyName={key('candidate_xs')} />
-            <RenovationScenarioOutput
-              scenario={winner.scenario}
-              locale={locale}
+        <Box sx={upperHeaderSx}>
+          <Heading id="recommendation.title" color="#a347ff" />
+          <Box
+            sx={{
+              display: 'flex',
+              justifyContent: stacked ? 'center' : 'flex-start',
+              pl: stacked ? 0 : '4.5rem',
+              mt: stacked ? '4rem' : '2.5rem',
+            }}
+          >
+            <img
+              src="/files/img/energiakartta/sidebar/building-info-renovation-building.svg"
+              alt=""
+              width="239.785"
+              height="300"
+              style={{ maxWidth: '100%', height: 'auto' }}
             />
-            {winner.saving.status === 'available' && (
-              <Box sx={{ mt: '1.5rem', ...textSx }}>
-                <TText ns="energiakartta" keyName={key('saving')} />{' '}
-                <RenovationQuantity
-                  amount={winner.saving.saving}
-                  unit={winner.saving.unit}
-                  locale={locale}
-                />
-                {winner.saving.savingPercent.status === 'available' ? (
-                  <Box sx={{ mt: '0.75rem', color: '#a347ff' }}>
-                    <TText
-                      ns="energiakartta"
-                      keyName={key('saving_percent')}
-                      params={{
-                        percent: formatRenovationNumber(
-                          winner.saving.savingPercent.value,
-                          locale
-                        ),
-                      }}
-                    />
-                  </Box>
-                ) : (
-                  <RenovationReasons
-                    reasons={winner.saving.savingPercent.reasons}
-                  />
-                )}
-              </Box>
-            )}
-          </>
-        )}
-        {recommendation.status === 'no-positive-improvement' && (
-          <Box component="p" sx={textSx}>
-            <TText ns="energiakartta" keyName={key('no_positive')} />
           </Box>
-        )}
-        {recommendation.status === 'unavailable' && (
-          <>
-            <Box component="p" sx={textSx}>
-              <TText ns="energiakartta" keyName={key('no_winner')} />
-            </Box>
-            <RenovationReasons reasons={recommendation.reasons} />
-          </>
-        )}
-        <RenovationLimitations
-          provenance={recommendation.provenance}
-          locale={locale}
-        />
-        <Box
-          sx={{
-            mt: '3rem',
-            pt: '1rem',
-            borderTop: '1px solid #dbdbdb',
-            ...textSx,
-          }}
-        >
-          <Box component="h3" sx={textSx}>
-            <TText ns="energiakartta" keyName={key('authored_advice')} />
-          </Box>
-          <Box component="p">
-            <TText ns="energiakartta" keyName={key('authored_description')} />
-          </Box>
-          {certificateAdvice ?? (
-            <TText ns="energiakartta" keyName={key('no_authored_advice')} />
-          )}
         </Box>
+        <RenovationConsumptionResult
+          normalized={recommended?.result ?? null}
+          annual={recommended ? annual(measures) : undefined}
+          basis={basis}
+          locale={locale}
+          variant="recommendation"
+          tableSx={tableSx}
+        >
+          {recommendation.status !== 'recommended' && (
+            <Box component="p" sx={textSx}>
+              <TText
+                ns="energiakartta"
+                keyName={key(
+                  recommendation.status === 'unavailable'
+                    ? 'no_winner'
+                    : 'ranking.no_positive'
+                )}
+              />
+            </Box>
+          )}
+          {recommendation.reasons.length > 0 && (
+            <RenovationReasons reasons={recommendation.reasons} />
+          )}
+          <RecommendationMeasures
+            group="renovation"
+            measures={measures.filter((measure) => measure === 'windows')}
+          />
+          <RecommendationMeasures
+            group="energy"
+            measures={measures.filter((measure) => measure !== 'windows')}
+          />
+          <RenovationLimitations
+            provenance={current.provenance}
+            locale={locale}
+          >
+            <RankingDisclosure evidence={recommendation.evidence} />
+          </RenovationLimitations>
+        </RenovationConsumptionResult>
       </Box>
       <Box
         component="section"
@@ -341,6 +433,8 @@ const RenovationTab = ({
           ...panelSx,
           px: stacked ? panelSx.px : '4.375rem',
           minHeight: stacked ? undefined : 1300,
+          gridColumn: stacked ? undefined : 3,
+          gridRow: stacked ? undefined : '1 / span 4',
           bgcolor: '#f4f4f4',
         }}
       >

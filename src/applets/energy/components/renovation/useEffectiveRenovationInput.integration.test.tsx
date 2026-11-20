@@ -22,7 +22,8 @@ import type { CanonicalBuildingV1 } from 'applets/energy/common/savedBuildings/s
 import type { EnergymapSelectedBuilding } from 'applets/energy/common/types'
 import {
   compareRenovations,
-  recommendRenovations,
+  evaluateScenario,
+  recommendOverallRenovation,
 } from 'applets/energy/common/renovation/model'
 import { useEffectiveRenovationInput } from './useEffectiveRenovationInput'
 
@@ -156,10 +157,14 @@ const Reader = ({ building }: { building: EnergymapSelectedBuilding }) => {
     query = detail
   }, [next, detail])
   const metric = { metric: 'energy', components: ['total'] } as const
-  const top = recommendRenovations({ input: next.input, metric }).baseline
-    .result
+  const context = { input: next.input, metric }
+  const top = evaluateScenario({ context, selection: [] }).result
+  const winner = recommendOverallRenovation({ input: next.input }).winner
+  const projected =
+    winner &&
+    evaluateScenario({ context, selection: winner.selection.measures }).result
   const bottom = compareRenovations({
-    context: { input: next.input, metric },
+    context,
     a: [],
     b: [],
   }).a.result
@@ -168,6 +173,9 @@ const Reader = ({ building }: { building: EnergymapSelectedBuilding }) => {
       {JSON.stringify({
         readState: next.readState,
         top: top.status === 'available' ? top.value.amount : null,
+        projected:
+          projected?.status === 'available' ? projected.value.amount : null,
+        measures: winner?.selection.measures ?? [],
         bottom: bottom.status === 'available' ? bottom.value.amount : null,
       })}
     </output>
@@ -224,6 +232,8 @@ const expectArea = async (area: number, readState: string) => {
   // Both consumers calculate from the reconciled context, through the real model.
   const results = JSON.parse(screen.getByTestId('results').textContent!)
   expect(results.top).toBeGreaterThan(0)
+  expect(results.projected).toBeGreaterThan(0)
+  expect(results.measures.length).toBeGreaterThan(0)
   expect(results.bottom).toBe(results.top)
   return results.top as number
 }
@@ -416,6 +426,13 @@ it.each([
     view.rerender(<Harness {...props} />)
     await waitFor(() => expect(release).toBeDefined())
     expect(current.readState).toBe('pending')
+    expect(
+      JSON.parse(screen.getByTestId('results').textContent!)
+    ).toMatchObject({
+      top: null,
+      projected: null,
+      measures: [],
+    })
     const next = {
       ...props,
       session: auth(owner),

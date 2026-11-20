@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import { useTranslate } from '@tolgee/react'
 import { Box } from '#/common/style/theme'
 import TText from '#/components/common/TText'
@@ -14,12 +13,10 @@ const RenovationMetricControls = ({
   metric,
   onChange,
   group,
-  children,
 }: {
   metric: MetricSelection
   onChange: (metric: MetricSelection) => void
   group: 'top' | 'bottom'
-  children?: ReactNode
 }) => {
   const { t } = useTranslate('energiakartta')
   const selected = metric.metric === 'energy' ? metric.components : []
@@ -65,9 +62,7 @@ const RenovationMetricControls = ({
               }))
             : []
         }
-      >
-        {children}
-      </EnergyConsumptionSection>
+      />
     </Box>
   )
 }

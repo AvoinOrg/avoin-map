@@ -50,6 +50,7 @@ import type {
 } from '../common/buildingInfo'
 import type { EnergymapSelectedBuilding } from '../common/types'
 import type { BuildingInfoTabId } from './BuildingInfoPanel'
+import { resolveRenovationInputs } from 'applets/energy/common/renovation/input'
 
 jest.mock('#/common/store', () => ({
   useUIStore: jest.requireActual('#/common/store/uiStore').useUIStore,
@@ -670,6 +671,7 @@ type RenderBuildingInfoTabsOptions = {
   onCollapse?: (tabId: BuildingInfoTabId) => void
   panels?: EnergymapBuildingInfoPanel[]
   missingData?: EnergymapBuildingInfoMissingData | null
+  renovation?: React.ComponentProps<typeof BuildingInfoTabPages>['renovation']
 }
 
 const diagnosticsByPanels = new WeakMap<
@@ -717,6 +719,7 @@ const createBuildingInfoTabsElement = ({
   onCollapse = jest.fn(),
   panels: buildingInfoPanels = panels,
   missingData = diagnosticsByPanels.get(buildingInfoPanels) ?? null,
+  renovation,
 }: RenderBuildingInfoTabsOptions = {}) => {
   const topology = deriveEnergymapBuildingInfoPanelTopology(buildingInfoPanels)
 
@@ -734,6 +737,7 @@ const createBuildingInfoTabsElement = ({
             <BuildingInfoTabPages
               key={panelKey}
               missingData={missingData}
+              renovation={renovation}
               locale={locale}
               topology={topology}
               ariaLabels={ariaLabels}
@@ -2484,6 +2488,62 @@ describe('BuildingInfoPanel', () => {
       'sidebar.building_info.panels.energy.unsupported.water_heating'
     )
   })
+
+  it.each([true, false])(
+    'keeps certificate advice out of the modeled tab (valid inputs: %s)',
+    async (available) => {
+      const buildingKey = 'modeled-renovation-certificate'
+      const properties = {
+        building_key: buildingKey,
+        main_purpose: '05',
+        construction_year: 1970,
+        heating_energy_source: '07',
+        heating_method: '01',
+        floor_area: 100,
+        energy_certificate_recommendations_fi: 'Korjaa ikkunat.',
+      }
+      const input = available
+        ? resolveRenovationInputs({
+            selectedBuilding: {
+              buildingKey,
+              id: buildingKey,
+              source: 's',
+              sourceLayer: 's',
+              layerId: 's',
+              properties,
+            },
+          })
+        : ({
+            status: 'unavailable',
+            reasons: [{ code: 'missing-input' }],
+          } as const)
+      renderBuildingInfoTabs({
+        activeTabId: 'renovation',
+        panels: createCatalogValidPanels({ properties }),
+        renovation: {
+          input,
+          readState: available ? 'public' : 'pending',
+          controller: {
+            selections: {
+              topMetric: { metric: 'energy', components: ['total'] },
+              bottomMetric: { metric: 'energy', components: ['total'] },
+              a: [],
+              b: [],
+            },
+            change: jest.fn(),
+          },
+        },
+      })
+      const modeled = await screen.findByTestId('renovation-tab')
+      expect(within(modeled).queryByText('Korjaa ikkunat.')).toBeNull()
+      expect(
+        within(modeled).queryAllByTestId('renovation-consumption-values')
+      ).toHaveLength(available ? 2 : 0)
+      expect(
+        within(modeled).getByTestId('building-info-provenance-trigger')
+      ).toBeInTheDocument()
+    }
+  )
 
   it('renders certificate recommendations as a safe accessible disclosure', async () => {
     renderBuildingInfoTabs({ activeTabId: 'renovation' })

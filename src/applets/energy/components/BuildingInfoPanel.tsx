@@ -3582,9 +3582,6 @@ export const BuildingInfoTabPages = ({
         const buildingPanel = tab.panels.find(
           (panel) => panel.id === 'buildingDetails'
         )
-        const advicePanel = tab.panels.find(
-          (panel) => panel.id === 'renovationRecommendations'
-        )
         const isBasicTab = tab.id === 'basic'
         const tabLabel = isBasicTab
           ? ariaLabels.overview
@@ -3632,15 +3629,6 @@ export const BuildingInfoTabPages = ({
                           />
                         )
                       }
-                      certificateAdvice={advicePanel?.sections.map(
-                        (section) => (
-                          <BuildingInfoSectionBlock
-                            key={section.id}
-                            section={section}
-                            accentColor="#a347ff"
-                          />
-                        )
-                      )}
                     />
                   </Box>
                 ) : (

@@ -192,6 +192,16 @@ export type Recommendation = Readonly<{
   winner: CandidateResult | null
   provenance: ModelProvenance
 }>
+export type OverallRecommendation = Readonly<{
+  status: Recommendation['status']
+  winner: Readonly<{ selection: CanonicalSelection; score: number }> | null
+  evidence: readonly (Readonly<{ metric: 'energy' | 'cost' | 'co2' }> &
+    (
+      | { status: 'included' }
+      | { status: 'excluded'; reasons: readonly Reason[] }
+    ))[]
+  reasons: readonly Reason[]
+}>
 export type Comparison = Readonly<{
   a: ScenarioResult
   b: ScenarioResult

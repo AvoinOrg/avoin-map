@@ -1,30 +1,30 @@
-// Normal-app, read-only public selection plus explicitly marked owned-context
-// sparse fixtures. Requires the running dev app; never starts/stops a service.
+// Read-only public selection and explicitly marked in-memory cases on the running app.
 import { chromium, expect } from '@playwright/test'
-import { connectDevChrome } from '/workspace/codex-orch/browser/client.mjs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { parseArgs } from 'node:util'
+import { inspect, parseArgs } from 'node:util'
 import { parse as parseEnv } from 'dotenv'
+import { acquireAdmission } from './energy-renovation-admission.mjs'
+import {
+  bounded,
+  chromeProjects,
+  reconcileChrome,
+} from './energy-renovation-chrome.mjs'
 
 const { values } = parseArgs({
   options: {
     locale: { type: 'string', default: 'en' },
-    'output-dir': {
-      type: 'string',
-      default: '.tmp/energy-renovation-acceptance',
-    },
+    project: { type: 'string' },
+    'output-dir': { type: 'string' },
+    'admission-check': { type: 'boolean' },
+    'reconcile-cleanup': { type: 'boolean' },
+    'isolation-check': { type: 'boolean' },
   },
 })
 if (!['en', 'fi'].includes(values.locale))
   throw new Error('Use a shipped Energy locale: en or fi')
-const env = parseEnv(await fs.readFile('.env'))
-const baseUrl = `http://localhost:${process.env.DEV_PORT || env.DEV_PORT}`
-const output = values['output-dir']
-await fs.mkdir(output, { recursive: true })
-const translations = JSON.parse(
-  await fs.readFile(`i18n/energiakartta/${values.locale}.json`, 'utf8')
-)
+let output
+let translations
 const lookup = (value, parts) =>
   !value
     ? undefined
@@ -38,258 +38,444 @@ const t = (key) => {
   return text
 }
 const copy = (key) => t(`sidebar.building_info.renovation_model.${key}`)
-const browser = await connectDevChrome(chromium)
-const context = await browser.newContext({
-  viewport: { width: 1920, height: 1080 },
-})
-const errors = []
-const evidence = { locale: values.locale, checks: [], errors }
+const aria = (key) => t(`sidebar.building_info.aria.${key}`)
+const evidence = {
+  locale: values.locale,
+  checks: [],
+  errors: [],
+  failures: [],
+  chromeTrace: [],
+}
 const record = (name) => {
   evidence.checks.push(name)
   console.log(`PASS ${name}`)
 }
-try {
-  const page = await context.newPage()
-  page.on('pageerror', (error) => errors.push(error.message))
-  page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text())
+const current = (page) => page.getByTestId('renovation-top-controls')
+const recommended = (page) => page.getByTestId('renovation-recommendation')
+const table = (panel) => panel.getByTestId('renovation-consumption-values')
+const row = (panel, basis) =>
+  table(panel).locator(`[data-metric-value-id="${basis}"]`)
+const metric = (page, group, value) =>
+  page.getByTestId(`renovation-${group}-controls`).getByRole('button', {
+    name: `${copy(`controls.${group}`)}: ${copy(`metric.${value}`)}`,
+    exact: true,
   })
-  await page.goto(`${baseUrl}/${values.locale}/energy`, {
-    waitUntil: 'domcontentloaded',
-    timeout: 60000,
+const openRenovation = async (page) => {
+  await page
+    .getByRole('tab', { name: aria('open_renovation'), exact: true })
+    .press('Enter', { timeout: 30_000 })
+  await expect(page.getByTestId('renovation-tab')).toBeVisible()
+}
+const screenshot = async (page, name, anchor) => {
+  if (anchor) await anchor.scrollIntoViewIfNeeded()
+  await page.screenshot({
+    path: path.join(output, `${name}.png`),
+    animations: 'disabled',
   })
-  await page.waitForSelector('.maplibregl-canvas')
-  await page.evaluate(async () => {
-    const { useMapInstanceStore } =
-      await import('/src/common/store/mapStore/mapInstanceStore.ts')
-    useMapInstanceStore
-      .getState()
-      ._map.jumpTo({ center: [24.943, 60.183], zoom: 16 })
-  })
+}
+const select = async (page, side, measures) => {
+  await page
+    .getByRole('combobox', {
+      name: copy(`scenario.${side}.select`),
+      exact: true,
+    })
+    .click()
+  for (const measure of measures)
+    await page
+      .getByRole('option', { name: copy(`measure.${measure}`), exact: true })
+      .click()
+  await page.keyboard.press('Escape')
+}
+
+// This seam only changes in-memory selection inside the owned test context.
+const selectFixture = async (page, properties = {}) => {
   await expect
-    .poll(() =>
-      page.evaluate(async () => {
-        const { useMapInstanceStore } =
-          await import('/src/common/store/mapStore/mapInstanceStore.ts')
-        return useMapInstanceStore
-          .getState()
-          ._map.queryRenderedFeatures()
-          .some((feature) => feature.properties?.main_purpose === '06')
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const { useMapInstanceStore } =
+            await import('/src/common/store/mapStore/mapInstanceStore.ts')
+          const { useAppletStore } =
+            await import('/src/applets/energy/state/appletStore.ts')
+          const map = useMapInstanceStore.getState()._map
+          if (!map?.isStyleLoaded()) return false
+          if (map.getZoom() < 16) map.jumpTo({ zoom: 16 })
+          return (
+            useAppletStore.getState().effectiveGeography === 'buildings' &&
+            Boolean(map.getLayer('energymap_building_polygons-fill'))
+          )
+        }),
+      { timeout: 30_000 }
+    )
+    .toBe(true)
+  await page.evaluate(async (overrides) => {
+    // Vite may serve the active store with an HMR query. Import that instance
+    // so a fresh URL cannot create a disconnected Zustand store.
+    const storeUrl = performance
+      .getEntriesByType('resource')
+      .find(
+        ({ name }) => new URL(name).pathname === '/src/common/store/index.ts'
+      )?.name
+    if (!storeUrl) throw new Error('The app map store has not loaded')
+    const { useMapStore } = await import(storeUrl)
+    const {
+      ENERGYMAP_BUILDING_POLYGONS_SOURCE_ID: source,
+      ENERGYMAP_BUILDING_POLYGONS_SOURCE_LAYER: sourceLayer,
+    } = await import('/src/applets/energy/layers/buildingSource.ts')
+    useMapStore.getState().setSelectedFeatures([
+      {
+        id: 114010,
+        type: 'Feature',
+        source,
+        sourceLayer,
+        layer: { id: 'energymap_building_polygons-fill' },
+        properties: {
+          building_key: 'F114.1-in-memory-wood-fixture',
+          main_purpose: '05',
+          construction_year: 1970,
+          heating_energy_source: '07',
+          heating_method: '01',
+          floor_area: 100,
+          ...overrides,
+        },
+      },
+    ])
+  }, properties)
+  await openRenovation(page)
+}
+const checkAmount = async (panel, basis, { amount, unit }) => {
+  const annual = basis === 'annualTotal'
+  const displayAmount = new Intl.NumberFormat(values.locale, {
+    maximumFractionDigits: annual ? 0 : 1,
+  }).format(amount)
+  const target = row(panel, basis)
+  await expect(target.getByText(displayAmount, { exact: true })).toBeVisible()
+  await expect(target.getByText(unit, { exact: true })).toBeVisible()
+  await expect(
+    target.getByText(
+      copy(annual ? 'table.whole_building' : 'table.per_square_meter').replace(
+        '{unit}',
+        unit
+      ),
+      { exact: true }
+    )
+  ).toBeVisible()
+}
+const checkUpper = async (page, { unit, baseline, projected }) => {
+  await checkAmount(current(page), 'annualTotal', { amount: baseline, unit })
+  await checkAmount(recommended(page), 'annualTotal', {
+    amount: projected,
+    unit,
+  })
+  await checkAmount(current(page), 'perSquareMeter', {
+    amount: baseline / 100,
+    unit,
+  })
+  await checkAmount(recommended(page), 'perSquareMeter', {
+    amount: projected / 100,
+    unit,
+  })
+  await expect(
+    recommended(page).getByText(copy('measure.solar'), { exact: true })
+  ).toBeVisible()
+}
+const checkAlignment = async (page) => {
+  const offsets = []
+  for (const basis of ['annualTotal', 'perSquareMeter']) {
+    const blue = await row(current(page), basis).boundingBox()
+    const purple = await row(recommended(page), basis).boundingBox()
+    const offset = Math.abs(blue.y - purple.y)
+    expect(offset).toBeLessThanOrEqual(1)
+    offsets.push(offset)
+  }
+  return offsets
+}
+const checkIcons = async (page, category) => {
+  for (const [panel, color, energyAsset] of [
+    [current(page), 'rgb(7, 92, 255)', 'consumption-table-energy.svg'],
+    [
+      recommended(page),
+      'rgb(163, 71, 255)',
+      'consumption-table-recommendation.svg',
+    ],
+  ]) {
+    for (const basis of ['annualTotal', 'perSquareMeter']) {
+      const icon = row(panel, basis).locator(
+        ':scope > [aria-hidden="true"] > *'
+      )
+      await expect(icon).toBeVisible()
+      if (category === 'energy') {
+        await expect(icon).toHaveAttribute(
+          'src',
+          new RegExp(`/${energyAsset}$`)
+        )
+        await expect
+          .poll(() => icon.evaluate((image) => image.naturalWidth))
+          .toBeGreaterThan(0)
+      } else {
+        await expect(icon).toHaveCSS('background-color', color)
+        await expect(icon).toHaveCSS(
+          'mask-image',
+          new RegExp(`renovation-control-${category}\\.svg`)
+        )
+      }
+      const offset = await icon.evaluate((element) => {
+        const center = (node) => {
+          const { y, height } = node.getBoundingClientRect()
+          return y + height / 2
+        }
+        return Math.abs(
+          center(element) - center(element.parentElement.nextElementSibling)
+        )
       })
+      expect(offset).toBeLessThanOrEqual(1)
+    }
+  }
+}
+const checkNoOverflow = async (page) => {
+  const sizes = await page
+    .getByTestId('renovation-tab')
+    .evaluate((element) => ({
+      app: [document.documentElement.scrollWidth, innerWidth],
+      tab: [element.scrollWidth, element.clientWidth],
+      upperPanels: Array.from(element.children)
+        .slice(0, 2)
+        .map((panel) => [panel.scrollWidth, panel.clientWidth]),
+    }))
+  expect(sizes.app[0]).toBeLessThanOrEqual(sizes.app[1])
+  expect(sizes.tab[0]).toBeLessThanOrEqual(sizes.tab[1])
+  for (const [contentWidth, panelWidth] of sizes.upperPanels)
+    expect(contentWidth).toBeLessThanOrEqual(panelWidth)
+}
+
+const realBuilding = async (page) => {
+  await expect
+    .poll(
+      async () => {
+        return page.evaluate(async () => {
+          const { useMapInstanceStore } =
+            await import('/src/common/store/mapStore/mapInstanceStore.ts')
+          const map = useMapInstanceStore.getState()._map
+          if (!map) return false
+          if (map.getZoom() < 16)
+            map.jumpTo({ center: [24.943, 60.183], zoom: 16 })
+          return map
+            .queryRenderedFeatures()
+            .some(
+              (feature) =>
+                feature.properties?.main_purpose === '06' &&
+                feature.layer.id === 'energymap_building_polygons-fill'
+            )
+        })
+      },
+      { timeout: 30_000 }
     )
     .toBe(true)
   const point = await page.evaluate(async () => {
     const { useMapInstanceStore } =
       await import('/src/common/store/mapStore/mapInstanceStore.ts')
     const map = useMapInstanceStore.getState()._map
-    const features = map
-      .queryRenderedFeatures()
-      .filter(
-        (feature) =>
-          feature.properties?.main_purpose === '06' &&
-          feature.layer.id === 'energymap_building_polygons-fill'
+    for (const feature of map.queryRenderedFeatures({
+      layers: ['energymap_building_polygons-fill'],
+    })) {
+      if (
+        feature.properties?.main_purpose !== '06' ||
+        feature.geometry.type !== 'Polygon'
       )
-    for (const feature of features) {
-      const ring =
-        feature.geometry.type === 'Polygon'
-          ? feature.geometry.coordinates[0]
-          : []
-      if (!ring.length) continue
-      const center = ring
-        .slice(0, -1)
-        .reduce(
-          (sum, p) => [
-            sum[0] + p[0] / (ring.length - 1),
-            sum[1] + p[1] / (ring.length - 1),
-          ],
-          [0, 0]
-        )
-      const p = map.project(center)
-      if (p.x > 500 && p.x < 1850 && p.y > 80 && p.y < 950)
-        return { x: p.x, y: p.y, properties: feature.properties }
+        continue
+      const ring = feature.geometry.coordinates[0].slice(0, -1)
+      if (ring.length === 0) continue
+      const center = ring.reduce(
+        ([x, y], p) => [x + p[0] / ring.length, y + p[1] / ring.length],
+        [0, 0]
+      )
+      const { x, y } = map.project(center)
+      if (x > 500 && x < 1850 && y > 80 && y < 950)
+        return { x, y, buildingKey: feature.properties.building_key }
     }
     return null
   })
-  if (!point)
-    throw new Error(
-      'No real rendered residential polygon available; acceptance remains qualified'
-    )
+  if (!point) throw new Error('No real rendered residential polygon available')
   evidence.realSelection = point
   const bounds = await page.locator('.maplibregl-canvas').boundingBox()
   await page.mouse.click(bounds.x + point.x, bounds.y + point.y)
-  const renovationTab = () =>
-    page.getByRole('tab', {
-      name: t('sidebar.building_info.aria.open_renovation'),
-      exact: true,
-    })
-  await renovationTab().click()
-  await expect(page.getByTestId('renovation-tab')).toBeVisible()
-  await expect(page.getByTestId('renovation-recommendation')).toContainText(
-    copy('saving')
-  )
-  record('real polygon selection and modeled recommendation')
-  const screenshot = async (name, locator) => {
-    if (locator) await locator.scrollIntoViewIfNeeded()
-    await page.screenshot({ path: path.join(output, `${name}.png`) })
-  }
-  await screenshot('desktop-recommendation')
-  evidence.desktopLayout = await page
-    .getByTestId('renovation-tab')
-    .evaluate((element) =>
-      [...element.children].map((section) => {
-        const rect = section.getBoundingClientRect()
-        return { width: rect.width, x: rect.x, y: rect.y, height: rect.height }
-      })
-    )
-  expect(
-    evidence.desktopLayout.slice(0, 3).map((section) => section.width)
-  ).toEqual([440, 560, 440])
-  expect(evidence.desktopLayout[4].x).toBe(evidence.desktopLayout[1].x)
-
-  const select = async (side, measures) => {
-    await page
-      .getByRole('combobox', {
-        name: copy(`scenario.${side}.select`),
-        exact: true,
-      })
-      .click()
-    for (const measure of measures)
-      await page
-        .getByRole('option', { name: copy(`measure.${measure}`), exact: true })
-        .click()
-    await page.keyboard.press('Escape')
-  }
-  const metric = (group, value) =>
-    page.getByTestId(`renovation-${group}-controls`).getByRole('button', {
-      name: `${copy(`controls.${group}`)}: ${copy(`metric.${value}`)}`,
-      exact: true,
-    })
-  await metric('bottom', 'co2').click()
-  await select('b', ['awhp', 'windows'])
-  await expect(page.getByTestId('renovation-scenario-b')).toContainText(
-    copy('unit.co2_annual')
-  )
-  const prior = await page.getByTestId('renovation-scenario-b').innerText()
-  await metric('top', 'water').click()
-  expect(await page.getByTestId('renovation-scenario-b').innerText()).toBe(
-    prior
-  )
-  await expect(page.getByTestId('renovation-recommendation')).toContainText(
-    copy('reason.unsupported-water')
-  )
-  record(
-    'independent controls, supported AWHP + windows/doors, Water retention'
-  )
-  await screenshot(
-    'desktop-comparison',
-    page.getByTestId('renovation-comparison')
-  )
-  await select('a', ['roof-insulation', 'windows'])
-  const scenarioA = page.getByTestId('renovation-scenario-a')
-  await expect(scenarioA.locator('[data-part="roof"]')).toHaveAttribute(
-    'data-highlighted',
-    'true'
-  )
-  await expect(scenarioA.locator('[data-part="windows"]')).toHaveAttribute(
-    'data-highlighted',
-    'true'
-  )
-  await expect(scenarioA).toContainText(
-    copy('reason.unsupported-roof-insulation')
-  )
-  record('unsupported whole selection and simultaneous roof/window highlights')
-  await screenshot('desktop-unsupported', scenarioA)
-  await page.setViewportSize({ width: 1200, height: 900 })
-  await expect(page.getByTestId('renovation-scenario-b')).toContainText(
-    copy('measure.awhp')
-  )
-  expect(
-    (await page.getByTestId('renovation-tab').boundingBox()).width
-  ).toBeLessThanOrEqual(1200)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
-    1200
-  )
-  await screenshot(
-    'narrow-desktop',
-    page.getByTestId('renovation-recommendation').locator('h2')
-  )
-  record(
-    '1200px desktop fullscreen retains controls and scenarios without overflow'
-  )
-  // Use responsive state, then wait for the existing forced-mobile remount.
-  await page.setViewportSize({ width: 380, height: 900 })
+  await openRenovation(page)
   await expect(
-    page.getByTestId('building-info-tab-page-renovation')
+    current(page).getByTestId('renovation-read-state')
+  ).toContainText(copy('read.public'))
+  await expect(
+    recommended(page).getByRole('heading', {
+      name: copy('measures.energy'),
+      exact: true,
+    })
   ).toBeVisible()
-  await expect
-    .poll(() =>
-      page
-        .getByTestId('renovation-tab')
-        .evaluate(
-          (element) =>
-            getComputedStyle(element).gridTemplateColumns.split(' ').length
-        )
-    )
-    .toBe(1)
-  await screenshot(
-    'mobile-recommendation',
-    page.getByTestId('renovation-recommendation').locator('h2')
+  record('real rendered building and public inputs')
+}
+
+const checkHelpOrder = async (page) => {
+  const help = (panel, section) =>
+    row(panel, 'annualTotal').getByRole('button', {
+      name: copy('table.area_help').replace('{section}', copy(section)),
+      exact: true,
+    })
+  const blue = help(current(page), 'current.title')
+  const purple = help(recommended(page), 'recommendation.title')
+  await current(page)
+    .getByRole('button', { name: copy('component.waterHeating'), exact: true })
+    .focus()
+  await page.keyboard.press('Tab')
+  await expect(blue).toBeFocused()
+  await expect(page.getByRole('tooltip')).toContainText(
+    copy('basis.annual').replace('{area}', '100')
   )
-  await screenshot(
-    'mobile-comparison',
-    page.getByTestId('renovation-scenario-b')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Tab')
+  await expect(purple).toBeFocused()
+  await expect(page.getByRole('tooltip')).toContainText(
+    copy('basis.annual').replace('{area}', '100')
   )
-  await screenshot(
-    'mobile-static-information',
-    page.getByTestId('renovation-static-information')
-  )
-  await page.setViewportSize({ width: 320, height: 780 })
-  const trigger = page.getByRole('combobox', {
-    name: copy('scenario.b.select'),
+  await page.keyboard.press('Escape')
+}
+
+const desktop = async (page) => {
+  await selectFixture(page)
+  await checkUpper(page, {
+    unit: 'kWh',
+    baseline: 45500,
+    projected: 41401.92308,
+  })
+  evidence.rowOffsets = { energy: await checkAlignment(page) }
+  await checkIcons(page, 'energy')
+  await expect(recommended(page)).not.toContainText(copy('baseline_x0'))
+  await expect(recommended(page)).not.toContainText(copy('candidate_xs'))
+  await expect(recommended(page)).not.toContainText(copy('authored_advice'))
+  await screenshot(page, 'desktop-upper-pair')
+
+  await checkHelpOrder(page)
+
+  const electricity = current(page).getByRole('button', {
+    name: copy('component.electricity'),
     exact: true,
   })
-  await trigger.focus()
-  await page.keyboard.press('Enter')
-  await expect(page.getByRole('listbox')).toBeVisible()
-  await page.keyboard.press('Home')
-  await page.keyboard.press('Space')
-  await expect(
-    page.getByRole('option', { name: copy('measure.aahp'), exact: true })
-  ).toHaveAttribute('aria-selected', 'true')
-  await page.keyboard.press('Space')
-  await expect(
-    page.getByRole('option', { name: copy('measure.aahp'), exact: true })
-  ).toHaveAttribute('aria-selected', 'false')
-  await page.keyboard.press('Escape')
-  await page
-    .getByRole('button', {
-      name: t('sidebar.building_info.aria.collapse'),
-      exact: true,
-    })
-    .click()
-  await page
-    .getByRole('button', {
-      name: t('sidebar.building_info.aria.open_renovation'),
-      exact: true,
-    })
-    .click()
-  await expect(page.getByTestId('renovation-scenario-b')).toContainText(
-    copy('measure.awhp')
+  const before = await table(current(page)).innerText()
+  const projectedBefore = await table(recommended(page)).innerText()
+  await electricity.click()
+  await expect(table(current(page))).not.toHaveText(before)
+  await expect(table(recommended(page))).not.toHaveText(projectedBefore)
+  await expect(recommended(page)).toContainText(copy('measure.solar'))
+  await electricity.click()
+  await checkUpper(page, {
+    unit: 'kWh',
+    baseline: 45500,
+    projected: 41401.92308,
+  })
+
+  await metric(page, 'bottom', 'co2').click()
+  await select(page, 'b', ['awhp', 'windows'])
+  const scenarioB = page.getByTestId('renovation-scenario-b')
+  await expect(scenarioB).toContainText(copy('unit.co2_annual'))
+  const prior = await scenarioB.innerText()
+  await metric(page, 'top', 'cost').click()
+  await checkUpper(page, {
+    unit: '€',
+    baseline: 4249.1243,
+    projected: 3853.7771,
+  })
+  evidence.rowOffsets.cost = await checkAlignment(page)
+  await checkIcons(page, 'cost')
+  await metric(page, 'top', 'co2').click()
+  await checkUpper(page, {
+    unit: 'kg CO₂',
+    baseline: 109.3413,
+    projected: 91.5577,
+  })
+  evidence.rowOffsets.co2 = await checkAlignment(page)
+  await checkIcons(page, 'co2')
+  await metric(page, 'top', 'water').click()
+  for (const panel of [current(page), recommended(page)])
+    await expect(panel).toContainText(copy('reason.unsupported-water'))
+  await expect(recommended(page)).toContainText(copy('measure.solar'))
+  expect(await scenarioB.innerText()).toBe(prior)
+  record(
+    'complete fixture, stable overall package, keyboard area help and independent comparison'
   )
+}
+
+const narrowDesktop = async (page) => {
+  await selectFixture(page)
+  await checkUpper(page, {
+    unit: 'kWh',
+    baseline: 45500,
+    projected: 41401.92308,
+  })
+  evidence.narrow = await page.getByTestId('renovation-tab').evaluate((tab) => {
+    const heading = tab.querySelector(
+      '[data-testid="renovation-recommendation"] h2'
+    )
+    const style = getComputedStyle(heading)
+    return {
+      width: tab.clientWidth,
+      columns: getComputedStyle(tab).gridTemplateColumns.split(' '),
+      headingLines: Math.round(
+        (heading.clientHeight - parseFloat(style.paddingBottom)) /
+          parseFloat(style.lineHeight)
+      ),
+    }
+  })
+  expect(evidence.narrow.columns).toHaveLength(3)
+  expect(evidence.narrow.headingLines).toBeGreaterThan(1)
+  evidence.narrow.rowOffsets = { energy: await checkAlignment(page) }
+  for (const category of ['cost', 'co2']) {
+    await metric(page, 'top', category).click()
+    evidence.narrow.rowOffsets[category] = await checkAlignment(page)
+  }
+  await metric(page, 'top', 'energy').click()
+  await checkNoOverflow(page)
+  await screenshot(page, 'narrow-desktop-upper-pair', table(current(page)))
+  record('1100px desktop with wrapping heading, aligned rows and no overflow')
+}
+
+const mobile = async (page) => {
+  await selectFixture(page)
+  await checkUpper(page, {
+    unit: 'kWh',
+    baseline: 45500,
+    projected: 41401.92308,
+  })
+  const tab = page.getByTestId('renovation-tab')
+  await expect
+    .poll(() =>
+      tab.evaluate(
+        (element) =>
+          getComputedStyle(element).gridTemplateColumns.split(' ').length
+      )
+    )
+    .toBe(1)
+  expect((await current(page).boundingBox()).y).toBeLessThan(
+    (await recommended(page).boundingBox()).y
+  )
+  await checkNoOverflow(page)
+  await checkHelpOrder(page)
+  await screenshot(page, 'mobile-current', table(current(page)))
+  await screenshot(page, 'mobile-recommendation', table(recommended(page)))
+
+  await page.setViewportSize({ width: 320, height: 780 })
+  await checkNoOverflow(page)
+  expect((await current(page).boundingBox()).y).toBeLessThan(
+    (await recommended(page).boundingBox()).y
+  )
+  await checkHelpOrder(page)
   await page
-    .getByRole('tab', {
-      name: t('sidebar.building_info.aria.open_overview'),
-      exact: true,
-    })
+    .getByRole('button', { name: aria('collapse'), exact: true })
+    .click()
+  await page
+    .getByRole('button', { name: aria('open_renovation'), exact: true })
+    .click()
+  await page
+    .getByRole('tab', { name: aria('open_overview'), exact: true })
     .click()
   await expect(page.getByTestId('building-info-tab-page-basic')).toBeVisible()
-  await renovationTab().click()
-  await expect(
-    page.getByTestId('renovation-scenario-a').locator('[data-part="roof"]')
-  ).toHaveAttribute('data-highlighted', 'true')
-  record(
-    '380/320px layout, keyboard open/Escape, tab and collapse/reopen state'
-  )
+  await openRenovation(page)
   await page
     .getByRole('button', {
       name: t('sidebar.building_info.provenance.view.open'),
@@ -305,78 +491,322 @@ try {
       exact: true,
     })
     .click()
-  await expect(page.getByTestId('renovation-scenario-b')).toContainText(
-    copy('measure.awhp')
-  )
-  record('provenance disclosure and return retain renovation state')
-  await page.setViewportSize({ width: 1920, height: 1080 })
-  await page
-    .getByRole('button', {
-      name: t('sidebar.building_info.aria.close'),
-      exact: true,
-    })
-    .click()
-  await expect(page.getByTestId('renovation-tab')).toHaveCount(0)
-  const mapBounds = await page.locator('.maplibregl-canvas').boundingBox()
-  await page.mouse.click(mapBounds.x + point.x, mapBounds.y + point.y)
-  await renovationTab().click()
-  await expect(page.getByTestId('renovation-scenario-b')).toContainText(
-    copy('baseline')
-  )
-  record('close and real building reselection reset selections')
-  await page.setViewportSize({ width: 320, height: 780 })
-  await expect
-    .poll(() =>
-      page
-        .getByTestId('renovation-tab')
-        .evaluate(
-          (element) =>
-            getComputedStyle(element).gridTemplateColumns.split(' ').length
-        )
-    )
-    .toBe(1)
-  // Explicit test-owned fixture. The real source selection above is unchanged
-  // on the server; no fixture is written to a user account or source service.
-  await page.evaluate(async () => {
-    const { useMapStore } =
-      await import('/src/common/store/mapStore/mapStore.ts')
-    const feature = useMapStore.getState().selectedFeatures[0]
-    useMapStore.getState().setSelectedFeatures([
-      {
-        ...feature,
-        properties: {
-          building_key: 'F109.2-sparse-fixture',
-          main_purpose: '99',
-        },
-      },
-    ])
+  await expect(table(recommended(page))).toBeVisible()
+  record('380/320px stacked reading order, units and keyboard area help')
+
+  await selectFixture(page, {
+    floor_area: null,
+    building_key: 'F114.1-in-memory-missing-area',
   })
-  await renovationTab().click()
-  await expect(page.getByTestId('renovation-top-controls')).toBeVisible()
-  await metric('top', 'water').click()
-  await expect(page.getByTestId('renovation-recommendation')).toContainText(
-    copy('reason.unsupported-water')
-  )
-  await screenshot(
-    'mobile-sparse-water',
-    page.getByTestId('renovation-recommendation').locator('h2')
-  )
-  const overflow = await page.evaluate(() => ({
-    viewport: innerWidth,
-    document: document.documentElement.scrollWidth,
-  }))
-  expect(overflow.document).toBe(overflow.viewport)
-  evidence.overflow = overflow
-  record(
-    'guarded sparse fixture retains controls and Water, no horizontal overflow'
-  )
-  expect(errors).toEqual([])
-  record('no page or console errors')
-} finally {
-  await fs.writeFile(
-    path.join(output, 'acceptance.json'),
-    JSON.stringify(evidence, null, 2)
-  )
-  await context.close()
-  await browser.close() // Disconnect only this CDP client; leave the service up.
+  for (const [panel, amount] of [
+    [current(page), 455],
+    [recommended(page), 414.0192308],
+  ]) {
+    await expect(row(panel, 'annualTotal')).toHaveCount(0)
+    await checkAmount(panel, 'perSquareMeter', { amount, unit: 'kWh' })
+    await expect(panel).toContainText(copy('reason.missing-annual-area'))
+  }
+  await screenshot(page, 'mobile-missing-area', table(recommended(page)))
+
+  await selectFixture(page, {
+    construction_year: 2015,
+    heating_energy_source: '09',
+    floor_area: Number.MAX_VALUE,
+    building_key: 'F114.1-in-memory-annual-overflow',
+  })
+  await current(page)
+    .getByRole('button', { name: copy('component.electricity'), exact: true })
+    .click()
+  const projected = recommended(page)
+  await expect(row(projected, 'annualTotal')).toHaveCount(0)
+  await checkAmount(projected, 'perSquareMeter', { amount: 27.25, unit: 'kWh' })
+  await expect(projected).toContainText(copy('measure.solar'))
+  const area = new Intl.NumberFormat(values.locale, {
+    maximumFractionDigits: 2,
+  }).format(Number.MAX_VALUE)
+  const disclosure = copy('basis.annual').replace('{area}', area)
+  const reason = copy('reason.invalid-numerical-result')
+  for (const panel of [current(page), projected]) {
+    for (const locator of [
+      panel.getByText(disclosure, { exact: true }),
+      panel.getByText(reason, { exact: true }),
+      row(panel, 'perSquareMeter'),
+    ]) {
+      await expect(locator).toBeVisible()
+      expect(
+        await locator.evaluate((element) => {
+          const panel = element.closest('section').getBoundingClientRect()
+          const range = document.createRange()
+          range.selectNodeContents(element)
+          const rects = Array.from(range.getClientRects())
+          return (
+            rects.length > 0 &&
+            rects.every(
+              ({ left, right }) =>
+                left >= Math.max(0, panel.left) &&
+                right <= Math.min(innerWidth, panel.right)
+            )
+          )
+        })
+      ).toBe(true)
+    }
+  }
+  await screenshot(page, 'mobile-annual-overflow', table(projected))
+  record('320px normalized rows, complete floor-area disclosure and numerical reason fit')
+
+  await selectFixture(page, {
+    main_purpose: '99',
+    building_key: 'F114.1-in-memory-unavailable',
+  })
+  await expect(recommended(page)).toContainText(copy('no_winner'))
+  await expect(recommended(page)).not.toContainText(copy('measure.solar'))
+  await expect(tab.getByTestId('renovation-consumption-values')).toHaveCount(0)
+  await metric(page, 'top', 'water').click()
+  await expect(current(page)).toContainText(copy('reason.unsupported-water'))
+  await checkNoOverflow(page)
+  record('normalized-only and unavailable in-memory fixtures')
 }
+
+const projects = [
+  ['real map', { width: 1920, height: 1080 }, realBuilding],
+  ['desktop fixture', { width: 1920, height: 1080 }, desktop],
+  ['narrow desktop fixture', { width: 1100, height: 900 }, narrowDesktop],
+  ['mobile fixture', { width: 380, height: 900 }, mobile],
+].filter(([name]) => !values.project || values.project === name)
+if (!projects.length)
+  throw new Error(`Unknown acceptance project: ${values.project}`)
+const checkIsolation = async (runProject, signal) => {
+  await runProject({
+    chromium,
+    signal,
+    project: 'sentinels',
+    viewport: { width: 521, height: 419 },
+    async use(sentinelContext) {
+      const open = async (tag) => {
+        const page = await sentinelContext.newPage()
+        await page.goto(`data:text/html,<title>${tag}</title><p>${tag}</p>`)
+        const identity = () =>
+          page.evaluate(() => ({
+            title: document.title,
+            url: location.href,
+            width: innerWidth,
+            height: innerHeight,
+          }))
+        return { page, identity, before: await identity() }
+      }
+      const first = await open('before attach')
+      let second
+      await runProject({
+        chromium,
+        signal,
+        project: 'isolation fixture',
+        viewport: { width: 734, height: 488 },
+        async bootstrap() {
+          second = await open('during bootstrap')
+        },
+        async use(context) {
+          const page = await context.newPage()
+          try {
+            const popupPromise = page.waitForEvent('popup', { timeout: 5000 })
+            await page.evaluate(() => {
+              window.open('about:blank')
+            })
+            const popup = await popupPromise
+            await popup.close()
+            await page.setViewportSize({ width: 702, height: 449 })
+            expect(
+              await page.evaluate(() => [innerWidth, innerHeight])
+            ).toEqual([702, 449])
+          } finally {
+            await page.close()
+          }
+        },
+      })
+      for (const sentinel of [first, second]) {
+        expect(sentinel.before).toMatchObject({ width: 521, height: 419 })
+        expect(await sentinel.identity()).toEqual(sentinel.before)
+        await expect(sentinel.page.locator('p')).toHaveText(
+          sentinel.before.title
+        )
+        await sentinel.page.close()
+      }
+    },
+  })
+  const fixtureTrace = evidence.chromeTrace.find(
+    ({ project }) => project === 'isolation fixture'
+  )
+  for (const method of [
+    'Target.setAutoAttach',
+    'Browser.setDownloadBehavior',
+    'Browser.setWindowBounds',
+  ]) {
+    expect(fixtureTrace.commands).toContainEqual(
+      expect.objectContaining({ method, action: 'suppressed' })
+    )
+  }
+  expect(
+    fixtureTrace.commands.filter(({ action }) => action === 'blocked')
+  ).toEqual([])
+  const forwarded = fixtureTrace.commands.filter(
+    ({ action }) => action === 'forwarded'
+  )
+  expect(forwarded).toContainEqual(
+    expect.objectContaining({ method: 'Emulation.setDeviceMetricsOverride' })
+  )
+  expect(forwarded).toContainEqual(
+    expect.objectContaining({ method: 'Target.attachToTarget' })
+  )
+  expect(
+    forwarded.filter(
+      ({ method, sessionId, browserContextId }) =>
+        method === 'Browser.close' ||
+        method === 'Browser.setWindowBounds' ||
+        (method === 'Target.setAutoAttach' && !sessionId) ||
+        (method === 'Browser.setDownloadBehavior' && !browserContextId)
+    )
+  ).toEqual([])
+  record(
+    'sentinels before attachment and during bootstrap survived scoped viewport and popup checks'
+  )
+}
+
+const run = async () => {
+  const stop = new AbortController()
+  const onTerm = () =>
+    stop.abort(new Error('Acceptance interrupted by SIGTERM'))
+  const onInt = () => stop.abort(new Error('Acceptance interrupted by SIGINT'))
+  process.once('SIGTERM', onTerm)
+  process.once('SIGINT', onInt)
+  let admission
+  try {
+    // Exact-candidate review runs from a separate checkout on the same worker.
+    const root =
+      process.env.CODEX_ORCH_IN_CONTAINER === '1'
+        ? '/workspace/project/.dev'
+        : '.dev'
+    admission = acquireAdmission({
+      root,
+      reconcile: values['reconcile-cleanup'],
+    })
+    if (values['admission-check']) {
+      console.log(JSON.stringify(admission.identity))
+      return
+    }
+    if (values['reconcile-cleanup']) {
+      await reconcileChrome(admission)
+      return
+    }
+    if (values['output-dir']) {
+      output = path.resolve(values['output-dir'])
+      await fs.mkdir(output)
+    } else {
+      await fs.mkdir('.tmp', { recursive: true })
+      output = await fs.mkdtemp(
+        path.resolve('.tmp', `energy-renovation-${values.locale}-`)
+      )
+    }
+    console.log(`Evidence: ${output}`)
+    const failures = []
+    const runProject = chromeProjects({
+      admission,
+      locale: values.locale,
+      trace: evidence.chromeTrace,
+    })
+    const test = async (name, action) => {
+      try {
+        stop.signal.throwIfAborted()
+        await action()
+      } catch (error) {
+        failures.push(error)
+        evidence.failures.push({ name, error: inspect(error, { depth: 5 }) })
+      }
+    }
+    if (values['isolation-check']) {
+      await test('Chrome isolation', () =>
+        checkIsolation(runProject, stop.signal))
+    } else {
+      const env = parseEnv(await fs.readFile('.env'))
+      const baseUrl = `http://localhost:${process.env.DEV_PORT || env.DEV_PORT}`
+      translations = JSON.parse(
+        await fs.readFile(`i18n/energiakartta/${values.locale}.json`, 'utf8')
+      )
+      for (const [name, viewport, check] of projects) {
+        await test(name, () =>
+          runProject({
+            chromium,
+            signal: stop.signal,
+            project: name,
+            viewport,
+            async use(context, signal) {
+              await context.route(
+                (url) =>
+                  /\/(?:api\/energy\/saved-building|energy-data\/(?:user\/)?buildings)(?:\/|$)/.test(
+                    url.pathname
+                  ),
+                (route) =>
+                  ['GET', 'HEAD', 'OPTIONS'].includes(route.request().method())
+                    ? route.continue()
+                    : route.fulfill({ status: 405 })
+              )
+              const page = await context.newPage()
+              const onPageError = (error) =>
+                evidence.errors.push({ name, error: error.message })
+              const onConsole = (message) => {
+                if (message.type() === 'error')
+                  evidence.errors.push({ name, error: message.text() })
+              }
+              const errors = []
+              try {
+                page.setDefaultTimeout(15_000)
+                page.on('pageerror', onPageError)
+                page.on('console', onConsole)
+                await page.goto(`${baseUrl}/${values.locale}/energy`, {
+                  waitUntil: 'domcontentloaded',
+                  timeout: 60_000,
+                })
+                await page.waitForSelector('.maplibregl-canvas', {
+                  timeout: 45_000,
+                })
+                await check(page)
+              } catch (error) {
+                errors.push(error)
+              } finally {
+                // The project finalizer closes this page with its context on interruption.
+                if (!signal.aborted) {
+                  try {
+                    await bounded(page.close(), 2500, 'Playwright page closure')
+                  } catch (error) {
+                    errors.push(error)
+                  }
+                }
+              }
+              if (errors.length) throw new AggregateError(errors, name)
+            },
+          })
+        )
+        if (failures.length) break
+      }
+    }
+    if (stop.signal.aborted && !failures.length)
+      failures.push(stop.signal.reason)
+    if (evidence.errors.length)
+      failures.push(new Error('Page or console errors were captured'))
+    else if (!failures.length) record('no page or console errors')
+    try {
+      await fs.writeFile(
+        path.join(output, 'acceptance.json'),
+        JSON.stringify(evidence, null, 2)
+      )
+    } catch (error) {
+      failures.push(error)
+    }
+    if (failures.length)
+      throw new AggregateError(failures, 'Renovation acceptance failed')
+  } finally {
+    admission?.close()
+    process.removeListener('SIGTERM', onTerm)
+    process.removeListener('SIGINT', onInt)
+  }
+}
+
+await run()

@@ -16,8 +16,11 @@ import type { EnergymapSelectedBuilding } from 'applets/energy/common/types'
 import { resolveRenovationInputs } from 'applets/energy/common/renovation/input'
 import {
   recommendRenovations,
+  evaluateScenario,
+  onNativeAreaBasis,
   compareRenovations,
 } from 'applets/energy/common/renovation/model'
+import * as reference from 'applets/energy/common/renovation/reference'
 import { CURRENT_REFERENCE_DATA } from 'applets/energy/common/currentReferenceData'
 import { useRenovationController } from './useRenovationController'
 import { RenovationStateProvider } from './RenovationStateProvider'
@@ -101,6 +104,33 @@ const Harness = ({
   )
 }
 const top = () => screen.getByTestId('renovation-top-controls')
+const recommendation = () => screen.getByTestId('renovation-recommendation')
+const upperTable = (side: HTMLElement) =>
+  within(side).getByTestId('renovation-consumption-values')
+const clickMetric = (name: string) =>
+  fireEvent.click(
+    within(top()).getByRole('button', { name: `Display metric: ${name}` })
+  )
+const expectRows = (
+  side: HTMLElement,
+  symbol: string,
+  annual: string,
+  area: string
+) => {
+  const [whole, normalized] = upperTable(side).querySelectorAll<HTMLElement>(
+    '[data-metric-value-id]'
+  )
+  expect(whole).toHaveAttribute('data-metric-value-id', 'annualTotal')
+  expect(normalized).toHaveAttribute('data-metric-value-id', 'perSquareMeter')
+  for (const [row, amount, basis] of [
+    [whole, annual, 'all'],
+    [normalized, area, 'm²'],
+  ] as const) {
+    expect(within(row).getByText(amount)).toBeInTheDocument()
+    expect(within(row).getByText(symbol)).toBeInTheDocument()
+    expect(within(row).getByText(`${symbol} / ${basis}`)).toBeInTheDocument()
+  }
+}
 const bottom = () => screen.getByTestId('renovation-bottom-controls')
 const a = () => screen.getByTestId('renovation-scenario-a')
 const b = () => screen.getByTestId('renovation-scenario-b')
@@ -151,10 +181,10 @@ it('uses real model values, independent metrics/components and complete scenario
   expect(b()).not.toHaveTextContent('no exact reference row')
   const before = b().textContent
   fireEvent.click(
-    within(top()).getByRole('button', { name: 'Recommendation metric: Water' })
+    within(top()).getByRole('button', { name: 'Display metric: Water' })
   )
   expect(
-    within(top()).getByRole('button', { name: 'Recommendation metric: Water' })
+    within(top()).getByRole('button', { name: 'Display metric: Water' })
   ).toHaveAttribute('aria-pressed', 'true')
   expect(screen.getByTestId('renovation-recommendation')).toHaveTextContent(
     'Water-saving effects are unavailable'
@@ -167,11 +197,11 @@ it('uses real model values, independent metrics/components and complete scenario
   )
   expect(b()).toHaveTextContent('kg CO₂/year')
   expect(
-    within(top()).getByRole('button', { name: 'Recommendation metric: Water' })
+    within(top()).getByRole('button', { name: 'Display metric: Water' })
   ).toHaveAttribute('aria-pressed', 'true')
   fireEvent.click(
     within(top()).getByRole('button', {
-      name: 'Recommendation metric: Energy use',
+      name: 'Display metric: Energy use',
     })
   )
   fireEvent.click(within(top()).getByRole('button', { name: 'Heating energy' }))
@@ -182,7 +212,7 @@ it('uses real model values, independent metrics/components and complete scenario
   ).toHaveAttribute('aria-pressed', 'true')
   fireEvent.click(
     within(top()).getByRole('button', {
-      name: 'Recommendation metric: Energy use',
+      name: 'Display metric: Energy use',
     })
   )
   expect(
@@ -253,6 +283,7 @@ it('refreshes same-building inputs, preserves state through remount/mobile, and 
     </Provider>
   )
   expect(b()).toHaveTextContent('41,613.46')
+  expect(upperTable(top())).toHaveTextContent('49,227 kWh')
   rerender(
     <Provider>
       <Harness hidden />
@@ -273,6 +304,11 @@ it('refreshes same-building inputs, preserves state through remount/mobile, and 
   )
   expect(b()).toHaveTextContent('Air-to-air heat pump (AAHP)')
   expect(b()).toHaveTextContent('detached houses and apartment buildings only')
+  expect(screen.queryByTestId('renovation-consumption-values')).toBeNull()
+  expect(recommendation()).toHaveTextContent(
+    'An overall modeled recommendation is unavailable'
+  )
+  expect(recommendation()).not.toHaveTextContent('Ground-source heat pump')
   expect(
     screen.getAllByRole('button', { name: /metric: Water$/ })
   ).toHaveLength(2)
@@ -303,6 +339,15 @@ it.each(['en', 'fi'])(
     expect(a()).toHaveTextContent(
       locale === 'en' ? 'kWh/m²/year' : 'kWh/m²/vuosi'
     )
+    for (const side of [top(), recommendation()]) {
+      const rows = upperTable(side).querySelectorAll('[data-metric-value-id]')
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toHaveAttribute('data-metric-value-id', 'perSquareMeter')
+      expect(rows[0]).toHaveTextContent('kWh / m²')
+      expect(side).toHaveTextContent(
+        locale === 'en' ? 'Annual output requires' : 'Vuositulos edellyttää'
+      )
+    }
     expect(a()).toHaveTextContent(
       locale === 'en' ? 'Annual output requires' : 'Vuositulos edellyttää'
     )
@@ -343,8 +388,8 @@ it('renders a valid zero without truthiness pruning', async () => {
   expect(await screen.findByText('0')).toBeInTheDocument()
 })
 
-it('changes the visible winner with metric and components, and reports a preserved reference price gap', async () => {
-  const { rerender } = render(
+it('projects a stable whole-building package through every available display metric', async () => {
+  render(
     <Provider>
       <Harness
         selected={building({
@@ -354,124 +399,148 @@ it('changes the visible winner with metric and components, and reports a preserv
       />
     </Provider>
   )
-  const recommendation = () => screen.getByTestId('renovation-recommendation')
-  expect(
-    await screen.findByTestId('renovation-recommendation')
-  ).toHaveTextContent('Ground-source heat pump (GSHP) + Windows + doors')
-  fireEvent.click(
-    within(top()).getByRole('button', {
-      name: 'Recommendation metric: Operational CO₂',
-    })
-  )
-  expect(recommendation()).toHaveTextContent('Solar PV + solar thermal')
-  expect(recommendation()).toHaveTextContent('kg CO₂/year')
-  fireEvent.click(
-    within(top()).getByRole('button', {
-      name: 'Recommendation metric: Energy use',
-    })
-  )
+  await screen.findByTestId('renovation-tab')
+  const expectSolar = () => {
+    expect(
+      within(recommendation()).getByRole('heading', {
+        name: 'Renovation recommendations',
+      })
+    ).toBeInTheDocument()
+    expect(
+      within(recommendation()).getByRole('heading', {
+        name: 'Energy recommendations',
+      })
+    ).toBeInTheDocument()
+    expect(recommendation()).toHaveTextContent(
+      'No modeled measure recommended.'
+    )
+    expect(recommendation()).toHaveTextContent('Solar PV + solar thermal')
+    expect(recommendation()).not.toHaveTextContent(
+      /Ground-source heat pump|Windows \+ doors|Baseline X₀|Xₛ|Energy certificate advice/
+    )
+  }
+  expectSolar()
+  expectRows(top(), 'kWh', '45,500', '455')
+  expectRows(recommendation(), 'kWh', '41,402', '414')
+  clickMetric('Running energy cost')
+  expectRows(top(), '€', '4,249', '42.5')
+  expectRows(recommendation(), '€', '3,854', '38.5')
+  expectSolar()
+  clickMetric('Operational CO₂')
+  expectRows(top(), 'kg CO₂', '109', '1.1')
+  expectRows(recommendation(), 'kg CO₂', '92', '0.9')
+  expectSolar()
+  clickMetric('Energy use')
   fireEvent.click(within(top()).getByRole('button', { name: 'Electricity' }))
-  expect(recommendation()).toHaveTextContent('Solar PV + solar thermal')
-  fireEvent.click(
-    within(top()).getByRole('button', { name: 'Recommendation metric: Water' })
+  expectRows(top(), 'kWh', '2,430', '24.3')
+  expectRows(recommendation(), 'kWh', '2,035', '20.3')
+  expectSolar()
+  clickMetric('Water')
+  expectSolar()
+  expect(recommendation()).toHaveTextContent(
+    'Water-saving effects are unavailable'
   )
-  fireEvent.click(
-    within(top()).getByRole('button', {
-      name: 'Recommendation metric: Energy use',
-    })
-  )
+  expect(
+    within(recommendation()).queryByTestId('renovation-consumption-values')
+  ).toBeNull()
+  clickMetric('Energy use')
   expect(
     within(top()).getByRole('button', { name: 'Electricity' })
   ).toHaveAttribute('aria-pressed', 'true')
-  rerender(
-    <Provider>
-      <Harness
-        selected={building({ main_purpose: '06', heating_energy_source: '01' })}
-      />
-    </Provider>
-  )
-  fireEvent.click(
-    within(top()).getByRole('button', {
-      name: 'Recommendation metric: Running energy cost',
-    })
+  fireEvent.click(within(top()).getByRole('button', { name: 'Water heating' }))
+  expectSolar()
+  expect(recommendation()).toHaveTextContent(
+    'Water heating is not modeled separately'
   )
   expect(recommendation()).toHaveTextContent(
-    'Pellet (wood proxy)Price: Unavailable EUR/MWh'
+    'Included in ranking: Total energy'
   )
+  expect(a()).toHaveTextContent('45,500')
 })
 
-it('shows no positive improvement and a valid zero A-minus-B even when the percentage is unavailable', async () => {
-  const model = await import('applets/energy/common/renovation/model')
-  const actualRecommend = model.recommendRenovations
-  const actualCompare = model.compareRenovations
-  const factors = JSON.parse(JSON.stringify(CURRENT_REFERENCE_DATA))
-  for (const carrier of Object.keys(factors.emissionFactors.byCarrier))
-    factors.emissionFactors.byCarrier[carrier] = {
-      status: 'supported',
-      value: 0,
+it('shows the localized message when usable evidence yields no positive overall score', async () => {
+  const lookup = reference.lookupReference
+  const rows = jest.spyOn(reference, 'lookupReference').mockImplementation(
+    (tuple) => {
+      const row = lookup(tuple)
+      return row && { ...row, heat: 0, elec: 100, total: 100 }
     }
-  // Inject a controlled factor snapshot while retaining the real model and inputs.
-  const recommendation = jest
-    .spyOn(model, 'recommendRenovations')
-    .mockImplementation((context) => actualRecommend({ ...context, factors }))
-  const comparison = jest
-    .spyOn(model, 'compareRenovations')
+  )
+  try {
+    render(
+      <Provider locale="fi">
+        <Harness locale="fi" />
+      </Provider>
+    )
+    expect(
+      await within(recommendation()).findByText(
+        'Yksikään toimenpidepaketti ei saanut positiivista kokonaispistemäärää.'
+      )
+    ).toBeVisible()
+  } finally {
+    rows.mockRestore()
+  }
+})
+
+it('keeps valid zero and a valid opposite table when a ranking category is excluded', async () => {
+  const model = await import('applets/energy/common/renovation/model')
+  const evaluate = model.evaluateScenario
+  const rank = model.recommendOverallRenovation
+  const lookup = reference.lookupReference
+  const factors = JSON.parse(JSON.stringify(CURRENT_REFERENCE_DATA))
+  // Solar has no purchased electricity in this fixture. Only it can show cost
+  // without the electricity price, and the wood baseline still needs that price.
+  const rows = jest
+    .spyOn(reference, 'lookupReference')
+    .mockImplementation((tuple) => {
+      const row = lookup(tuple)
+      return row && tuple.system === 'wood' && tuple.measure === 'solar'
+        ? { ...row, elec: 0, total: row.heat }
+        : row
+    })
+  factors.annualEnergyCostPrices.byBuildingClass.detachedHouse.electricity = {
+    status: 'unsupported',
+    reason: 'not-supplied',
+  }
+  const ranking = jest
+    .spyOn(model, 'recommendOverallRenovation')
+    .mockImplementation((context) => rank({ ...context, factors }))
+  const evaluator = jest
+    .spyOn(model, 'evaluateScenario')
     .mockImplementation((args) =>
-      actualCompare({ ...args, context: { ...args.context, factors } })
+      evaluate({ ...args, context: { ...args.context, factors } })
     )
   try {
     render(
       <Provider>
-        <Harness />
+        <Harness
+          selected={building({
+            heating_energy_source: '07',
+            construction_year: 1970,
+          })}
+        />
       </Provider>
     )
     await screen.findByTestId('renovation-tab')
-    fireEvent.click(
-      within(top()).getByRole('button', {
-        name: 'Recommendation metric: Operational CO₂',
-      })
-    )
-    expect(screen.getByTestId('renovation-recommendation')).toHaveTextContent(
-      'No strictly positive modeled saving was found'
-    )
-    fireEvent.click(
-      within(bottom()).getByRole('button', {
-        name: 'Comparison metric: Operational CO₂',
-      })
-    )
-    expect(a()).toHaveTextContent('0 kg CO₂/year')
-    expect(screen.getByTestId('renovation-difference')).toHaveTextContent(
-      '0 kg CO₂/year'
-    )
-    expect(screen.getByTestId('renovation-difference')).toHaveTextContent(
-      'A percentage is unavailable'
-    )
-    expect(screen.getByTestId('renovation-difference')).not.toHaveTextContent(
-      '0% relative'
-    )
-    factors.emissionFactors.byCarrier.electricity = {
-      status: 'unsupported',
-      reason: 'not-supplied',
-    }
-    fireEvent.click(
-      within(top()).getByRole('button', {
-        name: 'Recommendation metric: Energy use',
-      })
-    )
-    fireEvent.click(
-      within(top()).getByRole('button', {
-        name: 'Recommendation metric: Operational CO₂',
-      })
-    )
-    expect(screen.getByTestId('renovation-recommendation')).toHaveTextContent(
+    clickMetric('Running energy cost')
+    expect(top()).toHaveTextContent(
       'A required price or emissions factor is missing'
     )
-    expect(screen.getByTestId('renovation-recommendation')).toHaveTextContent(
-      'No overall winner can be established'
+    expect(
+      within(top()).queryByTestId('renovation-consumption-values')
+    ).toBeNull()
+    expectRows(recommendation(), '€', '3,526', '35.3')
+    expect(recommendation()).toHaveTextContent('Solar PV + solar thermal')
+    expect(recommendation()).toHaveTextContent(
+      'Excluded from ranking: Running energy cost'
     )
+    clickMetric('Operational CO₂')
+    expectRows(top(), 'kg CO₂', '109', '1.1')
+    expectRows(recommendation(), 'kg CO₂', '0', '0')
   } finally {
-    recommendation.mockRestore()
-    comparison.mockRestore()
+    evaluator.mockRestore()
+    ranking.mockRestore()
+    rows.mockRestore()
   }
 })
 
@@ -486,13 +555,13 @@ it('retains selections across the existing editor route unmount and drops them o
   const view = render(<Route />)
   await screen.findByTestId('renovation-tab')
   fireEvent.click(
-    within(top()).getByRole('button', { name: 'Recommendation metric: Water' })
+    within(top()).getByRole('button', { name: 'Display metric: Water' })
   )
   await select('B', ['Air-to-air heat pump (AAHP)'])
   view.rerender(<Route editing />)
   view.rerender(<Route />)
   expect(
-    within(top()).getByRole('button', { name: 'Recommendation metric: Water' })
+    within(top()).getByRole('button', { name: 'Display metric: Water' })
   ).toHaveAttribute('aria-pressed', 'true')
   expect(b()).toHaveTextContent('Air-to-air heat pump (AAHP)')
   mockOwner = 'owner-2'
@@ -500,7 +569,7 @@ it('retains selections across the existing editor route unmount and drops them o
   expect(b()).toHaveTextContent('Unchanged baseline')
   expect(
     within(top()).getByRole('button', {
-      name: 'Recommendation metric: Energy use',
+      name: 'Display metric: Energy use',
     })
   ).toHaveAttribute('aria-pressed', 'true')
   mockOwner = 'owner-1'
@@ -545,14 +614,14 @@ it('shares controls and table, preserves modeled total and restores it after the
       <Harness />
     </Provider>
   )
-  const values = await screen.findByTestId('renovation-consumption-values')
+  const values = await within(top()).findByTestId(
+    'renovation-consumption-values'
+  )
   const total = values.textContent
   expect(
     within(top()).getByTestId('energy-consumption-presentation')
-  ).toContainElement(values)
-  expect(
-    within(bottom()).getByTestId('energy-consumption-presentation')
   ).not.toContainElement(values)
+  expect(upperTable(recommendation())).not.toBe(values)
   expect(
     within(bottom()).queryByTestId('renovation-consumption-values')
   ).toBeNull()
@@ -581,22 +650,124 @@ it('shares controls and table, preserves modeled total and restores it after the
     )
 })
 
+it('shows an absolute zero and an unavailable percentage for the lower comparison', async () => {
+  const model = await import('applets/energy/common/renovation/model')
+  const actualCompare = model.compareRenovations
+  const factors = JSON.parse(JSON.stringify(CURRENT_REFERENCE_DATA))
+  for (const carrier of Object.keys(factors.emissionFactors.byCarrier))
+    factors.emissionFactors.byCarrier[carrier] = {
+      status: 'supported',
+      value: 0,
+    }
+  const comparison = jest
+    .spyOn(model, 'compareRenovations')
+    .mockImplementation((args) =>
+      actualCompare({ ...args, context: { ...args.context, factors } })
+    )
+  try {
+    render(
+      <Provider>
+        <Harness />
+      </Provider>
+    )
+    await screen.findByTestId('renovation-tab')
+    fireEvent.click(
+      within(bottom()).getByRole('button', {
+        name: 'Comparison metric: Operational CO₂',
+      })
+    )
+    const difference = screen.getByTestId('renovation-difference')
+    expect(a()).toHaveTextContent('0 kg CO₂/year')
+    expect(difference).toHaveTextContent('0 kg CO₂/year')
+    expect(
+      within(difference).getByText(/A percentage is unavailable/)
+    ).toBeVisible()
+    expect(difference).not.toHaveTextContent('0% relative')
+  } finally {
+    comparison.mockRestore()
+  }
+})
+
+it.each([100, 100.3, Number.MAX_VALUE])(
+  'reads the modeled solar electricity intensity directly at %s m²',
+  async (floor_area) => {
+    const solar = reference.lookupReference({
+      type: 'dh',
+      age: 'agegroup_8',
+      system: 'gshp',
+      measure: 'solar',
+    })
+    if (!solar) throw new Error('Solar fixture unavailable')
+    expect(solar.elec).toBe(27.25)
+    render(
+      <Provider>
+        <Harness
+          selected={building({
+            construction_year: 2015,
+            heating_energy_source: '09',
+            heating_method: '01',
+            floor_area,
+          })}
+        />
+      </Provider>
+    )
+    await screen.findByTestId('renovation-tab')
+    fireEvent.click(within(top()).getByRole('button', { name: 'Electricity' }))
+    expect(recommendation()).toHaveTextContent('Solar PV + solar thermal')
+    const normalized = new Intl.NumberFormat('en', {
+      maximumFractionDigits: 1,
+    }).format(solar.elec)
+    expect(normalized).toBe('27.3')
+    const table = upperTable(recommendation())
+    const projectedAnnual = solar.elec * floor_area
+    if (Number.isFinite(projectedAnnual)) {
+      expectRows(
+        recommendation(),
+        'kWh',
+        new Intl.NumberFormat('en', { maximumFractionDigits: 0 }).format(
+          projectedAnnual
+        ),
+        normalized
+      )
+    } else {
+      expect(
+        table.querySelector('[data-metric-value-id="annualTotal"]')
+      ).toBeNull()
+      expect(
+        table.querySelector('[data-metric-value-id="perSquareMeter"]')
+      ).toHaveTextContent(normalized)
+      const numericalReason = 'A finite valid result could not be calculated.'
+      expect(recommendation()).toHaveTextContent(numericalReason)
+      expect(recommendation()).toHaveTextContent(/registry floor area/)
+    }
+  }
+)
+
 it.each(['en', 'fi'])(
   'renders annual and normalized modeled Energy with basic-table precision and units (%s)',
   async (locale) => {
+    const input = resolveRenovationInputs({ selectedBuilding: building() })
+    if (input.status !== 'available') throw new Error('Fixture unavailable')
     const metric = { metric: 'energy', components: ['total'] } as const
-    const scenario = recommendRenovations({
-      input: resolveRenovationInputs({ selectedBuilding: building() }),
-      metric,
-    }).baseline
-    if (scenario.result.status !== 'available')
+    const annual = evaluateScenario({
+      context: { input, metric },
+      selection: [],
+    })
+    const normalized = evaluateScenario({
+      context: { input: onNativeAreaBasis(input), metric },
+      selection: [],
+    })
+    if (
+      annual.result.status !== 'available' ||
+      normalized.result.status !== 'available'
+    )
       throw new Error('Fixture unavailable')
-    const { amount } = scenario.result.value
     render(
       <Provider locale={locale}>
         <RenovationConsumptionResult
-          scenario={scenario}
-          metric={metric}
+          annual={annual.result}
+          normalized={normalized.result}
+          basis={input.inputs.basis}
           locale={locale}
         />
       </Provider>
@@ -607,19 +778,19 @@ it.each(['en', 'fi'])(
     expect(rows[0]).toHaveAttribute('data-metric-value-id', 'annualTotal')
     expect(rows[0]).toHaveTextContent(
       new Intl.NumberFormat(locale, { maximumFractionDigits: 0 })
-        .format(amount)
+        .format(annual.result.value.amount)
         .replace(/\u00a0/g, ' ')
     )
     expect(rows[0]).toHaveTextContent(
-      locale === 'fi' ? 'kWh/vuosi' : 'kWh/year'
+      locale === 'fi' ? 'kWh / Kaikki' : 'kWh / all'
     )
     expect(rows[1]).toHaveAttribute('data-metric-value-id', 'perSquareMeter')
     expect(rows[1]).toHaveTextContent(
       new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(
-        amount / 100
+        normalized.result.value.amount
       )
     )
-    expect(rows[1]).toHaveTextContent('kWh/m²,a')
+    expect(rows[1]).toHaveTextContent('kWh / m²')
     expect(
       screen.getAllByText(
         /registry floor area 100 m²|rekisterin kerrosalaa 100 m²/
@@ -641,8 +812,12 @@ it.each([undefined, 0])(
     render(
       <Provider>
         <RenovationConsumptionResult
-          scenario={scenario}
-          metric={metric}
+          normalized={scenario.result}
+          basis={
+            scenario.result.status === 'available'
+              ? scenario.result.value.basis
+              : undefined
+          }
           locale="en"
         />
       </Provider>
@@ -654,7 +829,7 @@ it.each([undefined, 0])(
     ).toBeNull()
     expect(
       table.querySelector('[data-metric-value-id="perSquareMeter"]')
-    ).toHaveTextContent('kWh/m²,a')
+    ).toHaveTextContent('kWh / m²')
     expect(screen.getByText(/Annual output requires/)).toBeInTheDocument()
   }
 )
@@ -692,8 +867,15 @@ it('retains personal area provenance, zero values and unavailable model reasons 
   const view = render(
     <Provider>
       <RenovationConsumptionResult
-        scenario={zero}
-        metric={metric}
+        annual={zero.result}
+        normalized={{
+          ...zero.result,
+          value: {
+            ...zero.result.value,
+            basis: { ...zero.result.value.basis, kind: 'perSquareMeter' },
+          },
+        }}
+        basis={zero.result.value.basis}
         locale="en"
       />
     </Provider>
@@ -701,10 +883,10 @@ it('retains personal area provenance, zero values and unavailable model reasons 
   const table = await screen.findByTestId('renovation-consumption-values')
   expect(
     table.querySelector('[data-metric-value-id="annualTotal"]')
-  ).toHaveTextContent('0 kWh/year')
+  ).toHaveTextContent('0 kWh')
   expect(
     table.querySelector('[data-metric-value-id="perSquareMeter"]')
-  ).toHaveTextContent('0 kWh/m²,a')
+  ).toHaveTextContent('0 kWh')
   expect(
     screen.getAllByText('Floor-area source: personal input.').length
   ).toBeGreaterThan(0)
@@ -718,8 +900,7 @@ it('retains personal area provenance, zero values and unavailable model reasons 
   view.rerender(
     <Provider>
       <RenovationConsumptionResult
-        scenario={unavailable}
-        metric={metric}
+        normalized={unavailable.result}
         locale="en"
       />
     </Provider>

@@ -7,6 +7,7 @@ import {
   enumerateRecommendationSelections,
   evaluateScenario,
   rankCandidates,
+  recommendOverallRenovation,
   recommendRenovations,
   resolveScenario,
 } from './model'
@@ -208,6 +209,21 @@ it('has metric-dependent winners using governed costs and fossil emissions', () 
     (c) => c.scenario.selection.measures.join() === 'gshp,windows'
   )!.saving
   expect(pumpCo2.status === 'available' && pumpCo2.saving < 0).toBe(true)
+  expect(
+    recommendOverallRenovation(contextFor({ system: 'wood', year: 1970 }))
+  ).toEqual({
+    status: 'recommended',
+    winner: {
+      selection: canonicalizeSelection(['solar']),
+      score: expect.closeTo(11.525103895, 8),
+    },
+    evidence: [
+      { metric: 'energy', status: 'included' },
+      { metric: 'cost', status: 'included' },
+      { metric: 'co2', status: 'included' },
+    ],
+    reasons: [],
+  })
   expect(co2.provenance.factors).toMatchObject({
     version: CURRENT_REFERENCE_DATA.version,
     lastReviewed: '2026-08-02',
@@ -404,6 +420,95 @@ it('does not label a partial candidate search overall best, while retaining comp
   expect(comparison.a.result.status).toBe('available')
   expect(comparison.b.result.status).toBe('unavailable')
   expect(comparison.difference.status).toBe('unavailable')
+  const overall = recommendOverallRenovation(context)
+  expect(overall).toMatchObject({
+    status: 'recommended',
+    evidence: [
+      { metric: 'energy', status: 'included' },
+      {
+        metric: 'cost',
+        status: 'excluded',
+        reasons: expect.arrayContaining([
+          expect.objectContaining({
+            code: 'missing-factor',
+            carrier: 'electricity',
+          }),
+        ]),
+      },
+      {
+        metric: 'co2',
+        status: 'excluded',
+        reasons: [{ code: 'nonpositive-denominator' }],
+      },
+    ],
+  })
+  expect(overall.winner?.selection).toEqual(
+    recommendRenovations({
+      ...context,
+      metric: { metric: 'energy', components: ['total'] },
+    }).winner?.scenario.selection
+  )
+})
+
+it.each([
+  [90, 'aahp'],
+  [89.99999999, 'solar'],
+] as const)(
+  'ranks overall scores without display rounding when solar uses %s',
+  (solar, winner) => {
+    const original = reference.lookupReference
+    jest.spyOn(reference, 'lookupReference').mockImplementation((tuple) => {
+      const row = original(tuple)
+      if (!row) return row
+      const total =
+        tuple.system === 'delec' && tuple.measure === 'solar'
+          ? solar
+          : tuple.measure === 'aahp'
+            ? 90
+            : 100
+      return { ...row, heat: 0, elec: total, total }
+    })
+    expect(
+      recommendOverallRenovation(contextFor()).winner?.selection.measures
+    ).toEqual([winner])
+  }
+)
+
+it.each([
+  [100, 'no-positive-improvement', 'included'],
+  [0, 'unavailable', 'excluded'],
+] as const)(
+  'reports overall status when every scenario uses %s',
+  (total, status, evidenceStatus) => {
+    const original = reference.lookupReference
+    jest.spyOn(reference, 'lookupReference').mockImplementation((tuple) => {
+      const row = original(tuple)
+      return row && { ...row, heat: 0, elec: total, total }
+    })
+    expect(recommendOverallRenovation(contextFor())).toMatchObject({
+      status,
+      winner: null,
+      evidence: ['energy', 'cost', 'co2'].map((metric) => ({
+        metric,
+        status: evidenceStatus,
+        ...(evidenceStatus === 'excluded' && {
+          reasons: [{ code: 'nonpositive-denominator' }],
+        }),
+      })),
+    })
+  }
+)
+
+it('retains unresolved input reasons instead of choosing a package', () => {
+  const input = {
+    status: 'unavailable',
+    reasons: [{ code: 'identity-mismatch' }],
+  } as const
+  expect(recommendOverallRenovation({ input })).toEqual({
+    ...input,
+    evidence: [],
+    winner: null,
+  })
 })
 it('ranks strictly positive unrounded values and exact ties by stable ID', () => {
   const candidates = recommendRenovations(contextFor())
@@ -521,6 +626,17 @@ it('rejects overflow/underflow on a fixed basis instead of switching scenarios t
       denominator: Number.MIN_VALUE,
     }).status
   ).toBe('unavailable')
+})
+
+it('keeps the same native ranking evidence when annual scaling cannot be represented', () => {
+  const fixture = { system: 'gshp', year: 2015 } as const
+  const withoutArea = recommendOverallRenovation(contextFor(fixture))
+  expect(withoutArea.winner?.selection.measures).toEqual(['solar'])
+  expect(
+    recommendOverallRenovation(
+      contextFor({ ...fixture, area: Number.MAX_VALUE })
+    )
+  ).toEqual(withoutArea)
 })
 
 it('retains the explicitly typed selectable water-heating request as unsupported', () => {

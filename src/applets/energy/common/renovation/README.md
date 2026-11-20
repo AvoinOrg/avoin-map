@@ -1,8 +1,8 @@
 # Renovation reference model
 
-This additive, pure frontend model is the F109.1 contract for F109.2. No panel,
-control, route, store or persistence behavior is activated here. Recommendation
-and comparison use the same scenario resolver and metric evaluator.
+The Energy renovation tab uses this pure frontend model for current use,
+overall recommendations and scenario comparison. All three use the same
+scenario resolver and metric evaluator.
 
 ## Source and reproducibility
 
@@ -129,10 +129,23 @@ Public domain types live in `types.ts`; public functions are imported from
 
 ```ts
 import { resolveRenovationInputs } from 'applets/energy/common/renovation/input'
-import { recommendRenovations, compareRenovations } from 'applets/energy/common/renovation/model'
+import {
+  compareRenovations,
+  evaluateScenario,
+  onNativeAreaBasis,
+  recommendOverallRenovation,
+} from 'applets/energy/common/renovation/model'
 
 const input = resolveRenovationInputs({ selectedBuilding, effectiveContext })
-const top = recommendRenovations({ input, metric: { metric: 'cost' } })
+const overall = recommendOverallRenovation({ input })
+const context = { input: onNativeAreaBasis(input), metric: { metric: 'cost' } as const }
+const current = evaluateScenario({ context, selection: [] })
+const projected =
+  overall.winner &&
+  evaluateScenario({
+    context,
+    selection: overall.winner.selection.measures,
+  })
 const bottom = compareRenovations({
   context: { input, metric: { metric: 'energy', components: ['total'] } },
   a: [],
@@ -140,10 +153,9 @@ const bottom = compareRenovations({
 })
 ```
 
-F109.2 supplies independent top/bottom metric selections to these calls using the
-same fresh input snapshot. This child does not normalize control state or hide
-controls. Retain metric and renovation selections when a result is unavailable;
-localize reason codes and limitations in the sibling, rounding only for display.
+The upper tables use the same fresh input snapshot, metric and components.
+The lower comparison has its own metric and selections. The UI retains controls
+and selections when results are unavailable and rounds only for display.
 
 | Export | Contract |
 | --- | --- |
@@ -152,6 +164,7 @@ localize reason codes and limitations in the sibling, rounding only for display.
 | `enumerateRecommendationSelections(inputs)` | All represented current-system additions, GSHP/AWHP replacement defaults and replacement plus one addition; removes unchanged/duplicate rows |
 | `evaluateScenario({ context, selection })` | Single scenario result using the same evaluator as recommendation/comparison |
 | `recommendRenovations(context)` | Baseline, per-candidate scenario/saving results, coverage, winner or explicit unavailability/no positive improvement |
+| `recommendOverallRenovation({ input, factors? })` | Package with a positive overall score, no positive improvement, or unavailable, with ranking evidence per category |
 | `compareRenovations({ context, a, b })` | Independently evaluated A/B plus signed difference/direction/percentage or explicit unavailability |
 | `calculatePercentage({ difference, denominator })` | Available unrounded percent only for a positive denominator and finite representable result |
 | `rankCandidates(candidates)` | Positive unrounded absolute-saving order, exact ties by stable selection ID; recommendation itself additionally requires complete coverage |
@@ -226,6 +239,37 @@ is dh/wood/agegroup_1: Energy and Cost select gshp + windows/doors (about
 selects combined solar on wood (about 0.177836538 kg CO₂/m²/year). A pump replacement
 can increase that fossil-accounting CO₂ amount despite reducing energy.
 
+## Overall recommendation
+
+Score the represented packages from `enumerateRecommendationSelections`
+against the unchanged current-system tuple. The fixed ranking categories are
+source total purchased energy, running energy cost and operational fossil CO₂.
+Within each category, the baseline and every package use the source per-m²
+basis and the same factors. Include a category only if its baseline is finite
+and strictly positive and every eligible package has a valid comparison and
+finite signed relative change. Exclude an incomplete category for every package and retain
+its reasons in the ranking evidence. A valid zero still appears in the table.
+
+Each included category contributes its unrounded signed percentage
+`100 × (baseline − package) / baseline` with equal weight to the arithmetic
+mean. Increases lower the score. Choose the greatest strictly positive mean.
+For an exact tie, choose the first canonical selection ID in ascending
+code-point order. With usable categories and no positive score the result is
+`no-positive-improvement`. Missing inputs or no usable categories produce
+`unavailable`.
+
+For the detached wood-heated house in age group 1, the overall winner is combined
+solar at about +11.53%. Windows and doors alone score about +6.41%. The combined
+ground-source heat pump and windows/doors package wins the separate energy and
+cost rankings, but its fossil CO₂ increase gives it a negative overall score.
+
+The display metric and energy components only control the projection of the
+unchanged and recommended scenarios through `evaluateScenario`. The selected
+package can have a higher or missing result in the displayed metric. Both
+tables evaluate per-m² values directly on the source basis and evaluate annual
+values separately using the available floor area. Missing area or failed
+annual scaling leaves the usable per-m² values and the applicable reason visible.
+
 ## Reason handling and limitations
 
 `Availability<T>` is discriminated by `status: 'available' | 'unavailable'`.
@@ -295,14 +339,28 @@ reasons live in `presentation.ts` and `components/renovation/`.
 For normal-app acceptance against the existing server (no service lifecycle):
 
 ```sh
-CODEX_ORCH_IN_CONTAINER=1 node utils/scripts/energy-renovation-acceptance.mjs \
-  --locale en --output-dir .tmp/energy-renovation-en
-CODEX_ORCH_IN_CONTAINER=1 node utils/scripts/energy-renovation-acceptance.mjs \
-  --locale fi --output-dir .tmp/energy-renovation-fi
+CODEX_ORCH_IN_CONTAINER=1 DEV_PORT=6900 \
+  timeout --signal=TERM --kill-after=30s 10m \
+  node utils/scripts/energy-renovation-acceptance.mjs --locale en &&
+CODEX_ORCH_IN_CONTAINER=1 DEV_PORT=6900 \
+  timeout --signal=TERM --kill-after=30s 4m \
+  node utils/scripts/energy-renovation-acceptance.mjs \
+  --locale fi --project 'desktop fixture'
 ```
 
-The runner verifies development-only Chrome identity before attaching, creates
-an isolated context, clicks a real rendered residential polygon, and separately
-labels its in-memory sparse fixture. It requires the normal development app and
-Vite's existing module paths, and writes evidence/screenshots to the chosen
-folder. It does not authenticate, persist data, or access personal browser state.
+The runner uses the existing app and the verified development-only Chrome
+service. English covers the public-building smoke and the in-memory projects.
+Finnish starts after successful English teardown and checks the desktop fixture.
+Each invocation prints a fresh evidence folder. An explicitly requested
+`--output-dir` must be a new directory with an existing parent.
+
+`--admission-check` checks the lock without attaching. `--isolation-check` uses
+owned sentinel pages to check that runner attachment, viewport changes, popups
+and cleanup leave the other connection's pages intact. An unresolved ownership
+record in `.dev/dev-chrome-admission/` prevents later attachment.
+`--reconcile-cleanup` can clear known ownership after a read-only check on the
+original verified Chrome generation confirms absence and disconnects. Unknown
+ownership requires authoritative runtime retirement evidence.
+
+Run `node --test utils/scripts/energy-renovation-chrome.test.mjs` for the
+admission and timeout checks with disposable controls and a simulated CDP server.

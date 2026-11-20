@@ -12,9 +12,11 @@ import type {
   CanonicalSelection,
   Comparison,
   EvaluationContext,
+  InputResolution,
   MetricUnit,
   MetricValue,
   ModelProvenance,
+  OverallRecommendation,
   Reason,
   Recommendation,
   ReferenceRow,
@@ -444,6 +446,102 @@ export const recommendRenovations = (
     coverage: { eligible: candidates.length, complete, isComplete },
     winner: isComplete ? (ranked[0] ?? null) : null,
     provenance: provenanceFor(context),
+  }
+}
+
+export const onNativeAreaBasis = (input: InputResolution): InputResolution => {
+  if (
+    input.status === 'unavailable' ||
+    input.inputs.basis.kind === 'perSquareMeter'
+  )
+    return input
+  const { inputs } = input
+  return {
+    ...input,
+    inputs: { ...inputs, basis: { ...inputs.basis, kind: 'perSquareMeter' } },
+  }
+}
+
+const overallMetrics = [
+  { metric: 'energy', components: ['total'] },
+  { metric: 'cost' },
+  { metric: 'co2' },
+] as const
+
+const categoryPercentages = ({
+  context,
+  selections,
+}: {
+  context: EvaluationContext
+  selections: readonly CanonicalSelection[]
+}): Availability<{ percentages: readonly number[] }> => {
+  const baseline = evaluateScenario({ context, selection: [] })
+  if (baseline.result.status === 'unavailable') return baseline.result
+  if (baseline.result.value.amount <= 0)
+    return unavailable({ code: 'nonpositive-denominator' })
+
+  const comparisons = selections.map(({ measures }) => {
+    const scenario = evaluateScenario({ context, selection: measures })
+    const saving = savingBetween({ baseline, scenario })
+    return saving.status === 'available' ? saving.savingPercent : saving
+  })
+  const reasons = comparisons.flatMap((comparison) =>
+    comparison.status === 'unavailable' ? comparison.reasons : []
+  )
+  return reasons.length
+    ? unavailable(...reasons)
+    : {
+        status: 'available',
+        percentages: comparisons.flatMap((comparison) =>
+          comparison.status === 'available' ? [comparison.value] : []
+        ),
+      }
+}
+
+export const recommendOverallRenovation = ({
+  input,
+  factors,
+}: Pick<EvaluationContext, 'input' | 'factors'>): OverallRecommendation => {
+  if (input.status === 'unavailable')
+    return { ...input, evidence: [], winner: null }
+
+  const selections = enumerateRecommendationSelections(input.inputs)
+  const normalized = onNativeAreaBasis(input)
+  const categories = overallMetrics.map((metric) => ({
+    metric: metric.metric,
+    result: categoryPercentages({
+      context: { input: normalized, factors, metric },
+      selections,
+    }),
+  }))
+  const included = categories.flatMap(({ result }) =>
+    result.status === 'available' ? [result.percentages] : []
+  )
+  const evidence: OverallRecommendation['evidence'] = categories.map(
+    ({ metric, result }) =>
+      result.status === 'available'
+        ? { metric, status: 'included' }
+        : { metric, status: 'excluded', reasons: result.reasons }
+  )
+  let winner: OverallRecommendation['winner'] = null
+  if (included.length) {
+    // Selections are already sorted by canonical ID. An exact tie keeps the first.
+    for (const [index, selection] of selections.entries()) {
+      const score =
+        included.reduce((sum, values) => sum + values[index], 0) /
+        included.length
+      if (score > (winner?.score ?? 0)) winner = { selection, score }
+    }
+  }
+  return {
+    status: winner
+      ? 'recommended'
+      : included.length
+        ? 'no-positive-improvement'
+        : 'unavailable',
+    winner,
+    evidence,
+    reasons: [],
   }
 }
 

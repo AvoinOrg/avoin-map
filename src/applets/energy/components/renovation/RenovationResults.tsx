@@ -2,8 +2,9 @@ import {
   EnergyConsumptionQuantity,
   EnergyConsumptionValueTable,
 } from 'applets/energy/components/EnergyConsumptionSection'
+import type { ComponentProps, ReactNode } from 'react'
 import { useTranslate } from '@tolgee/react'
-import { Box } from '#/common/style/theme'
+import { Box, type AppSxProps } from '#/common/style/theme'
 import TText from '#/components/common/TText'
 import {
   FIELD_KEYS,
@@ -15,7 +16,7 @@ import type {
   AreaBasis,
   MetricUnit,
   ModelProvenance,
-  MetricSelection,
+  MetricValue,
   Reason,
   ScenarioResult,
 } from 'applets/energy/common/renovation/types'
@@ -63,14 +64,16 @@ export const RenovationReasons = ({
 export const RenovationBasis = ({
   basis,
   locale,
+  tooltip = false,
 }: {
   basis: AreaBasis
   locale: string
+  tooltip?: boolean
 }) => (
   <Box
     sx={{
-      mt: '0.625rem',
-      color: '#555',
+      mt: tooltip ? 0 : '0.625rem',
+      color: tooltip ? 'inherit' : '#555',
       fontSize: '0.625rem',
       lineHeight: '1rem',
     }}
@@ -139,81 +142,106 @@ export const RenovationScenarioOutput = ({
     <RenovationReasons reasons={scenario.result.reasons} />
   )
 
-export const RenovationConsumptionResult = ({
-  scenario,
+const modeledRow = ({
+  value,
   locale,
-  metric,
+  helpLabel,
 }: {
-  scenario: ScenarioResult
+  value: MetricValue
   locale: string
-  metric: MetricSelection
-}) => {
-  if (scenario.result.status !== 'available') {
-    return <RenovationReasons reasons={scenario.result.reasons} />
+  helpLabel: string
+}): ComponentProps<typeof EnergyConsumptionValueTable>['rows'][number] => {
+  const { amount, unit, basis } = value
+  const metric = unit.startsWith('kWh')
+    ? 'energy'
+    : unit.startsWith('EUR')
+      ? 'cost'
+      : 'co2'
+  const symbol = { energy: 'kWh', cost: '€', co2: 'kg CO₂' }[metric]
+  const annual = basis.kind === 'annual'
+  const id = annual ? 'annualTotal' : 'perSquareMeter'
+  return {
+    id,
+    'data-metric-value-id': id,
+    metric,
+    value: (
+      <EnergyConsumptionQuantity
+        amount={new Intl.NumberFormat(locale, {
+          maximumFractionDigits: annual ? 0 : 1,
+        }).format(amount)}
+        unit={symbol}
+      />
+    ),
+    basis: (
+      <TText
+        ns="energiakartta"
+        keyName={key(
+          annual ? 'table.whole_building' : 'table.per_square_meter'
+        )}
+        params={{ unit: symbol }}
+      />
+    ),
+    help: annual ? (
+      <RenovationBasis basis={basis} locale={locale} tooltip />
+    ) : undefined,
+    helpLabel,
   }
+}
 
-  const { amount, unit, basis } = scenario.result.value
-  const quantities = [{ amount, unit, kind: basis.kind }]
-  // The model scales its selected intensity (including the distinct total) by
-  // this exact effective floor area. Reverse only that scale, before rounding.
-  if (
-    metric.metric === 'energy' &&
-    unit === 'kWh/year' &&
-    basis.kind === 'annual' &&
-    Number.isFinite(basis.floorArea) &&
-    basis.floorArea > 0
-  ) {
-    const intensity = amount / basis.floorArea
-    if (Number.isFinite(intensity) && (intensity > 0 || amount === 0)) {
-      quantities.push({
-        amount: intensity,
-        unit: 'kWh/m²/year',
-        kind: 'perSquareMeter',
-      })
+export const RenovationConsumptionResult = ({
+  normalized,
+  annual,
+  basis,
+  locale,
+  variant = 'current',
+  tableSx,
+  children,
+}: {
+  normalized: ScenarioResult['result'] | null
+  annual?: ScenarioResult['result']
+  basis?: AreaBasis
+  locale: string
+  variant?: 'current' | 'recommendation'
+  tableSx?: AppSxProps
+  children?: ReactNode
+}) => {
+  const { t } = useTranslate('energiakartta')
+  const rows = []
+  const reasons = []
+  for (const result of [annual, normalized]) {
+    if (result?.status === 'available') {
+      rows.push(
+        modeledRow({
+          value: result.value,
+          locale,
+          helpLabel: t(key('table.area_help'), {
+            section: t(key(`${variant}.title`)),
+          }),
+        })
+      )
+    } else if (result?.status === 'unavailable') {
+      reasons.push(...result.reasons)
     }
   }
-
   return (
     <>
-      <EnergyConsumptionValueTable
-        data-testid="renovation-consumption-values"
-        rows={quantities.map((quantity) => {
-          const annual = quantity.kind === 'annual'
-          const id = annual ? 'annualTotal' : 'perSquareMeter'
-          const unitKey =
-            metric.metric === 'energy'
-              ? `sidebar.building_info.units.${annual ? 'kwh_per_year' : 'kwh_per_square_meter_year'}`
-              : UNIT_KEYS[quantity.unit]
-          return {
-            id,
-            'data-metric-value-id': id,
-            metric:
-              metric.metric === 'cost' ||
-              metric.metric === 'co2' ||
-              metric.metric === 'water'
-                ? metric.metric
-                : 'energy',
-            value: (
-              <EnergyConsumptionQuantity
-                amount={new Intl.NumberFormat(locale, {
-                  maximumFractionDigits: annual ? 0 : 1,
-                }).format(quantity.amount)}
-                unit={<TText ns="energiakartta" keyName={unitKey} />}
-              />
-            ),
-            basis: (
-              <TText
-                ns="energiakartta"
-                keyName={`sidebar.building_info.panels.energy.metric.${annual ? 'annual_total' : 'per_square_meter'}`}
-              />
-            ),
-            help: annual ? (
-              <RenovationBasis basis={basis} locale={locale} />
-            ) : undefined,
-          }
-        })}
-      />
-      <RenovationBasis basis={basis} locale={locale} />
+      {rows.length > 0 && (
+        <EnergyConsumptionValueTable
+          data-testid="renovation-consumption-values"
+          rows={rows}
+          variant={variant}
+          sx={tableSx}
+        />
+      )}
+      <Box data-renovation-result-details="">
+        {reasons.length > 0 && <RenovationReasons reasons={reasons} />}
+        {basis && (rows.length > 0 || normalized?.status === 'unavailable') && (
+          <Box sx={{ overflowWrap: 'anywhere' }}>
+            <RenovationBasis basis={basis} locale={locale} />
+          </Box>
+        )}
+        {children}
+      </Box>
     </>
   )
 }
@@ -221,9 +249,11 @@ export const RenovationConsumptionResult = ({
 export const RenovationLimitations = ({
   provenance,
   locale,
+  children,
 }: {
   provenance: ModelProvenance
   locale: string
+  children?: ReactNode
 }) => {
   return (
     <Box
@@ -242,6 +272,7 @@ export const RenovationLimitations = ({
       <summary>
         <TText ns="energiakartta" keyName={key('limitations.title')} />
       </summary>
+      {children}
       <p>
         <TText ns="energiakartta" keyName={key('limitations.model')} />
       </p>

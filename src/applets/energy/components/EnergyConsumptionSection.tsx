@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Box } from '#/common/style/theme'
+import { Box, toSxArray, type AppSxProps } from '#/common/style/theme'
 import { ButtonBase } from '#/components/common/Button'
 import AppTooltip from '#/components/common/AppTooltip'
 
@@ -319,26 +319,35 @@ type ValueRowProps = {
   value: ReactNode
   basis: ReactNode
   help?: ReactNode
+  helpLabel?: string
   metric?: 'energy' | 'water' | 'cost' | 'co2'
   'data-metric-value-id'?: string
   'data-provenance-id'?: string
   'data-provenance-input-ids'?: string
   'data-source-properties'?: string
 }
+type ModelTableVariant = 'current' | 'recommendation'
 
 export const EnergyConsumptionValueTable = ({
   rows,
+  variant,
+  sx,
   'data-testid': testId,
 }: {
   rows: (ValueRowProps & { id: string })[]
+  variant?: ModelTableVariant
+  sx?: AppSxProps
   'data-testid'?: string
 }) => (
   <Box
     data-testid={testId}
-    sx={{ mt: 'var(--energy-consumption-results-gap)' }}
+    sx={[
+      { mt: variant ? '1.5rem' : 'var(--energy-consumption-results-gap)' },
+      ...toSxArray(sx),
+    ]}
   >
     {rows.map(({ id, ...row }) => (
-      <EnergyConsumptionValueRow key={id} {...row} />
+      <EnergyConsumptionValueRow key={id} {...row} variant={variant} />
     ))}
   </Box>
 )
@@ -347,9 +356,11 @@ export const EnergyConsumptionValueRow = ({
   value,
   basis,
   help,
+  helpLabel,
   metric = 'energy',
+  variant,
   ...attributes
-}: ValueRowProps) => (
+}: ValueRowProps & { variant?: ModelTableVariant }) => (
   <Box
     {...attributes}
     sx={{
@@ -360,7 +371,7 @@ export const EnergyConsumptionValueRow = ({
       display: 'grid',
       gridTemplateColumns: '20px minmax(0, 1.4fr) minmax(0, 1fr) 16px',
       columnGap: '10px',
-      alignItems: 'start',
+      alignItems: variant ? 'center' : 'start',
       pb: '14px',
       '&::after': {
         content: '""',
@@ -383,11 +394,30 @@ export const EnergyConsumptionValueRow = ({
       }}
     >
       {metric === 'energy' ? (
-        <img
-          src={assetRoot + 'consumption-table-energy.svg'}
-          width="20"
-          height="17.5002"
-          alt=""
+        variant === 'recommendation' ? (
+          <img
+            src={assetRoot + 'consumption-table-recommendation.svg'}
+            width="20.6001"
+            height="16.6"
+            alt=""
+          />
+        ) : (
+          <img
+            src={assetRoot + 'consumption-table-energy.svg'}
+            width="20"
+            height="17.5002"
+            alt=""
+          />
+        )
+      ) : variant ? (
+        <Box
+          component="span"
+          sx={{
+            width: `${icons[metric].width}px`,
+            height: `${icons[metric].height}px`,
+            bgcolor: variant === 'current' ? '#075cff' : '#a347ff',
+            mask: `url("${assetRoot + icons[metric].file}") center / contain no-repeat`,
+          }}
         />
       ) : (
         <MetricIconImage icon={metric} selected={false} />
@@ -423,9 +453,12 @@ export const EnergyConsumptionValueRow = ({
         {(triggerProps) => (
           <Box
             {...triggerProps}
-            component="span"
+            component={variant ? 'button' : 'span'}
+            {...(variant && { type: 'button' })}
             tabIndex={0}
-            aria-label={typeof help === 'string' ? help : undefined}
+            aria-label={
+              helpLabel ?? (typeof help === 'string' ? help : undefined)
+            }
             sx={{
               position: 'relative',
               display: 'inline-flex',
@@ -438,6 +471,12 @@ export const EnergyConsumptionValueRow = ({
               fontWeight: 400,
               color: '#a0a0a0',
               cursor: 'help',
+              ...(variant && {
+                p: 0,
+                border: 0,
+                bgcolor: 'transparent',
+                '&:focus-visible': { outline: '2px solid #111' },
+              }),
             }}
           >
             <img
@@ -448,19 +487,21 @@ export const EnergyConsumptionValueRow = ({
             <Box component="span" aria-hidden="true">
               ?
             </Box>
-            <Box
-              component="span"
-              sx={{
-                position: 'absolute',
-                width: 1,
-                height: 1,
-                overflow: 'hidden',
-                clipPath: 'inset(50%)',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {help}
-            </Box>
+            {!variant && (
+              <Box
+                component="span"
+                sx={{
+                  position: 'absolute',
+                  width: 1,
+                  height: 1,
+                  overflow: 'hidden',
+                  clipPath: 'inset(50%)',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {help}
+              </Box>
+            )}
           </Box>
         )}
       </AppTooltip>
