@@ -2523,6 +2523,7 @@ describe('BuildingInfoPanel', () => {
         renovation: {
           input,
           readState: available ? 'public' : 'pending',
+          identity: `owner/${buildingKey}`,
           controller: {
             selections: {
               topMetric: { metric: 'energy', components: ['total'] },
@@ -2544,6 +2545,192 @@ describe('BuildingInfoPanel', () => {
       ).toBeInTheDocument()
     }
   )
+
+  it('hands Building Info Water inputs to all Renovation result columns', async () => {
+    const buildingKey = 'renovation-water-handoff'
+    const properties = {
+      building_key: buildingKey,
+      main_purpose: '05',
+      construction_year: 1970,
+      heating_energy_source: '07',
+      heating_method: '01',
+      floor_area: 100,
+      energy_certificate_recommendations_fi: 'Korjaa ikkunat.',
+    }
+    const selectedBuilding = {
+      buildingKey,
+      id: buildingKey,
+      source: 's',
+      sourceLayer: 's',
+      layerId: 's',
+      properties,
+    }
+
+    renderBuildingInfoTabs({
+      activeTabId: 'renovation',
+      panels: createCatalogValidPanels({ properties }),
+      renovation: {
+        input: resolveRenovationInputs({ selectedBuilding }),
+        readState: 'public',
+        identity: `owner/${buildingKey}`,
+        controller: {
+          selections: {
+            topMetric: { metric: 'water' },
+            bottomMetric: { metric: 'water' },
+            a: [],
+            b: [],
+          },
+          change: jest.fn(),
+        },
+      },
+    })
+
+    const modeled = await screen.findByTestId('renovation-tab')
+    const tables = within(modeled).getAllByTestId(
+      'renovation-consumption-values'
+    )
+    expect(tables).toHaveLength(4)
+    for (const table of tables) {
+      expect(table).toHaveTextContent('87,6')
+      expect(table).toHaveTextContent(
+        'sidebar.building_info.units.cubic_meters_per_year'
+      )
+    }
+    expect(
+      within(modeled).getAllByTestId('renovation-water-resident-control')
+    ).toHaveLength(1)
+  })
+
+  it('identifies Overview Water status while Renovation uses its independent resident count', async () => {
+    const buildingKey = 'renovation-water-independent-source-status'
+    const properties = {
+      building_key: buildingKey,
+      main_purpose: '05',
+      construction_year: 1970,
+      heating_energy_source: '07',
+      heating_method: '01',
+      floor_area: 'invalid',
+      energy_certificate_recommendations_fi: 'Korjaa ikkunat.',
+    }
+    const selectedBuilding = {
+      buildingKey,
+      id: buildingKey,
+      source: 's',
+      sourceLayer: 's',
+      layerId: 's',
+      properties,
+    }
+
+    renderBuildingInfoTabs({
+      activeTabId: 'renovation',
+      panels: createCatalogValidPanels({ properties }),
+      renovation: {
+        input: resolveRenovationInputs({ selectedBuilding }),
+        readState: 'public',
+        identity: `owner/${buildingKey}`,
+        controller: {
+          selections: {
+            topMetric: { metric: 'water' },
+            bottomMetric: { metric: 'water' },
+            a: [],
+            b: [],
+          },
+          change: jest.fn(),
+        },
+      },
+    })
+
+    const modeled = await screen.findByTestId('renovation-tab')
+    const residentControl = within(modeled).getByTestId(
+      'renovation-water-resident-control'
+    )
+    fireEvent.click(
+      within(residentControl).getByRole('switch', {
+        name: 'sidebar.building_info.panels.energy.water.change_resident_count',
+      })
+    )
+    const residentInput = residentControl.querySelector('input')
+    expect(residentInput).not.toBeNull()
+    fireEvent.change(residentInput!, { target: { value: '3' } })
+    expect(screen.getByTestId('renovation-top-controls')).toHaveTextContent(
+      '131,4'
+    )
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'sidebar.building_info.provenance.view.open',
+      })
+    )
+    const overviewWater = screen
+      .getByTestId('building-info-provenance-view')
+      .querySelector('[data-missing-item-id="energyConsumption.water"]')
+    expect(overviewWater).toHaveTextContent(
+      'sidebar.building_info.provenance.view.overview_water'
+    )
+    expect(overviewWater).toHaveTextContent(
+      'sidebar.building_info.missing_reason.causes.water-default'
+    )
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'sidebar.building_info.provenance.view.close',
+      })
+    )
+    expect(screen.getByTestId('renovation-top-controls')).toHaveTextContent(
+      '131,4'
+    )
+  })
+
+  it('hands the original invalid-area Water reason to Renovation without an editor', async () => {
+    const buildingKey = 'renovation-water-missing-reason-handoff'
+    const properties = {
+      building_key: buildingKey,
+      main_purpose: '99',
+      construction_year: 1970,
+      heating_energy_source: '07',
+      heating_method: '01',
+      floor_area: 'invalid',
+      energy_certificate_recommendations_fi: 'Korjaa ikkunat.',
+    }
+    const selectedBuilding = {
+      buildingKey,
+      id: buildingKey,
+      source: 's',
+      sourceLayer: 's',
+      layerId: 's',
+      properties,
+    }
+
+    renderBuildingInfoTabs({
+      activeTabId: 'renovation',
+      panels: createCatalogValidPanels({ properties }),
+      renovation: {
+        input: resolveRenovationInputs({ selectedBuilding }),
+        readState: 'public',
+        identity: `owner/${buildingKey}`,
+        controller: {
+          selections: {
+            topMetric: { metric: 'water' },
+            bottomMetric: { metric: 'energy', components: ['total'] },
+            a: [],
+            b: [],
+          },
+          change: jest.fn(),
+        },
+      },
+    })
+
+    const modeled = await screen.findByTestId('renovation-tab')
+    expect(
+      within(modeled).queryByTestId('renovation-water-resident-control')
+    ).toBeNull()
+    expect(modeled).toHaveTextContent(
+      'sidebar.building_info.missing_reason.causes.water-default'
+    )
+    expect(modeled).toHaveTextContent(
+      'sidebar.building_info.missing_reason.fields.floorArea.invalid'
+    )
+  })
 
   it('renders certificate recommendations as a safe accessible disclosure', async () => {
     renderBuildingInfoTabs({ activeTabId: 'renovation' })

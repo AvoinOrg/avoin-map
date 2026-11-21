@@ -39,6 +39,7 @@ const t = (key) => {
 }
 const copy = (key) => t(`sidebar.building_info.renovation_model.${key}`)
 const aria = (key) => t(`sidebar.building_info.aria.${key}`)
+const buildingCopy = (key) => t(`sidebar.building_info.${key}`)
 const evidence = {
   locale: values.locale,
   checks: [],
@@ -52,8 +53,7 @@ const record = (name) => {
 }
 const current = (page) => page.getByTestId('renovation-top-controls')
 const recommended = (page) => page.getByTestId('renovation-recommendation')
-const scenario = (page, side) =>
-  page.getByTestId(`renovation-scenario-${side}`)
+const scenario = (page, side) => page.getByTestId(`renovation-scenario-${side}`)
 const table = (panel) => panel.getByTestId('renovation-consumption-values')
 const row = (panel, basis) =>
   table(panel).locator(`[data-metric-value-id="${basis}"]`)
@@ -169,6 +169,27 @@ const checkAmount = async (panel, basis, { amount, unit }) => {
     )
   ).toBeVisible()
 }
+const checkWaterAmount = async (panel, amount) => {
+  const target = row(panel, 'annualTotal')
+  const displayAmount = new Intl.NumberFormat(
+    values.locale === 'en' ? 'en-FI' : values.locale,
+    {
+      maximumFractionDigits: 1,
+    }
+  ).format(amount)
+  await expect(target.getByText(displayAmount, { exact: true })).toBeVisible()
+  await expect(
+    target.getByText(buildingCopy('units.cubic_meters_per_year'), {
+      exact: true,
+    })
+  ).toBeVisible()
+  await expect(
+    target.getByText(buildingCopy('panels.energy.metric.annual_total'), {
+      exact: true,
+    })
+  ).toBeVisible()
+  await expect(row(panel, 'perSquareMeter')).toHaveCount(0)
+}
 const checkUpper = async (page, { unit, baseline, projected }) => {
   await checkAmount(current(page), 'annualTotal', { amount: baseline, unit })
   await checkAmount(recommended(page), 'annualTotal', {
@@ -197,6 +218,13 @@ const checkAlignment = async (page) => {
     offsets.push(offset)
   }
   return offsets
+}
+const checkWaterAlignment = async (page) => {
+  const blue = await row(current(page), 'annualTotal').boundingBox()
+  const purple = await row(recommended(page), 'annualTotal').boundingBox()
+  const offset = Math.abs(blue.y - purple.y)
+  expect(offset).toBeLessThanOrEqual(1)
+  return offset
 }
 const checkIcons = async (page, category) => {
   for (const [panel, color, energyAsset] of [
@@ -279,12 +307,12 @@ const checkScenarioAlignment = async (page, side) => {
       document: [document.documentElement.scrollWidth, innerWidth],
     }
   })
-  expect(Math.abs(geometry.label.left - geometry.content.left)).toBeLessThanOrEqual(
-    1
-  )
-  expect(Math.abs(geometry.value.left - geometry.content.left)).toBeLessThanOrEqual(
-    1
-  )
+  expect(
+    Math.abs(geometry.label.left - geometry.content.left)
+  ).toBeLessThanOrEqual(1)
+  expect(
+    Math.abs(geometry.value.left - geometry.content.left)
+  ).toBeLessThanOrEqual(1)
   expect(geometry.trigger.left).toBeLessThan(geometry.content.left)
   expect(geometry.icon.left).toBeLessThan(geometry.content.left)
   expect(geometry.document[0]).toBeLessThanOrEqual(geometry.document[1])
@@ -448,9 +476,7 @@ const desktop = async (page) => {
     )
   )
   await expect(
-    row(scenarioB, 'annualTotal').locator(
-      ':scope > [aria-hidden="true"] img'
-    )
+    row(scenarioB, 'annualTotal').locator(':scope > [aria-hidden="true"] img')
   ).toHaveAttribute('src', /consumption-table-recommendation\.svg$/)
   evidence.scenarioAlignment = {
     a: await checkScenarioAlignment(page, 'a'),
@@ -469,9 +495,7 @@ const desktop = async (page) => {
   await expect(scenarioB).toHaveAttribute('data-calculation', 'unavailable')
   for (const measure of ['gshp', 'awhp', 'solar', 'windows'])
     await expect(scenarioB).toContainText(copy(`measure.${measure}`))
-  await expect(scenarioB).toContainText(
-    copy('reason.conflicting-replacements')
-  )
+  await expect(scenarioB).toContainText(copy('reason.conflicting-replacements'))
   await expect(scenarioB).not.toContainText(
     copy('reason.unsupported-combination')
   )
@@ -529,13 +553,92 @@ const desktop = async (page) => {
   })
   evidence.rowOffsets.co2 = await checkAlignment(page)
   await checkIcons(page, 'co2')
-  await metric(page, 'top', 'water').click()
-  for (const panel of [current(page), recommended(page)])
-    await expect(panel).toContainText(copy('reason.unsupported-water'))
-  await expect(recommended(page)).toContainText(copy('measure.solar'))
+  await metric(page, 'top', 'water').focus()
+  await page.keyboard.press('Enter')
+  await checkWaterAmount(current(page), 87.6)
+  await checkWaterAmount(recommended(page), 87.6)
+  await expect(
+    page.getByTestId('renovation-water-resident-control')
+  ).toHaveCount(1)
+  await expect(current(page)).toContainText(
+    buildingCopy('provenance.sources.current_reference_occupancy')
+  )
+  await expect(current(page)).toContainText(
+    buildingCopy('provenance.calculations.annual_water')
+  )
+  await expect(current(page)).not.toContainText(
+    buildingCopy('panels.energy.water.description')
+  )
+  const residentSwitch = page.getByRole('switch', {
+    name: buildingCopy('panels.energy.water.change_resident_count'),
+    exact: true,
+  })
+  await residentSwitch.focus()
+  await page.keyboard.press('Space')
+  const residentInput = page.getByRole('textbox', {
+    name: buildingCopy('panels.energy.water.resident_count'),
+    exact: true,
+  })
+  await residentInput.press('ArrowUp')
+  await checkWaterAmount(current(page), 131.4)
+  await checkWaterAmount(recommended(page), 131.4)
+  await expect(current(page)).toContainText(
+    buildingCopy('provenance.sources.user_resident_count')
+  )
+  await expect(current(page)).toContainText(
+    buildingCopy('provenance.calculations.annual_water')
+  )
+  await expect(current(page)).toContainText(copy('reason.unsupported-water'))
+  await expect(recommended(page)).toContainText(copy('limitations.model'))
+  await expect(recommended(page)).toContainText(
+    copy('limitations.cost').split('. ').at(-1)
+  )
+
   expect(await scenarioB.innerText()).toBe(prior)
+
+  await metric(page, 'bottom', 'water').focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('renovation-bottom-controls')).toContainText(
+    copy('reason.unsupported-water')
+  )
+  await expect(page.getByTestId('renovation-bottom-controls')).toContainText(
+    buildingCopy('provenance.sources.user_resident_count')
+  )
+  await expect(page.getByTestId('renovation-bottom-controls')).toContainText(
+    buildingCopy('provenance.calculations.annual_water')
+  )
+  await expect(
+    page.getByTestId('renovation-bottom-controls')
+  ).not.toContainText(buildingCopy('panels.energy.water.description'))
+  for (const side of ['a', 'b']) {
+    await checkWaterAmount(scenario(page, side), 131.4)
+    await expect(scenario(page, side)).not.toHaveAttribute('data-calculation')
+    await expect(scenario(page, side)).not.toContainText(
+      copy('comparison.change.unchanged').replace(
+        '{percent}',
+        formattedPercent(0)
+      )
+    )
+  }
+  await select(page, 'a', ['aahp'])
+  await checkWaterAmount(scenario(page, 'a'), 131.4)
+  await checkWaterAmount(scenario(page, 'b'), 131.4)
+  await screenshot(page, 'desktop-water-results', table(current(page)))
+
+  await metric(page, 'top', 'energy').click()
+  await expect(
+    page.getByTestId('renovation-bottom-controls').getByRole('textbox', {
+      name: buildingCopy('panels.energy.water.resident_count'),
+      exact: true,
+    })
+  ).toHaveValue('3')
+  await metric(page, 'bottom', 'energy').click()
+  await expect(scenario(page, 'a')).toContainText(copy('measure.aahp'))
+  await expect(scenario(page, 'b')).toContainText(copy('measure.awhp'))
+  await expect(scenario(page, 'b')).toContainText(copy('measure.windows'))
+  await expect(recommended(page)).toContainText(copy('measure.solar'))
   record(
-    'complete fixture, stable overall package, keyboard area help and independent comparison'
+    'complete fixture, stable overall package, Water parity/editor, keyboard controls and independent comparison'
   )
 }
 
@@ -567,6 +670,10 @@ const narrowDesktop = async (page) => {
     await metric(page, 'top', category).click()
     evidence.narrow.rowOffsets[category] = await checkAlignment(page)
   }
+  await metric(page, 'top', 'water').click()
+  await checkWaterAmount(current(page), 87.6)
+  await checkWaterAmount(recommended(page), 87.6)
+  evidence.narrow.rowOffsets.water = await checkWaterAlignment(page)
   await metric(page, 'top', 'energy').click()
   await checkNoOverflow(page)
   await screenshot(page, 'narrow-desktop-upper-pair', table(current(page)))
@@ -615,6 +722,20 @@ const mobile = async (page) => {
   await screenshot(page, 'mobile-current', table(current(page)))
   await screenshot(page, 'mobile-recommendation', table(recommended(page)))
   await screenshot(page, 'mobile-scenario-comparison', scenario(page, 'a'))
+
+  await metric(page, 'top', 'water').focus()
+  await page.keyboard.press('Enter')
+  await checkWaterAmount(current(page), 87.6)
+  await checkWaterAmount(recommended(page), 87.6)
+  await metric(page, 'bottom', 'water').focus()
+  await page.keyboard.press('Enter')
+  await checkWaterAmount(scenario(page, 'a'), 87.6)
+  await checkWaterAmount(scenario(page, 'b'), 87.6)
+  await checkNoOverflow(page)
+  await screenshot(page, 'mobile-water-current', table(current(page)))
+  await screenshot(page, 'mobile-water-comparison', scenario(page, 'a'))
+  await metric(page, 'top', 'energy').click()
+  await metric(page, 'bottom', 'energy').click()
 
   await page.setViewportSize({ width: 320, height: 780 })
   await checkNoOverflow(page)
@@ -677,6 +798,47 @@ const mobile = async (page) => {
     )
   }
   await screenshot(page, 'mobile-missing-area', table(recommended(page)))
+  await metric(page, 'top', 'water').click()
+  await expect(current(page)).toContainText(
+    buildingCopy('missing_reason.causes.water-default')
+  )
+  await page
+    .getByRole('switch', {
+      name: buildingCopy('panels.energy.water.change_resident_count'),
+      exact: true,
+    })
+    .click()
+  await page
+    .getByRole('textbox', {
+      name: buildingCopy('panels.energy.water.resident_count'),
+      exact: true,
+    })
+    .fill('3')
+  await checkWaterAmount(current(page), 131.4)
+  await checkWaterAmount(recommended(page), 131.4)
+  await checkNoOverflow(page)
+  await page
+    .getByRole('button', {
+      name: buildingCopy('provenance.view.open'),
+      exact: true,
+    })
+    .click()
+  const overviewWaterMissing = page.locator(
+    '[data-missing-item-id="energyConsumption.water"]'
+  )
+  await expect(overviewWaterMissing).toContainText(
+    buildingCopy('provenance.view.overview_water')
+  )
+  await expect(overviewWaterMissing).toContainText(
+    buildingCopy('missing_reason.causes.water-default')
+  )
+  await page
+    .getByRole('button', {
+      name: buildingCopy('provenance.view.close'),
+      exact: true,
+    })
+    .click()
+  await checkWaterAmount(current(page), 131.4)
 
   await selectFixture(page, {
     construction_year: 2015,
@@ -730,7 +892,9 @@ const mobile = async (page) => {
     })
     await expect(scenario(page, side)).toContainText(reason)
   }
-  record('320px normalized rows, complete floor-area disclosure and numerical reason fit')
+  record(
+    '320px normalized rows, complete floor-area disclosure and numerical reason fit'
+  )
 
   await selectFixture(page, {
     main_purpose: '99',
@@ -740,9 +904,15 @@ const mobile = async (page) => {
   await expect(recommended(page)).not.toContainText(copy('measure.solar'))
   await expect(tab.getByTestId('renovation-consumption-values')).toHaveCount(0)
   await metric(page, 'top', 'water').click()
-  await expect(current(page)).toContainText(copy('reason.unsupported-water'))
+  await checkWaterAmount(current(page), 87.6)
+  await expect(
+    recommended(page).getByTestId('renovation-consumption-values')
+  ).toHaveCount(0)
+  await metric(page, 'bottom', 'water').click()
+  await checkWaterAmount(scenario(page, 'a'), 87.6)
+  await checkWaterAmount(scenario(page, 'b'), 87.6)
   await checkNoOverflow(page)
-  record('normalized-only and unavailable in-memory fixtures')
+  record('normalized-only, unavailable model and available Water fixtures')
 }
 
 const projects = [

@@ -13,6 +13,7 @@ import { AppThemeProvider } from '#/common/style/theme'
 import en from '@i18n/energiakartta/en.json'
 import fi from '@i18n/energiakartta/fi.json'
 import type { EnergymapSelectedBuilding } from 'applets/energy/common/types'
+import { createEnergymapBuildingInfoPresentation } from 'applets/energy/common/buildingInfo'
 import { resolveRenovationInputs } from 'applets/energy/common/renovation/input'
 import {
   recommendRenovations,
@@ -42,6 +43,10 @@ jest.mock(
     }),
   })
 )
+
+jest.mock('#/common/navigation/navigation', () => ({
+  useAppParams: () => ({ locale: 'en' }),
+}))
 
 export const building = (properties = {}): EnergymapSelectedBuilding => ({
   id: 'b',
@@ -94,13 +99,29 @@ const Harness = ({
   locale?: string
 }) => {
   const controller = useRenovationController(identity)
+  const { panels, missingData } = createEnergymapBuildingInfoPresentation({
+    selectedBuilding: selected ?? null,
+    locale,
+  })
+  const waterMetric = panels
+    ?.find((panel) => panel.id === 'energyConsumption')
+    ?.sections.find((section) => section.id === 'estimatedConsumption')
+    ?.consumptionControls?.primaryMetrics.find(
+      (metric) => metric.id === 'water'
+    )
+  const waterMissingReason = missingData?.items.find(
+    (item) => item.id === 'energyConsumption.water'
+  )?.evidence
   return hidden ? null : (
     <RenovationTab
       input={resolveRenovationInputs({ selectedBuilding: selected })}
       readState="public"
+      identity={identity}
       locale={locale}
       controller={controller}
       forceMobileLayout={mobile}
+      waterMetric={waterMetric}
+      waterMissingReason={waterMissingReason}
     />
   )
 }
@@ -111,6 +132,12 @@ const upperTable = (side: HTMLElement) =>
 const clickMetric = (name: string) =>
   fireEvent.click(
     within(top()).getByRole('button', { name: `Display metric: ${name}` })
+  )
+const clickComparisonMetric = (name: string) =>
+  fireEvent.click(
+    within(bottom()).getByRole('button', {
+      name: `Comparison metric: ${name}`,
+    })
   )
 const expectRows = (
   side: HTMLElement,
@@ -131,6 +158,16 @@ const expectRows = (
     expect(within(row).getByText(symbol)).toBeInTheDocument()
     expect(within(row).getByText(`${symbol} / ${basis}`)).toBeInTheDocument()
   }
+}
+const expectWaterRow = (side: HTMLElement, amount: string | RegExp) => {
+  const rows = upperTable(side).querySelectorAll<HTMLElement>(
+    '[data-metric-value-id]'
+  )
+  expect(rows).toHaveLength(1)
+  expect(rows[0]).toHaveAttribute('data-metric-value-id', 'annualTotal')
+  expect(within(rows[0]).getByText(amount)).toBeInTheDocument()
+  expect(within(rows[0]).getByText('m³/year')).toBeInTheDocument()
+  expect(within(rows[0]).getByText('Consumption / year')).toBeInTheDocument()
 }
 const bottom = () => screen.getByTestId('renovation-bottom-controls')
 const a = () => screen.getByTestId('renovation-scenario-a')
@@ -186,8 +223,11 @@ it('uses real model values, independent metrics/components and complete scenario
   expect(
     within(top()).getByRole('button', { name: 'Display metric: Water' })
   ).toHaveAttribute('aria-pressed', 'true')
-  expect(screen.getByTestId('renovation-recommendation')).toHaveTextContent(
-    'Water-saving effects are unavailable'
+  expectWaterRow(top(), '87,6')
+  expectWaterRow(recommendation(), '87,6')
+  expect(top()).toHaveTextContent('Energy Map area-based occupancy reference')
+  expect(recommendation()).toHaveTextContent(
+    'Occupancy water estimates do not establish renovation savings.'
   )
   expect(a().textContent).toBe(before.a)
   expect(b().textContent).toBe(before.b)
@@ -221,6 +261,161 @@ it('uses real model values, independent metrics/components and complete scenario
   ).toHaveAttribute('aria-pressed', 'true')
   expect(screen.getByTestId('renovation-recommendation')).toHaveTextContent(
     'Water heating is not modeled separately'
+  )
+})
+
+it('uses one resident assumption for current, recommended, A and B Water while preserving scenario selections', async () => {
+  render(
+    <Provider>
+      <Harness />
+    </Provider>
+  )
+  await screen.findByTestId('renovation-tab')
+
+  clickMetric('Water')
+  expectWaterRow(top(), '87,6')
+  expectWaterRow(recommendation(), '87,6')
+  expect(top()).toHaveTextContent('Energy Map area-based occupancy reference')
+  expect(top()).toHaveTextContent(
+    'Multiplies the selected resident count by 43.8 m³/person/year'
+  )
+  expect(top()).toHaveTextContent(
+    'Resident-based water estimates do not establish renovation savings'
+  )
+  expect(recommendation()).toHaveTextContent(
+    'For the modeled Energy, Cost and CO₂ results and the recommendation ranking'
+  )
+  expect(
+    screen.getAllByTestId('renovation-water-resident-control')
+  ).toHaveLength(1)
+
+  fireEvent.click(
+    screen.getByRole('switch', { name: 'Change number of residents' })
+  )
+  const residentInput = screen.getByRole('textbox', {
+    name: 'Estimated number of residents',
+  })
+  fireEvent.change(residentInput, { target: { value: '3' } })
+  expectWaterRow(top(), '131,4')
+  expectWaterRow(recommendation(), '131,4')
+  expect(top()).toHaveTextContent('Resident count selected by the user')
+
+  clickComparisonMetric('Water')
+  expectWaterRow(a(), '131,4')
+  expectWaterRow(b(), '131,4')
+  expect(bottom()).toHaveTextContent('Resident count selected by the user')
+  expect(bottom()).toHaveTextContent(
+    'Multiplies the selected resident count by 43.8 m³/person/year'
+  )
+  expect(bottom()).not.toHaveTextContent(
+    'The number of residents is estimated from the building area'
+  )
+  expect(bottom()).toHaveTextContent(
+    'Resident-based water estimates do not establish renovation savings'
+  )
+  expect(a()).not.toHaveAttribute('data-calculation')
+  expect(b()).not.toHaveAttribute('data-calculation')
+  expect(a()).not.toHaveTextContent(/Derived estimate|no change from/)
+  expect(b()).not.toHaveTextContent(/Derived estimate|no change from/)
+
+  await select('A', ['Ground-source heat pump (GSHP)'])
+  await select('B', ['Air-to-water heat pump (AWHP)', 'Windows + doors'])
+  expectWaterRow(a(), '131,4')
+  expectWaterRow(b(), '131,4')
+
+  clickMetric('Energy use')
+  expect(
+    within(bottom()).getByRole('textbox', {
+      name: 'Estimated number of residents',
+    })
+  ).toHaveValue('3')
+  clickComparisonMetric('Energy use')
+  expect(a()).toHaveTextContent('Ground-source heat pump (GSHP)')
+  expect(b()).toHaveTextContent('Air-to-water heat pump (AWHP)')
+  expect(b()).toHaveTextContent('Windows + doors')
+})
+
+it('shows Water input reasons, allows an eligible manual count, and normalizes commits', async () => {
+  render(
+    <Provider>
+      <Harness selected={building({ floor_area: null })} />
+    </Provider>
+  )
+  await screen.findByTestId('renovation-tab')
+  clickMetric('Water')
+
+  expect(top()).toHaveTextContent(
+    'The Energy Map Water estimate needs a resident estimate derived from positive Ryhti floor area'
+  )
+  expect(
+    screen.queryByRole('textbox', { name: 'Estimated number of residents' })
+  ).toBeNull()
+  fireEvent.click(
+    screen.getByRole('switch', { name: 'Change number of residents' })
+  )
+  const residentInput = screen.getByRole('textbox', {
+    name: 'Estimated number of residents',
+  })
+  expect(residentInput).toHaveValue('')
+  expect(top()).toHaveTextContent('The entered resident count is empty')
+
+  fireEvent.change(residentInput, { target: { value: '3.5' } })
+  expect(top()).toHaveTextContent(
+    'The entered resident count is not a finite whole number'
+  )
+  fireEvent.blur(residentInput)
+  expect(residentInput).toHaveValue('')
+
+  fireEvent.change(residentInput, { target: { value: '10001' } })
+  expect(top()).toHaveTextContent('outside 1–10,000')
+  fireEvent.blur(residentInput)
+  expect(residentInput).toHaveValue('10000')
+  expectWaterRow(top(), /438\s000/)
+  expectWaterRow(recommendation(), /438\s000/)
+})
+
+it('keeps current and comparison Water available without a modeled winner', async () => {
+  render(
+    <Provider>
+      <Harness selected={building({ main_purpose: '99' })} />
+    </Provider>
+  )
+  await screen.findByTestId('renovation-tab')
+  clickMetric('Water')
+
+  expectWaterRow(top(), '87,6')
+  expect(recommendation()).toHaveTextContent(
+    'An overall modeled recommendation is unavailable'
+  )
+  expect(
+    within(recommendation()).queryByTestId('renovation-consumption-values')
+  ).toBeNull()
+  clickComparisonMetric('Water')
+  expectWaterRow(a(), '87,6')
+  expectWaterRow(b(), '87,6')
+})
+
+it('uses the original Water reason when an invalid floor area has no resident editor', async () => {
+  render(
+    <Provider>
+      <Harness
+        selected={building({ floor_area: 'invalid', main_purpose: '99' })}
+      />
+    </Provider>
+  )
+  await screen.findByTestId('renovation-tab')
+  clickMetric('Water')
+
+  expect(screen.queryByTestId('renovation-water-resident-control')).toBeNull()
+  expect(top()).toHaveTextContent('Energy Map area-based occupancy reference')
+  expect(top()).toHaveTextContent(
+    'Multiplies the selected resident count by 43.8 m³/person/year'
+  )
+  expect(top()).not.toHaveTextContent(
+    'The number of residents is estimated from the building area'
+  )
+  expect(top()).toHaveTextContent(
+    'The Energy Map Water estimate needs a resident estimate derived from positive Ryhti floor area'
   )
 })
 
@@ -263,17 +458,16 @@ it('retains unsupported combinations and composable highlights; baseline and the
   expect(a()).toHaveTextContent('kWh / all')
   expect(a()).not.toHaveTextContent('no exact reference row')
   expect(a()).toHaveTextContent('less than the unchanged baseline')
-  await select('A', [
-    'Air-to-water heat pump (AWHP)',
-    'Windows + doors',
-  ])
+  await select('A', ['Air-to-water heat pump (AWHP)', 'Windows + doors'])
   expect(a()).toHaveTextContent('Select only one replacement heating system')
   expect(a()).not.toHaveTextContent('Individual savings are not added')
   expect(a()).toHaveTextContent('Windows + doors')
   await select('A', ['Air-to-water heat pump (AWHP)'])
   expect(a()).toHaveAttribute('data-calculation', 'estimate')
   expect(a()).toHaveTextContent('Derived estimate')
-  expect(a()).not.toHaveTextContent('Select only one replacement heating system')
+  expect(a()).not.toHaveTextContent(
+    'Select only one replacement heating system'
+  )
 }, 15000)
 
 it('keeps a failed composed selection without presenting it as an estimate', async () => {
@@ -306,11 +500,11 @@ it('keeps a failed composed selection without presenting it as an estimate', asy
     'Windows + doors',
   ])
     expect(a()).toHaveTextContent(label)
-  expect(a()).toHaveTextContent('A finite valid result could not be calculated.')
+  expect(a()).toHaveTextContent(
+    'A finite valid result could not be calculated.'
+  )
   expect(a()).not.toHaveTextContent('Derived estimate')
-  expect(
-    within(a()).queryByTestId('renovation-consumption-values')
-  ).toBeNull()
+  expect(within(a()).queryByTestId('renovation-consumption-values')).toBeNull()
 }, 15000)
 
 it('moves one scenario from exact to estimated without changing the other scenario', async () => {
@@ -532,12 +726,8 @@ it('projects a stable whole-building package through every available display met
   expectSolar()
   clickMetric('Water')
   expectSolar()
-  expect(recommendation()).toHaveTextContent(
-    'Water-saving effects are unavailable'
-  )
-  expect(
-    within(recommendation()).queryByTestId('renovation-consumption-values')
-  ).toBeNull()
+  expectWaterRow(top(), '87,6')
+  expectWaterRow(recommendation(), '87,6')
   clickMetric('Energy use')
   expect(
     within(top()).getByRole('button', { name: 'Electricity' })
@@ -555,12 +745,12 @@ it('projects a stable whole-building package through every available display met
 
 it('shows the localized message when usable evidence yields no positive overall score', async () => {
   const lookup = reference.lookupReference
-  const rows = jest.spyOn(reference, 'lookupReference').mockImplementation(
-    (tuple) => {
+  const rows = jest
+    .spyOn(reference, 'lookupReference')
+    .mockImplementation((tuple) => {
       const row = lookup(tuple)
       return row && { ...row, heat: 0, elec: 100, total: 100 }
-    }
-  )
+    })
   try {
     render(
       <Provider locale="fi">
@@ -643,7 +833,11 @@ it('retains selections across the existing editor route unmount and drops them o
   const Route = ({ editing = false }: { editing?: boolean }) => (
     <Provider>
       <RenovationStateProvider>
-        {editing ? <p>Existing editor route</p> : <Harness />}
+        {editing ? (
+          <p>Existing editor route</p>
+        ) : (
+          <Harness identity={`${mockOwner}/b`} />
+        )}
       </RenovationStateProvider>
     </Provider>
   )
@@ -652,6 +846,14 @@ it('retains selections across the existing editor route unmount and drops them o
   fireEvent.click(
     within(top()).getByRole('button', { name: 'Display metric: Water' })
   )
+  fireEvent.click(
+    screen.getByRole('switch', { name: 'Change number of residents' })
+  )
+  fireEvent.change(
+    screen.getByRole('textbox', { name: 'Estimated number of residents' }),
+    { target: { value: '3' } }
+  )
+  expectWaterRow(top(), '131,4')
   await select('B', ['Air-to-air heat pump (AAHP)'])
   view.rerender(<Route editing />)
   view.rerender(<Route />)
@@ -659,6 +861,10 @@ it('retains selections across the existing editor route unmount and drops them o
     within(top()).getByRole('button', { name: 'Display metric: Water' })
   ).toHaveAttribute('aria-pressed', 'true')
   expect(b()).toHaveTextContent('Air-to-air heat pump (AAHP)')
+  expectWaterRow(top(), '87,6')
+  expect(
+    screen.getByRole('switch', { name: 'Change number of residents' })
+  ).not.toBeChecked()
   mockOwner = 'owner-2'
   view.rerender(<Route />)
   expect(b()).toHaveTextContent('Unchanged baseline')
@@ -667,7 +873,43 @@ it('retains selections across the existing editor route unmount and drops them o
       name: 'Display metric: Energy use',
     })
   ).toHaveAttribute('aria-pressed', 'true')
+  fireEvent.click(
+    within(top()).getByRole('button', { name: 'Display metric: Water' })
+  )
+  expectWaterRow(top(), '87,6')
   mockOwner = 'owner-1'
+})
+
+it('resets the resident override when the building identity changes', async () => {
+  const view = render(
+    <Provider>
+      <Harness identity="owner/building-a" />
+    </Provider>
+  )
+  await screen.findByTestId('renovation-tab')
+  clickMetric('Water')
+  fireEvent.click(
+    screen.getByRole('switch', { name: 'Change number of residents' })
+  )
+  fireEvent.change(
+    screen.getByRole('textbox', { name: 'Estimated number of residents' }),
+    { target: { value: '3' } }
+  )
+  expectWaterRow(top(), '131,4')
+
+  view.rerender(
+    <Provider>
+      <Harness
+        identity="owner/building-b"
+        selected={building({ building_key: 'building-b' })}
+      />
+    </Provider>
+  )
+  clickMetric('Water')
+  await waitFor(() => expectWaterRow(top(), '87,6'))
+  expect(
+    screen.getByRole('switch', { name: 'Change number of residents' })
+  ).not.toBeChecked()
 })
 
 it('labels an effective personal floor-area override instead of implying an official registry value', async () => {

@@ -1,11 +1,33 @@
 import { useIsMobile } from '#/common/hooks/ui/useIsMobile'
 import { BUILDING_INFO_MOBILE_PADDING_X } from 'applets/energy/common/layoutConstants'
 import { ButtonBase } from '#/components/common/Button'
-import type { ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react'
 import { useTranslate } from '@tolgee/react'
 import { Box } from '#/common/style/theme'
 import TText from '#/components/common/TText'
 import DropDownMultiSelect from '#/components/common/DropDownMultiSelect'
+import { NumberInputField } from '#/components/common/NumberInputField'
+import SquishedSwitchWithLabel from '#/components/common/SquishedSwitchWithLabel'
+import type { EnergymapBuildingInfoPrimaryMetric } from 'applets/energy/common/buildingInfo'
+import {
+  getEnergymapEffectiveWaterProjection,
+  type EnergymapEffectiveWaterProjection,
+} from 'applets/energy/common/buildingInfoProvenance'
+import {
+  projectBuildingInfoMissingReason,
+  type BuildingInfoMissingReason,
+} from 'applets/energy/common/buildingInfoMissingData'
+import {
+  getValidManualResidentCount,
+  normalizeResidentCountOnCommit,
+} from 'applets/energy/common/waterResidentCount'
 import {
   compareRenovations,
   evaluateScenario,
@@ -32,7 +54,10 @@ import {
   RenovationConsumptionResult,
   RenovationLimitations,
   RenovationReasons,
+  RenovationWaterConsumptionResult,
+  type RenovationWaterResult,
 } from './RenovationResults'
+import { BuildingInfoText } from '../BuildingInfoText'
 
 const textSx = {
   fontSize: '0.6875rem',
@@ -165,6 +190,147 @@ const RecommendationMeasures = ({
   </Box>
 )
 
+const RenovationWaterResidentControl = ({
+  projection,
+  isOverrideEnabled,
+  manualResidentCount,
+  manualResidentCountRawValue,
+  onOverrideEnabledChange,
+  onManualResidentCountRawValueChange,
+}: {
+  projection: EnergymapEffectiveWaterProjection
+  isOverrideEnabled: boolean
+  manualResidentCount: number | null
+  manualResidentCountRawValue: string
+  onOverrideEnabledChange: (enabled: boolean) => void
+  onManualResidentCountRawValueChange: (rawValue: string) => void
+}) => {
+  const control = projection.residentCountControl
+  const residentLabelId = `renovation-water-resident-${useId()}`
+
+  return (
+    <Box
+      data-testid="renovation-water-resident-control"
+      data-provenance-id={control.provenance?.id}
+      data-provenance-input-ids={control.provenance?.inputIds?.join(' ')}
+      data-source-properties={control.sourceProperties?.join(' ')}
+      sx={{
+        mt: '1.5rem',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'stretch',
+        gap: '0.625rem',
+      }}
+    >
+      {(isOverrideEnabled || control.defaultValue != null) && (
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: 'minmax(0, 1fr) 4.75rem',
+            columnGap: isOverrideEnabled ? '1.75rem' : '0.75rem',
+            alignItems: 'center',
+            width: '100%',
+            minHeight: '1.5rem',
+          }}
+        >
+          <Box id={residentLabelId} sx={{ ...textSx, color: '#111' }}>
+            <BuildingInfoText text={control.label} />
+          </Box>
+          <Box
+            sx={{
+              width: '4.75rem',
+              minWidth: '4.75rem',
+              display: 'flex',
+              justifyContent: 'flex-end',
+              alignItems: 'center',
+            }}
+          >
+            {isOverrideEnabled ? (
+              <NumberInputField
+                applyNegativeMargins
+                size="small"
+                value={manualResidentCount ?? control.defaultValue}
+                minValue={control.minValue}
+                maxValue={control.maxValue}
+                incrementStepValue={1}
+                format={{ maximumFractionDigits: 0 }}
+                rawValue={manualResidentCountRawValue}
+                containerSx={{ width: '4.75rem' }}
+                formControlSx={{ width: '100%' }}
+                inputSx={{
+                  '& [data-slot="number-input-input"]': { px: '0.5rem' },
+                }}
+                inputSlotProps={{
+                  inputMode: 'numeric',
+                  'aria-labelledby': residentLabelId,
+                }}
+                onRawValueChange={onManualResidentCountRawValueChange}
+                onRawValueCommitted={(rawValue) =>
+                  onManualResidentCountRawValueChange(
+                    String(
+                      normalizeResidentCountOnCommit({
+                        rawValue,
+                        defaultValue: control.defaultValue,
+                        minValue: control.minValue,
+                        maxValue: control.maxValue,
+                      }) ?? ''
+                    )
+                  )
+                }
+                onValueChange={(value) =>
+                  onManualResidentCountRawValueChange(
+                    value == null ? '' : String(value)
+                  )
+                }
+              />
+            ) : (
+              <Box sx={{ ...textSx, fontWeight: 700, textAlign: 'right' }}>
+                {control.defaultValue}
+              </Box>
+            )}
+          </Box>
+        </Box>
+      )}
+      <SquishedSwitchWithLabel
+        checked={isOverrideEnabled}
+        sx={{ width: 'fit-content', maxWidth: '100%' }}
+        labelSx={{ ...textSx, ml: '0.625rem', color: '#111' }}
+        onChange={(_event, checked) => onOverrideEnabledChange(checked)}
+      >
+        <BuildingInfoText text={control.toggleLabel} />
+      </SquishedSwitchWithLabel>
+      <Box
+        component="ul"
+        data-testid="renovation-water-basis"
+        sx={{ ...textSx, my: 0, pl: '1rem', color: '#555' }}
+      >
+        <li>
+          <TText
+            ns="energiakartta"
+            keyName={`sidebar.building_info.provenance.sources.${
+              isOverrideEnabled
+                ? 'user_resident_count'
+                : 'current_reference_occupancy'
+            }`}
+          />
+        </li>
+        <li>
+          <TText
+            ns="energiakartta"
+            keyName="sidebar.building_info.provenance.sources.current_reference_water"
+          />
+        </li>
+        <li>
+          <TText
+            ns="energiakartta"
+            keyName="sidebar.building_info.provenance.calculations.annual_water"
+          />
+        </li>
+      </Box>
+    </Box>
+  )
+}
+
 const RankingDisclosure = ({
   evidence,
 }: {
@@ -217,16 +383,22 @@ const RenovationTab = ({
   input,
   readState,
   controller,
+  identity,
   locale,
   forceMobileLayout,
+  waterMetric,
+  waterMissingReason,
   buildingInformation,
   detailsFooter,
 }: {
   input: InputResolution
   readState: RenovationReadState
   controller: RenovationController
+  identity: string
   locale: string
   forceMobileLayout: boolean
+  waterMetric?: EnergymapBuildingInfoPrimaryMetric
+  waterMissingReason?: BuildingInfoMissingReason
   buildingInformation?: ReactNode
   detailsFooter?: ReactNode
 }) => {
@@ -252,6 +424,119 @@ const RenovationTab = ({
     a: selections.a,
     b: selections.b,
   })
+  const waterControl = waterMetric?.residentCountControl
+  const createWaterEditorState = useCallback(
+    () => ({
+      identity,
+      isOverrideEnabled: false,
+      manualResidentCountRawValue: String(waterControl?.defaultValue ?? ''),
+    }),
+    [identity, waterControl?.defaultValue]
+  )
+  const [storedWaterEditorState, setWaterEditorState] = useState(
+    createWaterEditorState
+  )
+  const waterEditorState =
+    storedWaterEditorState.identity === identity
+      ? storedWaterEditorState
+      : createWaterEditorState()
+  useEffect(() => {
+    if (storedWaterEditorState.identity !== identity) {
+      setWaterEditorState(createWaterEditorState())
+    }
+  }, [createWaterEditorState, identity, storedWaterEditorState.identity])
+  const manualResidentCount =
+    waterControl == null
+      ? null
+      : getValidManualResidentCount({
+          rawValue: waterEditorState.manualResidentCountRawValue,
+          minValue: waterControl.minValue,
+          maxValue: waterControl.maxValue,
+        })
+  const waterProjection = useMemo(
+    () =>
+      waterControl == null
+        ? undefined
+        : getEnergymapEffectiveWaterProjection({
+            value: waterMetric?.value,
+            residentCountControl: waterControl,
+            isOverrideEnabled: waterEditorState.isOverrideEnabled,
+            manualResidentCount,
+            manualResidentCountRawValue:
+              waterEditorState.manualResidentCountRawValue,
+          }),
+    [
+      manualResidentCount,
+      waterControl,
+      waterEditorState.isOverrideEnabled,
+      waterEditorState.manualResidentCountRawValue,
+      waterMetric?.value,
+    ]
+  )
+  const waterResult: RenovationWaterResult = useMemo(() => {
+    if (waterProjection?.calculationResult.status === 'complete') {
+      return {
+        status: 'available',
+        amount: waterProjection.calculationResult.cubicMetersPerYear,
+        value: waterProjection.value,
+      }
+    }
+
+    const reason = waterProjection?.missingReason ?? waterMissingReason
+    return {
+      status: 'unavailable',
+      reason:
+        reason == null
+          ? (waterMetric?.unavailableNote?.text ?? {
+              type: 'translation',
+              keyName: 'sidebar.building_info.panels.energy.unsupported.water',
+            })
+          : projectBuildingInfoMissingReason(reason),
+    }
+  }, [waterMetric?.unavailableNote?.text, waterMissingReason, waterProjection])
+  const topShowsWater = selections.topMetric.metric === 'water'
+  const bottomShowsWater = selections.bottomMetric.metric === 'water'
+  const waterResidentSourceKey = waterEditorState.isOverrideEnabled
+    ? 'user_resident_count'
+    : 'current_reference_occupancy'
+  const waterExplanation = (
+    <>
+      <TText
+        ns="energiakartta"
+        keyName={`sidebar.building_info.provenance.sources.${waterResidentSourceKey}`}
+      />{' '}
+      <TText
+        ns="energiakartta"
+        keyName="sidebar.building_info.provenance.calculations.annual_water"
+      />{' '}
+      <TText ns="energiakartta" keyName={key('reason.unsupported-water')} />
+    </>
+  )
+  const waterResidentControl = waterProjection && (
+    <RenovationWaterResidentControl
+      projection={waterProjection}
+      isOverrideEnabled={waterEditorState.isOverrideEnabled}
+      manualResidentCount={manualResidentCount}
+      manualResidentCountRawValue={waterEditorState.manualResidentCountRawValue}
+      onOverrideEnabledChange={(isOverrideEnabled) =>
+        setWaterEditorState({
+          identity,
+          isOverrideEnabled,
+          manualResidentCountRawValue: String(
+            isOverrideEnabled ? (waterControl?.defaultValue ?? '') : ''
+          ),
+        })
+      }
+      onManualResidentCountRawValueChange={(manualResidentCountRawValue) =>
+        setWaterEditorState((current) => ({
+          ...(current.identity === identity
+            ? current
+            : createWaterEditorState()),
+          manualResidentCountRawValue,
+        }))
+      }
+    />
+  )
   const isMobile = useIsMobile()
   const stacked = forceMobileLayout || isMobile
   const panelSx = {
@@ -292,6 +577,41 @@ const RenovationTab = ({
     label: t(MEASURE_KEYS[value]),
     ariaLabel: t(MEASURE_KEYS[value]),
   }))
+  const readStateDetails = (
+    <Box sx={{ ...textSx, mt: '2rem' }} data-testid="renovation-read-state">
+      <TText ns="energiakartta" keyName={key(`read.${readState}`)} />
+    </Box>
+  )
+  const recommendationDetails = (
+    <>
+      {recommendation.status !== 'recommended' && (
+        <Box component="p" sx={textSx}>
+          <TText
+            ns="energiakartta"
+            keyName={key(
+              recommendation.status === 'unavailable'
+                ? 'no_winner'
+                : 'ranking.no_positive'
+            )}
+          />
+        </Box>
+      )}
+      {recommendation.reasons.length > 0 && (
+        <RenovationReasons reasons={recommendation.reasons} />
+      )}
+      <RecommendationMeasures
+        group="renovation"
+        measures={measures.filter((measure) => measure === 'windows')}
+      />
+      <RecommendationMeasures
+        group="energy"
+        measures={measures.filter((measure) => measure !== 'windows')}
+      />
+      <RenovationLimitations provenance={current.provenance} locale={locale}>
+        <RankingDisclosure evidence={recommendation.evidence} />
+      </RenovationLimitations>
+    </>
+  )
   return (
     <Box
       data-testid="renovation-tab"
@@ -330,28 +650,37 @@ const RenovationTab = ({
         >
           <Heading id="current.title" color="#075cff" />
           <Box component="p" sx={{ ...textSx, mt: '2rem' }}>
-            <TText ns="energiakartta" keyName={key('current.description')} />
+            {topShowsWater ? (
+              waterExplanation
+            ) : (
+              <TText ns="energiakartta" keyName={key('current.description')} />
+            )}
           </Box>
           <RenovationMetricControls
             group="top"
             metric={selections.topMetric}
             onChange={(value) => change('topMetric', value)}
           />
+          {topShowsWater && waterResidentControl}
         </Box>
-        <RenovationConsumptionResult
-          normalized={current.result}
-          annual={annual([])}
-          basis={basis}
-          locale={locale}
-          tableSx={tableSx}
-        >
-          <Box
-            sx={{ ...textSx, mt: '2rem' }}
-            data-testid="renovation-read-state"
+        {topShowsWater ? (
+          <RenovationWaterConsumptionResult
+            result={waterResult}
+            tableSx={tableSx}
           >
-            <TText ns="energiakartta" keyName={key(`read.${readState}`)} />
-          </Box>
-        </RenovationConsumptionResult>
+            {readStateDetails}
+          </RenovationWaterConsumptionResult>
+        ) : (
+          <RenovationConsumptionResult
+            normalized={current.result}
+            annual={annual([])}
+            basis={basis}
+            locale={locale}
+            tableSx={tableSx}
+          >
+            {readStateDetails}
+          </RenovationConsumptionResult>
+        )}
       </Box>
       <Box
         component="section"
@@ -385,44 +714,26 @@ const RenovationTab = ({
             />
           </Box>
         </Box>
-        <RenovationConsumptionResult
-          normalized={recommended?.result ?? null}
-          annual={recommended ? annual(measures) : undefined}
-          basis={basis}
-          locale={locale}
-          variant="recommendation"
-          tableSx={tableSx}
-        >
-          {recommendation.status !== 'recommended' && (
-            <Box component="p" sx={textSx}>
-              <TText
-                ns="energiakartta"
-                keyName={key(
-                  recommendation.status === 'unavailable'
-                    ? 'no_winner'
-                    : 'ranking.no_positive'
-                )}
-              />
-            </Box>
-          )}
-          {recommendation.reasons.length > 0 && (
-            <RenovationReasons reasons={recommendation.reasons} />
-          )}
-          <RecommendationMeasures
-            group="renovation"
-            measures={measures.filter((measure) => measure === 'windows')}
-          />
-          <RecommendationMeasures
-            group="energy"
-            measures={measures.filter((measure) => measure !== 'windows')}
-          />
-          <RenovationLimitations
-            provenance={current.provenance}
-            locale={locale}
+        {topShowsWater ? (
+          <RenovationWaterConsumptionResult
+            result={recommended ? waterResult : undefined}
+            variant="recommendation"
+            tableSx={tableSx}
           >
-            <RankingDisclosure evidence={recommendation.evidence} />
-          </RenovationLimitations>
-        </RenovationConsumptionResult>
+            {recommendationDetails}
+          </RenovationWaterConsumptionResult>
+        ) : (
+          <RenovationConsumptionResult
+            normalized={recommended?.result ?? null}
+            annual={recommended ? annual(measures) : undefined}
+            basis={basis}
+            locale={locale}
+            variant="recommendation"
+            tableSx={tableSx}
+          >
+            {recommendationDetails}
+          </RenovationConsumptionResult>
+        )}
       </Box>
       <Box
         component="section"
@@ -477,13 +788,18 @@ const RenovationTab = ({
       >
         <Heading id="comparison.title" color="#a347ff" />
         <Box component="p" sx={{ ...textSx, mt: '2rem' }}>
-          <TText ns="energiakartta" keyName={key('comparison.description')} />
+          {bottomShowsWater ? (
+            waterExplanation
+          ) : (
+            <TText ns="energiakartta" keyName={key('comparison.description')} />
+          )}
         </Box>
         <RenovationMetricControls
           group="bottom"
           metric={selections.bottomMetric}
           onChange={(value) => change('bottomMetric', value)}
         />
+        {bottomShowsWater && !topShowsWater && waterResidentControl}
       </Box>
       <Box
         component="section"
@@ -502,7 +818,9 @@ const RenovationTab = ({
             <Box
               key={id}
               data-testid={`renovation-scenario-${id}`}
-              data-calculation={comparison[id].calculation}
+              data-calculation={
+                bottomShowsWater ? undefined : comparison[id].calculation
+              }
               sx={{
                 pb: '2.5rem',
                 mb: '2.5rem',
@@ -561,12 +879,28 @@ const RenovationTab = ({
                 }}
               >
                 <Box sx={{ minWidth: 0, flex: '1 1 10rem' }}>
-                  <RenovationComparisonOutput
-                    scenario={comparison[id]}
-                    basis={basis}
-                    locale={locale}
-                    label={scenarioLabel}
-                  />
+                  {bottomShowsWater ? (
+                    <RenovationWaterConsumptionResult
+                      result={waterResult}
+                      variant="recommendation"
+                      tableSx={{
+                        mt: 0,
+                        ml: '-1.875rem',
+                        width: 'calc(100% + 1.875rem)',
+                        '& > [data-metric-value-id]': {
+                          width: '100%',
+                          maxWidth: 'none',
+                        },
+                      }}
+                    />
+                  ) : (
+                    <RenovationComparisonOutput
+                      scenario={comparison[id]}
+                      basis={basis}
+                      locale={locale}
+                      label={scenarioLabel}
+                    />
+                  )}
                 </Box>
                 <RenovationBuildingWireframe selection={selections[id]} />
               </Box>

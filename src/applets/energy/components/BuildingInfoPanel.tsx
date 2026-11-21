@@ -85,8 +85,14 @@ import type {
 } from '../common/buildingInfoPanelTopology'
 import { deriveEnergymapBuildingInfoProvenanceSummary } from '../common/buildingInfoProvenanceSummary'
 import { BuildingInfoProvenanceView } from './BuildingInfoProvenanceView'
+import { BuildingInfoText } from './BuildingInfoText'
+import {
+  getValidManualResidentCount,
+  normalizeResidentCountOnCommit,
+} from '../common/waterResidentCount'
 
 export type { BuildingInfoDesktopMode, BuildingInfoTabId }
+export { BuildingInfoText } from './BuildingInfoText'
 export {
   getBuildingInfoModeForTabId,
   getBuildingInfoPanelIds,
@@ -106,6 +112,7 @@ type BuildingInfoTabPagesProps = {
     input: InputResolution
     readState: RenovationReadState
     controller: RenovationController
+    identity: string
   }
   additionalControls?: React.ReactNode
   missingData: EnergymapBuildingInfoMissingData | null
@@ -589,33 +596,6 @@ const getConsumptionControlsStateKey = (
       .map((submetric) => submetric.id)
       .join(','),
   ].join('|')
-
-export const BuildingInfoText = ({
-  text,
-}: {
-  text: EnergymapBuildingInfoText
-}) => {
-  if (text.type === 'plain') {
-    return <>{text.text}</>
-  }
-
-  if (text.type === 'translation') {
-    return (
-      <TText keyName={text.keyName} ns="energiakartta" params={text.params} />
-    )
-  }
-
-  return (
-    <>
-      {text.parts.map((part, index) => (
-        <React.Fragment key={index}>
-          {index > 0 ? text.separator : null}
-          <BuildingInfoText text={part} />
-        </React.Fragment>
-      ))}
-    </>
-  )
-}
 
 const BuildingInfoValueText = ({
   value,
@@ -1530,51 +1510,6 @@ const getAnnualPrimaryMetricValue = (
   label: ENERGY_ANNUAL_TOTAL_LABEL,
   ...value,
 })
-
-const parseResidentCount = (rawValue: string) => {
-  if (rawValue.trim() === '') {
-    return null
-  }
-
-  const value = Number(rawValue)
-  return Number.isFinite(value) && Number.isInteger(value) ? value : null
-}
-
-const normalizeResidentCountOnCommit = ({
-  rawValue,
-  defaultValue,
-  minValue,
-  maxValue,
-}: {
-  rawValue: string
-  defaultValue: number | null
-  minValue: number
-  maxValue: number
-}) => {
-  const value = parseResidentCount(rawValue)
-  if (value == null) {
-    return defaultValue
-  }
-
-  return Math.min(maxValue, Math.max(minValue, value))
-}
-
-const getValidManualResidentCount = ({
-  rawValue,
-  minValue,
-  maxValue,
-}: {
-  rawValue: string
-  minValue: number
-  maxValue: number
-}) => {
-  const value = parseResidentCount(rawValue)
-  if (value == null || value < minValue || value > maxValue) {
-    return null
-  }
-
-  return value
-}
 
 const BuildingInfoWaterResidentControl = ({
   metric,
@@ -3355,6 +3290,12 @@ export const BuildingInfoTabPages = ({
     (section) => section.id === 'estimatedConsumption'
   )
   const energyControls = energySection?.consumptionControls
+  const waterMetric = energyControls?.primaryMetrics.find(
+    (metric) => metric.id === 'water'
+  )
+  const waterMissingReason = missingData?.items.find(
+    (item) => item.id === 'energyConsumption.water'
+  )?.evidence
   const effectiveEnergySelection =
     energySelection ??
     (energyControls == null
@@ -3395,26 +3336,42 @@ export const BuildingInfoTabPages = ({
     language: locale,
   })
   const effectiveMissingData = React.useMemo(() => {
-    if (missingData == null || effectiveWaterProjection == null)
-      return missingData
-    const items = missingData.items.filter(
-      (item) => item.id !== 'energyConsumption.water'
-    )
-    if (effectiveWaterProjection.missingReason != null) {
-      const nextOutputIndex = items.findIndex(
-        (item) =>
-          item.id === 'energyConsumption.cost' ||
-          item.id === 'energyConsumption.co2' ||
-          item.panelId === 'renovationRecommendations'
-      )
-      items.splice(
-        nextOutputIndex < 0 ? items.length : nextOutputIndex,
-        0,
-        createWaterMissingItem(effectiveWaterProjection.missingReason)
-      )
+    if (missingData == null) return null
+
+    let items = missingData.items
+    if (effectiveWaterProjection != null) {
+      items = items.filter((item) => item.id !== 'energyConsumption.water')
+      if (effectiveWaterProjection.missingReason != null) {
+        const nextOutputIndex = items.findIndex(
+          (item) =>
+            item.id === 'energyConsumption.cost' ||
+            item.id === 'energyConsumption.co2' ||
+            item.panelId === 'renovationRecommendations'
+        )
+        items.splice(
+          nextOutputIndex < 0 ? items.length : nextOutputIndex,
+          0,
+          createWaterMissingItem(effectiveWaterProjection.missingReason)
+        )
+      }
     }
+
+    if (activeTabId === 'renovation')
+      items = items.map((item) =>
+        item.id === 'energyConsumption.water'
+          ? {
+              ...item,
+              label: {
+                type: 'translation',
+                keyName:
+                  'sidebar.building_info.provenance.view.overview_water',
+              },
+            }
+          : item
+      )
+
     return { ...missingData, items }
-  }, [effectiveWaterProjection, missingData])
+  }, [activeTabId, effectiveWaterProjection, missingData])
   const handleEffectiveWaterProjectionChange = React.useCallback(
     (projection?: EnergymapEffectiveWaterProjection) => {
       setEffectiveWaterProjection(projection)
@@ -3617,9 +3574,12 @@ export const BuildingInfoTabPages = ({
                   <Box data-testid="building-info-tab-page-renovation">
                     <RenovationTab
                       {...renovation}
+                      key={renovation.identity}
                       detailsFooter={detailsFooter}
                       locale={locale}
                       forceMobileLayout={forceMobileLayout}
+                      waterMetric={waterMetric}
+                      waterMissingReason={waterMissingReason}
                       buildingInformation={
                         buildingPanel && (
                           <BuildingInfoPanelSection

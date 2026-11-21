@@ -1834,6 +1834,7 @@ const BuildingInfoPanelFixtureState = ({
                             selectedBuilding: LIVE_RENOVATION_BUILDING,
                           }),
                           readState: 'public',
+                          identity: 'fixture-owner/live-building',
                           controller: renovationController,
                         }
                       : undefined

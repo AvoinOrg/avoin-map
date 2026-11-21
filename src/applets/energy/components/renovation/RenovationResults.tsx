@@ -5,6 +5,7 @@ import {
 import type { ComponentProps, ReactNode } from 'react'
 import { useTranslate } from '@tolgee/react'
 import { Box, type AppSxProps } from '#/common/style/theme'
+import { useLocaleFormatter } from '#/common/hooks/useLocaleFormatter'
 import TText from '#/components/common/TText'
 import {
   FIELD_KEYS,
@@ -14,6 +15,11 @@ import {
   formatRenovationNumber,
   renovationKey as key,
 } from 'applets/energy/common/renovation/presentation'
+import type {
+  EnergymapBuildingInfoText,
+  EnergymapBuildingInfoValue,
+} from 'applets/energy/common/buildingInfo'
+import { BuildingInfoText } from '../BuildingInfoText'
 import type {
   AreaBasis,
   ComparisonScenario,
@@ -206,6 +212,93 @@ const modeledRow = ({
     ) : undefined,
     helpLabel,
   }
+}
+
+export type RenovationWaterResult =
+  | {
+      status: 'available'
+      amount: number
+      value: EnergymapBuildingInfoValue
+    }
+  | {
+      status: 'unavailable'
+      reason: EnergymapBuildingInfoText
+    }
+
+const waterRow = ({
+  result,
+  formatNumber,
+}: {
+  result: Extract<RenovationWaterResult, { status: 'available' }>
+  formatNumber: (
+    value: number,
+    options?: Intl.NumberFormatOptions
+  ) => string
+}): ComponentProps<typeof EnergyConsumptionValueTable>['rows'][number] => ({
+  id: 'annualTotal',
+  'data-metric-value-id': 'annualTotal',
+  'data-provenance-id': result.value.provenance?.id,
+  'data-provenance-input-ids': result.value.provenance?.inputIds?.join(' '),
+  'data-source-properties': result.value.sourceProperties?.join(' '),
+  metric: 'water',
+  value: (
+    <EnergyConsumptionQuantity
+      amount={formatNumber(result.amount, { maximumFractionDigits: 1 })}
+      unit={
+        <TText
+          ns="energiakartta"
+          keyName={
+            result.value.unitKey ??
+            'sidebar.building_info.units.cubic_meters_per_year'
+          }
+        />
+      }
+    />
+  ),
+  basis: (
+    <TText
+      ns="energiakartta"
+      keyName="sidebar.building_info.panels.energy.metric.annual_total"
+    />
+  ),
+})
+
+export const RenovationWaterConsumptionResult = ({
+  result,
+  variant = 'current',
+  tableSx,
+  children,
+}: {
+  result?: RenovationWaterResult
+  variant?: 'current' | 'recommendation'
+  tableSx?: AppSxProps
+  children?: ReactNode
+}) => {
+  const { formatNumber } = useLocaleFormatter()
+
+  return (
+    <>
+      {result?.status === 'available' && (
+        <EnergyConsumptionValueTable
+          data-testid="renovation-consumption-values"
+          rows={[waterRow({ result, formatNumber })]}
+          variant={variant}
+          sx={tableSx}
+        />
+      )}
+      <Box data-renovation-result-details="">
+        {result?.status === 'unavailable' && (
+          <Box
+            data-testid="renovation-water-unavailable"
+            sx={{ my: '1rem', fontSize: '0.6875rem', lineHeight: '1.125rem' }}
+          >
+            <BuildingInfoText text={result.reason} />
+          </Box>
+        )}
+        {children}
+      </Box>
+    </>
+  )
 }
 
 export const RenovationConsumptionResult = ({
