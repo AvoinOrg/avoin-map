@@ -2,6 +2,11 @@ import assert from 'node:assert/strict'
 import { readFile, stat } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { expect } from '@playwright/test'
+import { startCandidateApp } from './candidate-app.mjs'
+import {
+  installBasemapFixture,
+  startChromeRequestGate,
+} from './chrome-requests.mjs'
 
 export const privateJson = async (path) => {
   assert.equal(
@@ -34,18 +39,178 @@ export const siblings = (document) =>
     ),
   })
 
+export const acquireUtilitiesResources = async ({
+  connectDevChrome,
+  chromium,
+  onUnexpectedDisconnect,
+  signal,
+  detachedCandidate = false,
+  startApp = startCandidateApp,
+  ...options
+}) => {
+  signal?.throwIfAborted()
+  const browser = await connectDevChrome(chromium)
+  let candidateApp
+  let disconnecting = false
+  const disconnectBrowser = () => {
+    disconnecting = true
+    return browser.close()
+  }
+  try {
+    signal?.throwIfAborted()
+    if (onUnexpectedDisconnect)
+      browser.on('disconnected', () => {
+        if (!disconnecting) onUnexpectedDisconnect()
+      })
+    if (detachedCandidate) {
+      candidateApp = await startApp({ signal })
+      signal?.throwIfAborted()
+    }
+    return new UtilitiesResources({
+      ...options,
+      browser,
+      disconnectBrowser,
+      detachedCandidate,
+      appUpstream: candidateApp?.origin ?? 'http://172.17.0.1:6900',
+      closeApp: candidateApp?.close,
+    })
+  } catch (error) {
+    try {
+      await candidateApp?.close()
+    } finally {
+      await disconnectBrowser()
+    }
+    throw error
+  }
+}
+
+export const withDeadline = async (operation, milliseconds) => {
+  let timer
+  try {
+    return await Promise.race([
+      operation,
+      new Promise((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error('Owned resource deadline')),
+          milliseconds
+        )
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+export class OwnedBrowserContexts {
+  contexts = new Set()
+  acquisitions = new Set()
+  closures = new WeakMap()
+  finalizing = false
+  acquisitionFailed = false
+  constructor(browser, teardownTimeout = 15_000) {
+    this.browser = browser
+    this.teardownTimeout = teardownTimeout
+  }
+  context(options) {
+    assert(!this.finalizing, 'Runner is finalizing')
+    const acquisition = Promise.resolve().then(async () => {
+      if (this.finalizing) return null
+      const context = await this.createContext({
+        ...options,
+        serviceWorkers: 'block',
+      })
+      if (!context) return null
+      this.contexts.add(context)
+      if (this.finalizing) await this.closeContext(context)
+      return context
+    })
+    this.acquisitions.add(acquisition)
+    return acquisition.then(
+      (context) => {
+        this.acquisitions.delete(acquisition)
+        assert(context && !this.finalizing, 'Runner is finalizing')
+        return context
+      },
+      (error) => {
+        this.acquisitions.delete(acquisition)
+        this.acquisitionFailed = true
+        throw error
+      }
+    )
+  }
+  createContext = (options) => this.browser.newContext(options)
+  closeContext = (context) => {
+    let closure = this.closures.get(context)
+    if (!closure) {
+      closure = Promise.resolve().then(async () => {
+        await context.close()
+        this.contexts.delete(context)
+      })
+      this.closures.set(context, closure)
+    }
+    return closure
+  }
+  closeContexts = async () => {
+    this.finalizing = true
+    const results = await Promise.allSettled([
+      ...[...this.acquisitions].map((pending) =>
+        withDeadline(pending, this.teardownTimeout)
+      ),
+      ...[...this.contexts].map((context) =>
+        withDeadline(this.closeContext(context), this.teardownTimeout)
+      ),
+    ])
+    assert(
+      !this.acquisitionFailed &&
+        this.contexts.size === 0 &&
+        results.every((result) => result.status === 'fulfilled'),
+      'Owned context closure failed'
+    )
+  }
+}
+
 // Borrow services, own only fresh contexts and a conditionally created incarnation.
 // No broad collection cleanup; unexpected or uncertain effects remain unresolved.
-export class UtilitiesResources {
-  contexts = new Set()
+export class UtilitiesResources extends OwnedBrowserContexts {
   token = null
-  created = null
-  latest = null
-  absent = false
-  uncertain = false
   cleanupPromise = null
-  constructor({ browser, app, api, key, users }) {
-    Object.assign(this, { browser, app, api, key, users })
+  gates = new Set()
+  probes = new WeakMap()
+  get created() {
+    return this.guard.created
+  }
+  get latest() {
+    return this.guard.latest
+  }
+  constructor({
+    browser,
+    disconnectBrowser = () => browser.close(),
+    app,
+    api,
+    key,
+    users,
+    teardownTimeout,
+    guard,
+    appUpstream,
+    closeApp,
+    detachedCandidate = false,
+  }) {
+    super(browser, teardownTimeout)
+    assert(
+      browser && app && api && key && users && guard,
+      'Incomplete utilities resources'
+    )
+    Object.assign(this, {
+      disconnectBrowser,
+      app,
+      api,
+      key,
+      users,
+      guard,
+      appUpstream,
+      closeApp,
+      detachedCandidate,
+    })
     this.path =
       '/energy-data/user/buildings/' +
       encodeURIComponent(key) +
@@ -58,40 +223,83 @@ export class UtilitiesResources {
     token = this.token,
     path = this.path,
   } = {}) => {
-    assert(token, 'No provider token')
-    const response = await fetch(this.api + path, {
-      method,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-        ...headers,
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      credentials: 'omit',
-      cache: 'no-store',
-      redirect: 'error',
-      signal: AbortSignal.timeout(15000),
-    })
-    return {
-      status: response.status,
-      tag: response.headers.get('etag'),
-      noStore: response.headers.get('cache-control')?.includes('no-store'),
-      document: response.status === 204 ? null : await response.json(),
-    }
+    if (method === 'GET')
+      return this.guard.read({
+        token,
+        path,
+        subject: [...this.ownerTokens.entries()].find(
+          ([, value]) => value === token
+        )?.[0],
+      })
+    assert.equal(path, this.path)
+    assert.equal(
+      headers['If-Match'],
+      this.guard.latest?.tag,
+      'Exact direct precondition'
+    )
+    return this.guard.direct({ method, body, token })
   }
   context = async (viewport) => {
-    const context = await this.browser.newContext({ viewport })
-    this.contexts.add(context) // Register cleanup immediately, before any page/login.
+    const context = await super.context({ viewport })
     context.setDefaultTimeout(30000)
     context.setDefaultNavigationTimeout(45000)
+    const probe = this.probes.get(context)
+    if (probe) {
+      const page = await context.newPage()
+      try {
+        assert.equal(
+          (await page.goto(probe, { timeout: 10_000 })).status(),
+          200
+        )
+      } finally {
+        await page.close()
+      }
+    }
+    assert(!this.finalizing, 'Runner is finalizing')
     return context
   }
-  closeContext = async (context) => {
-    await context.close()
-    this.contexts.delete(context)
+  createContext = async (options) => {
+    const urls = [
+      new URL(this.guard.issuer),
+      new URL('https://geosearch.avoin.org'),
+    ]
+    const gate = await startChromeRequestGate({
+      app: this.app,
+      appUpstream: this.appUpstream,
+      tunnels: new Map(
+        urls.map(({ hostname }) => [hostname + ':443', hostname])
+      ),
+      handle: this.guard.browser,
+      onError: this.guard.onError,
+    })
+    this.gates.add(gate)
+    let context
+    try {
+      if (this.finalizing) {
+        await gate.close()
+        return null
+      }
+      context = await this.browser.newContext({ ...options, proxy: gate.proxy })
+      gate.bind(context)
+      if (this.detachedCandidate) await installBasemapFixture(context)
+      this.probes.set(context, gate.probe)
+      return context
+    } catch (error) {
+      try {
+        await context?.close()
+      } finally {
+        await gate.close()
+      }
+      throw error
+    }
   }
-  login = async (page, owner = 'empty') => {
-    await page.goto(this.app + '/en/energy', { waitUntil: 'domcontentloaded' })
+  ownerTokens = new Map()
+  login = async (page, owner = 'empty', navigate = true) => {
+    this.guard.setOwner(page.context(), this.users[owner].id)
+    if (navigate)
+      await page.goto(this.app + '/en/energy', {
+        waitUntil: 'domcontentloaded',
+      })
     const popupReady = page
       .waitForEvent('popup', { timeout: 45000 })
       .catch(() => null)
@@ -180,98 +388,46 @@ export class UtilitiesResources {
     })
     assert.equal(typeof token, 'string')
     assert(token.length > 0, 'No provider access token')
+    await this.guard.verify(token, this.users[owner].id)
+    this.ownerTokens.set(this.users[owner].id, token)
     return token
   }
-  checkAbsent = async () => {
-    assert.equal(
-      (await this.request()).status,
-      404,
-      'Occupied key: refuse without mutation'
-    )
-    this.absent = true
-  }
-  accept = (result) => {
-    assert([200, 201].includes(result.status))
-    const document = result.document
-    assert.equal(document.schema_version, 5)
-    assert.equal(document.building_key, this.key)
-    assert.equal(result.tag, `"ub1:${document.saved_id}:${document.revision}"`)
-    assert(result.noStore, 'Private response must be no-store')
-    if (!this.created) {
-      assert(
-        this.absent && result.status === 201 && document.revision === 1,
-        'No conditional create receipt'
-      )
-      this.created = { id: document.saved_id, createdAt: document.created_at }
-    } else {
-      assert.equal(document.saved_id, this.created.id)
-      assert.equal(document.created_at, this.created.createdAt)
-      assert.equal(document.revision, this.latest.document.revision + 1)
-    }
-    this.latest = result
-  }
-  capture = async (response) => {
-    const result = {
-      status: response.status(),
-      tag: response.headers().etag,
-      noStore: response.headers()['cache-control']?.includes('no-store'),
-      document: await response.json(),
-    }
-    this.accept(result)
-    return result
-  }
   cleanup = () => {
+    this.finalizing = true
+    this.guard.stop()
+    for (const gate of this.gates) gate.stop()
     if (!this.cleanupPromise) this.cleanupPromise = this.cleanupOnce()
     return this.cleanupPromise
   }
   cleanupOnce = async () => {
     const errors = []
     try {
-      for (const context of this.contexts) {
-        try {
-          await context.close()
-        } catch {
-          errors.push('Owned context closure failed')
-        }
-      }
-      this.contexts.clear()
-      if (this.created) {
-        const current = await this.request()
-        assert.equal(current.status, 200, 'Uncertain owned record read')
-        assert.equal(
-          current.document.saved_id,
-          this.created.id,
-          'Different incarnation; preserve'
-        )
-        assert.equal(
-          current.tag,
-          this.latest.tag,
-          'Unexpected revision; preserve'
-        )
-        assert.equal(
-          fingerprint(current.document),
-          fingerprint(this.latest.document),
-          'Unexpected state; preserve'
-        )
-        const removed = await this.request({
-          method: 'DELETE',
-          headers: { 'If-Match': current.tag },
-        })
-        assert.equal(removed.status, 204, 'Conditional cleanup unresolved')
-        assert.equal(
-          (await this.request()).status,
-          404,
-          'Cleanup absence unresolved'
-        )
-      }
-      assert(!this.uncertain, 'Unknown create outcome requires reconciliation')
+      await this.closeContexts()
+      await withDeadline(
+        Promise.all([...this.gates].map((gate) => gate.drain())),
+        this.teardownTimeout
+      )
+      await withDeadline(this.guard.drain(), this.teardownTimeout)
+      await this.guard.cleanup()
     } catch {
       errors.push('Owned-record cleanup unresolved; no force delete attempted')
     } finally {
+      const gateClosures = await Promise.allSettled(
+        [...this.gates].map((gate) =>
+          withDeadline(gate.close(), this.teardownTimeout)
+        )
+      )
+      if (gateClosures.some((result) => result.status === 'rejected'))
+        errors.push('Owned proxy closure failed')
       try {
-        await this.browser.close()
+        await withDeadline(this.disconnectBrowser(), this.teardownTimeout)
       } catch {
         errors.push('CDP disconnect failed')
+      }
+      try {
+        await this.closeApp?.()
+      } catch {
+        errors.push('Candidate Vite closure failed')
       }
     }
     return errors

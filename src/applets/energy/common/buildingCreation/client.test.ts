@@ -1,9 +1,5 @@
 /** @jest-environment node */
-import {
-  buildingUrl,
-  fetchCanonicalBuilding,
-  validateMutationResult,
-} from './client'
+import { buildingUrl, fetchCanonicalBuilding } from './client'
 import { sourceBackedSavedBuilding } from '../savedBuildings/__fixtures__/documents'
 afterEach(() => jest.restoreAllMocks())
 test.each([404, 409, 503])(
@@ -45,22 +41,6 @@ test('canonical key equality and closed source schema are mandatory', async () =
       signal: new AbortController().signal,
     })
   ).rejects.toMatchObject({ kind: 'contract' })
-})
-test('strong ETag must exactly agree with saved UUID and revision', () => {
-  const document = sourceBackedSavedBuilding()
-  for (const etag of [
-    null,
-    'W/"weak"',
-    '"other"',
-    `"ub1:${document.saved_id}:${document.revision + 1}"`,
-  ])
-    expect(() =>
-      validateMutationResult({
-        value: document,
-        etag,
-        buildingKey: document.building_key,
-      })
-    ).toThrow()
 })
 test('whole-key encoding preserves slash, reserved characters, Unicode, leading zeroes and dot keys', () => {
   for (const key of ['a/b', 'a/share', '%', '?', '#', 'åäö', '0001'])

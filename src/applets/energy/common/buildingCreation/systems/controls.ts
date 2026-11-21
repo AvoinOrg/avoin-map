@@ -1,7 +1,5 @@
 import {
   UTILITIES_PATH,
-  UTILITY_FIELDS,
-  utilityControl,
   type UtilitiesControl,
 } from '../../savedBuildings/utilities'
 import {
@@ -62,18 +60,4 @@ export const submittedControl = ({
   if (parts[0] === 'heating' && parts[1] === 'primary_source_id')
     return `${SYSTEMS_PATH}:primary`
   return null
-}
-
-export const submittedUtilityControl = (
-  location: unknown[]
-): UtilitiesControl | null => {
-  const path = location
-    .filter(
-      (part) => typeof part === 'string' && part !== 'body' && part !== 'set'
-    )
-    .join('.')
-  return (
-    UTILITY_FIELDS.map(utilityControl).find((control) => control === path) ??
-    null
-  )
 }

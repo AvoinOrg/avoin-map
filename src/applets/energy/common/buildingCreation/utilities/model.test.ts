@@ -3,14 +3,18 @@ import { UTILITY_FIELDS, utilityValue } from '../../savedBuildings/utilities'
 import { validateValues } from '../fields'
 import { parseUtilityInput, changeUtility } from './model'
 const [amount, year, water] = UTILITY_FIELDS
-it.each(['0', '0.5', '12345,75', '9007199254740992', '1e3'])(
-  'accepts unrounded nonnegative amount %s',
-  (raw) => {
-    expect(parseUtilityInput({ field: amount, raw })).toBe(
-      Number(raw.replace(',', '.'))
-    )
-  }
-)
+it.each([
+  '0',
+  '0.5',
+  '12345,75',
+  '9007199254740992',
+  '1000000000000000128',
+  '1e3',
+])('accepts unrounded nonnegative amount %s', (raw) => {
+  expect(parseUtilityInput({ field: amount, raw })).toBe(
+    Number(raw.replace(',', '.'))
+  )
+})
 it.each([
   '-',
   '-1',

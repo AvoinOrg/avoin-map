@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig, loadEnv, transformWithEsbuild } from 'vite'
 import tsconfigPaths from 'vite-tsconfig-paths'
 import type { Plugin, ResolvedConfig } from 'vite'
+import { readServingTree, servingTreePath } from './utils/config/startServingTree.mjs'
 import {
   getStartPublicEnvDefines,
   getStartPublicEnvModuleDefines,
@@ -97,6 +98,25 @@ export default defineConfig(({ mode }) => {
       ],
     },
     plugins: [
+      {
+        name: 'avoin-dev-serving-tree',
+        apply: 'serve',
+        configureServer(server) {
+          server.middlewares.use((request, response, next) => {
+            if (request.method !== 'GET' || request.url !== servingTreePath)
+              return next()
+            response.setHeader('Cache-Control', 'no-store')
+            response.setHeader('Content-Type', 'application/json')
+            void readServingTree(server.config.root).then(
+              (identity) => response.end(JSON.stringify(identity)),
+              () => {
+                response.statusCode = 503
+                response.end('{}')
+              }
+            )
+          })
+        },
+      },
       {
         name: 'avoin-start-public-env-dev',
         apply: 'serve',

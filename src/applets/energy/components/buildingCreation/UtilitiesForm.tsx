@@ -18,6 +18,7 @@ import {
   utilityValue,
   invalidUtilityControls,
 } from 'applets/energy/common/buildingCreation/utilities/model'
+import { formatPersonalNumber } from 'applets/energy/common/savedBuildings/personalValue'
 import { CreationCopy } from './CreationSections'
 import { UtilitiesCopy } from './UtilitiesCopy'
 
@@ -55,7 +56,7 @@ export const UtilitiesForm = ({
     const error =
       !!raw?.invalid ||
       invalid.includes(control) ||
-      !!draft.error?.controls.includes(control)
+      Object.hasOwn(draft.utilityErrors ?? {}, control)
     const provenance = error
       ? 'invalid'
       : value === undefined
@@ -68,7 +69,7 @@ export const UtilitiesForm = ({
         key={control}
         id={`energy-utilities-${field.name}`}
         label={<UtilitiesCopy name={`field.${field.name}`} />}
-        value={raw?.raw ?? (value == null ? '' : String(value))}
+        value={raw?.raw ?? (value == null ? '' : formatPersonalNumber(value))}
         inputMode={field.leaf === 'calendar_year' ? 'numeric' : 'decimal'}
         disabled={awaitingBaseline}
         onChange={(event) => {

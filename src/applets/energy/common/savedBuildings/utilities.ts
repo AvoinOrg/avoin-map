@@ -63,6 +63,31 @@ export const utilityValue = (
         field.leaf
       ]
 
+export const changeUtility = ({
+  utilities,
+  field,
+  value,
+}: {
+  utilities: Utilities | null | undefined
+  field: UtilityField
+  value: number | null
+}): Utilities => {
+  const section =
+    utilities === null ? { electricity: null, water: null } : { ...utilities }
+  const group = section[field.group]
+  const unknown =
+    field.group === 'electricity'
+      ? { grid_import_kwh: null, calendar_year: null }
+      : { supplied_volume_m3: null, calendar_year: null }
+  return {
+    ...section,
+    [field.group]: {
+      ...(group === null ? unknown : group),
+      [field.leaf]: value,
+    },
+  }
+}
+
 // Read/carry-through compatibility only. No section owns renovations yet.
 const completed = z.strictObject({
   completed: z.boolean().nullable().optional(),

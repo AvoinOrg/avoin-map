@@ -1,4 +1,3 @@
-import { useEffect } from 'react'
 import { useCreationDraft } from 'applets/energy/common/buildingCreation/CreationProvider'
 import {
   createPreview,
@@ -80,7 +79,7 @@ export const resolveEffectiveRenovationInput = ({
     }
   if (draft) {
     // A retained editor entry is not a substitute for a current owner read.
-    // The hook rebases it through the controller; hide old outputs until then.
+    // The controller subscribes to the same qualified observation as the query.
     if (!document && errorKind !== 'not-found' && document !== null)
       return unavailable(errorKind ? 'failed' : 'pending')
     if (['pending', 'outcome-unknown', 'conflict'].includes(draft.mutation))
@@ -92,16 +91,14 @@ export const resolveEffectiveRenovationInput = ({
           input: resolveRenovationInputs({ selectedBuilding }),
           readState: 'public',
         }
-    } else if (
-      document &&
-      draft.baseline?.document !== document &&
-      !(
-        draft.baseline?.document.saved_id === document.saved_id &&
-        draft.baseline.document.revision > document.revision
-      )
-    )
+    } else if (document && draft.baseline?.document !== document)
       return unavailable('pending')
-    if (!['present', 'absent'].includes(draft.baselineStatus))
+    const retained =
+      !!document &&
+      !!errorKind &&
+      ['network', 'unavailable'].includes(errorKind) &&
+      draft.baseline?.document === document
+    if (!retained && !['present', 'absent'].includes(draft.baselineStatus))
       return unavailable(
         draft.baselineStatus === 'loading' ? 'pending' : 'failed'
       )
@@ -138,7 +135,7 @@ export const resolveEffectiveRenovationInput = ({
     return {
       readState: preview.unsaved
         ? 'draft'
-        : draft.baselineStatus === 'present'
+        : retained || draft.baselineStatus === 'present'
           ? errorKind
             ? 'retained'
             : 'saved'
@@ -182,17 +179,7 @@ export const useEffectiveRenovationInput = (
   const { scope, origin, status } = useSavedBuildings()
   const key = selectedBuilding?.buildingKey ?? null
   const saved = useSavedBuilding(key)
-  const { controller, draft } = useCreationDraft(key)
-  const observation =
-    saved.error?.kind === 'not-found'
-      ? 'absent'
-      : !saved.error || ['network', 'unavailable'].includes(saved.error.kind)
-        ? saved.data
-        : undefined
-  useEffect(() => {
-    if (controller && key && draft && observation)
-      controller.rebaseBaseline({ key, result: observation })
-  }, [controller, key, draft, observation])
+  const { draft } = useCreationDraft(key)
   return {
     ...resolveEffectiveRenovationInput({
       selectedBuilding,

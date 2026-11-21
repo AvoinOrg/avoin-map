@@ -1,9 +1,10 @@
-import { useEffect, useMemo } from 'react'
+import { useSyncExternalStore } from 'react'
 import { PERSONAL_SCHEMA_VERSION } from './representation'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { fetchSavedBuilding, fetchSavedBuildingsPage } from './client'
+import { fetchSavedBuildingsPage } from './client'
 import { useSavedBuildings } from './SavedBuildingsProvider'
 import { SavedBuildingError } from './errors'
+import type { OwnerObservation } from './lifecycle'
 import type { SavedBuildingPage, SavedBuildingSummary } from './schema'
 
 export const flattenSavedBuildingPages = (pages: SavedBuildingPage[]) => {
@@ -24,17 +25,20 @@ export const flattenSavedBuildingPages = (pages: SavedBuildingPage[]) => {
 // provider's stable private client; ownership is a separately fenced scope.
 export const useSavedBuilding = (buildingKey: string | null) => {
   const { scope, origin, client, ...context } = useSavedBuildings()
-  const version = PERSONAL_SCHEMA_VERSION
-  const queryKey = useMemo(
+  const queryKey = [
+    'energy-owner-detail-request',
+    scope?.identity,
+    origin,
+    buildingKey,
+  ] as const
+  const subscribe = scope?.subscribeDetail ?? (() => () => {})
+  const detail = useSyncExternalStore(
+    subscribe,
     () =>
-      [
-        'energy-owner-detail',
-        scope?.identity,
-        origin,
-        buildingKey,
-        version,
-      ] as const,
-    [scope?.identity, origin, buildingKey, version]
+      scope && origin && buildingKey !== null
+        ? scope.detail(origin, buildingKey)
+        : undefined,
+    () => undefined
   )
   const query = useQuery(
     {
@@ -47,50 +51,35 @@ export const useSavedBuilding = (buildingKey: string | null) => {
       gcTime: 0,
       retry: false,
       staleTime: 0,
-      queryFn: async ({
-        signal,
-      }): Promise<Awaited<ReturnType<typeof fetchSavedBuilding>> | null> => {
-        try {
-          return await scope!.read({
-            id: JSON.stringify(queryKey),
-            signal,
-            run: (options) =>
-              fetchSavedBuilding({
-                ...options,
-                origin: origin!,
-                personalSchemaVersion: version!,
-                buildingKey: buildingKey!,
-              }),
-          })
-        } catch (error) {
-          if (
-            error instanceof SavedBuildingError &&
-            !['network', 'unavailable', 'unauthenticated'].includes(error.kind)
-          ) {
-            // Remove the obsolete document and its ETag before publishing a
-            // definitive failure. The error is still delivered by this request.
-            client.setQueryData(queryKey, null)
-          }
-          throw error
-        }
+      queryFn: async ({ signal }) => {
+        await scope!.observe({ origin: origin!, key: buildingKey!, signal })
+        return null
       },
     },
     client
   )
-  useEffect(
-    () => () => {
-      void client.cancelQueries({ queryKey, exact: true })
-    },
-    [client, queryKey]
-  )
-  const error = query.error instanceof SavedBuildingError ? query.error : null
-  const retain =
-    !error || error.kind === 'network' || error.kind === 'unavailable'
+  const observation = detail?.observation
+  const error =
+    observation?.result === 'absent'
+      ? new SavedBuildingError('not-found', 404)
+      : (detail?.error ?? null)
+  const retained =
+    scope &&
+    origin &&
+    buildingKey &&
+    detail?.error &&
+    ['network', 'unavailable'].includes(detail.error.kind)
+      ? client.getQueryData<OwnerObservation>(
+          scope.detailKey(origin, buildingKey)
+        )
+      : undefined
+  const result = (observation ?? retained)?.result
   return {
     ...context,
     error,
-    data: scope && retain ? query.data : undefined,
-    isLoading: !!scope && !!origin && query.isPending,
+    observation,
+    data: result === 'absent' ? undefined : result,
+    isLoading: !!scope && !!origin && !observation && !detail?.error,
     isRefreshing: query.isFetching,
     configured: !!origin,
     refresh: async () => {

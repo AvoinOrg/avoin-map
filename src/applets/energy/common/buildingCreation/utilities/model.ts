@@ -3,12 +3,15 @@ import {
   UTILITY_FIELDS,
   utilityControl,
   utilityValue,
+  changeUtility,
   type Utilities,
   type UtilityField,
 } from 'applets/energy/common/savedBuildings/utilities'
 import { parsePersonalNumber } from '../systems/model'
 
-export { utilityValue }
+export { utilityValue, changeUtility }
+export const submittedUtilityControl = (path: string) =>
+  UTILITY_FIELDS.map(utilityControl).find((control) => control === path)
 export const parseUtilityInput = ({
   field,
   raw,
@@ -32,30 +35,6 @@ export const parseUtilityInput = ({
   if (/[.,]$/.test(raw.trim()) || raw.trim().length > 1024) return undefined
   const result = parsePersonalNumber(raw)
   return result.kind === 'value' && result.value >= 0 ? result.value : undefined
-}
-export const changeUtility = ({
-  utilities,
-  field,
-  value,
-}: {
-  utilities: Utilities | null | undefined
-  field: UtilityField
-  value: number | null
-}): Utilities => {
-  const section =
-    utilities === null ? { electricity: null, water: null } : { ...utilities }
-  const group = section[field.group]
-  const unknown =
-    field.group === 'electricity'
-      ? { grid_import_kwh: null, calendar_year: null }
-      : { supplied_volume_m3: null, calendar_year: null }
-  return {
-    ...section,
-    [field.group]: {
-      ...(group === null ? unknown : group),
-      [field.leaf]: value,
-    },
-  }
 }
 export const invalidUtilityControls = (
   utilities: Utilities | null | undefined,

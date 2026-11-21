@@ -89,6 +89,16 @@ it('uses existing core login, preserves destination, and provides retry after pr
   })
   expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled()
 })
+it('offers a suspended owner a retry without starting a new login', async () => {
+  const retryOwnerSession = jest.fn(async () => {})
+  read({ status: 'unauthenticated', retryOwnerSession })
+  show()
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+  expect(retryOwnerSession).toHaveBeenCalledTimes(1)
+  expect(openLoginWindow).not.toHaveBeenCalled()
+  expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull()
+  expect(screen.queryByTestId('saved-building-detail')).toBeNull()
+})
 it.each([
   ['forbidden', 'required permission'],
   ['not-found', 'unavailable to this account'],

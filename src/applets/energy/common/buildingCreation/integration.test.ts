@@ -7,9 +7,8 @@ import {
   buildingUrl,
   CreationError,
   type MutationRequest,
-  validateMutationResult,
 } from './client'
-import { fetchSavedBuilding } from '../savedBuildings/client'
+import { fetchSavedBuilding, validateOwnerResult } from '../savedBuildings/client'
 import { handleDotKeySavedBuildingRead } from 'applets/energy/server/savedBuildingRead'
 import {
   CreationController,
@@ -18,9 +17,15 @@ import {
   sectionStatus,
 } from './controller'
 import { SavedBuildingsScope } from '../savedBuildings/lifecycle'
+import { installOwnerTestRuntime } from '../savedBuildings/__fixtures__/ownerRuntime'
 import { getAuthAccessTokenForSession } from '#/common/auth/client'
 jest.mock('#/common/auth/client', () => ({
   getAuthAccessTokenForSession: jest.fn(),
+  verifyAuthProviderBinding: jest.fn(async () => ({
+    status: 200,
+    issuer: 'https://disposable-fixture.test',
+    subject: 'synthetic-owner-0',
+  })),
 }))
 // This disposable integration probe remains pinned to its frozen v2 backend.
 // Production selects v5; the controller pin keeps reads, writes and cleanup aligned.
@@ -101,7 +106,7 @@ const write = async (key: string, request: MutationRequest, owner = 0) => {
   )
   if (response.status === 412) throw new CreationError('conflict', 412)
   expect(response.status).toBe(request.method === 'PUT' ? 201 : 200)
-  return validateMutationResult({
+  return validateOwnerResult({
     value: await response.json(),
     etag: response.headers.get('etag'),
     buildingKey: key,
@@ -118,6 +123,7 @@ beforeAll(() => {
     !/^http:\/\/(127\.0\.0\.1|localhost|172\.(17|18)\.[0-9.]+):[0-9]+$/.test(
       runtime.origin
     ) ||
+    new URL(runtime.origin).port === '6903' ||
     runtime.tokens.length < 2 ||
     runtime.keys.length < 1
   )
@@ -158,6 +164,7 @@ integrationTest(
         isCurrent: () => true,
         invalidateAuth: () => {},
       })
+      const restoreRuntime = installOwnerTestRuntime()
       try {
         const controller = new CreationController(scope, runtime.origin)
         controller.registerSection({
@@ -239,7 +246,10 @@ integrationTest(
         await controller.saveSection({ key, section: 'systems' })
         expect(controller.get(key)!.mutation).toBe('conflict')
         await controller.reloadForReconciliation(key)
-        controller.reconcile({ key, keepEdits: dirtyPaths(controller.get(key)!) })
+        await controller.reconcile({
+          key,
+          keepEdits: dirtyPaths(controller.get(key)!),
+        })
         expect(controller.get(key)!.values['overrides.floor_area']).toBe(50)
         expect(
           sectionStatus(controller.get(key)!, controller.registration('property'))
@@ -325,15 +335,15 @@ integrationTest(
         } finally {
           global.fetch = transport
         }
-        expect(controller.get(key)!.mutation).toBe('outcome-unknown')
+        expect(controller.get(key)!.mutation).toBe('conflict')
         expect((await read(key)).document.overrides.floor_area).toBe(55)
         await expect(
           controller.saveSection({ key, section: 'property' })
         ).rejects.toThrow()
         await controller.reloadForReconciliation(key)
         expect(controller.reconciliationStatus(key)).toBe('matching')
-        controller.reconcile({ key, keepEdits: [] })
-        expect(controller.get(key)!.mutation).toBe('accepted')
+        await controller.reconcile({ key, keepEdits: [] })
+        expect(controller.get(key)!.mutation).toBe('idle')
         const other = await write(
           key,
           {
@@ -347,6 +357,7 @@ integrationTest(
         expect((await read(key)).document.scenario_inputs).toEqual({})
       } finally {
         scope.clear()
+        restoreRuntime()
         for (const owner of [0, 1]) await cleanup(key, owner)
       }
     }

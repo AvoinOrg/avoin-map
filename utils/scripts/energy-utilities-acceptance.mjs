@@ -1,20 +1,29 @@
 // Actual normal local v5 + sandbox-provider acceptance. No auth/success mocks.
 import assert from 'node:assert/strict'
-import { readFile, mkdir, writeFile } from 'node:fs/promises'
-import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { readFile, writeFile } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
 import { parse as parseEnv } from 'dotenv'
 import { chromium, expect } from '@playwright/test'
 import {
-  UtilitiesResources,
+  acquireUtilitiesResources,
   fingerprint,
   privateJson,
   siblings,
 } from './energy-utilities/resources.mjs'
+import { singleHopContextGet } from './energy-utilities/admission.mjs'
+import {
+  acceptanceRun,
+  candidateOptions,
+  qualifyBrowserV5,
+  qualifyNormalV5,
+  prepareUtilitiesEntry,
+} from './energy-utilities/run.mjs'
 
 const { values } = parseArgs({
   options: {
+    ...candidateOptions,
     'runtime-dir': { type: 'string' },
     'output-dir': { type: 'string' },
     'browser-client': { type: 'string' },
@@ -23,22 +32,7 @@ const { values } = parseArgs({
 assert(
   values['runtime-dir'] && values['output-dir'] && values['browser-client']
 )
-const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
-assert.equal(
-  git('branch', '--show-current'),
-  'energiakartta',
-  'Branch mismatch'
-)
-const base = '434b6dbf37483f25898d923ad41ecc22ad7ed743'
-assert(
-  (
-    await readFile(
-      '.codex-orch/features/F107.7-electricity-water-form/branch-selection.md',
-      'utf8'
-    )
-  ).includes(base)
-)
-await mkdir(values['output-dir'], { mode: 0o700 }) // Refuse even empty existing output.
+const { checkout, admit, createGuard } = await prepareUtilitiesEntry({ values })
 const users = await privateJson(
   values['runtime-dir'] + '/test-users.private.json'
 )
@@ -55,26 +49,36 @@ assert.equal(env.PUBLIC_ENERGY_BUILDING_API_ORIGIN, browserApi)
 assert.equal(env.ENERGY_BUILDING_API_ORIGIN, api)
 const en = JSON.parse(await readFile('i18n/energiakartta/en.json', 'utf8'))
 const fi = JSON.parse(await readFile('i18n/energiakartta/fi.json', 'utf8'))
-const readiness = await fetch(api + '/readyz/state?personal_schema_version=5', {
-  signal: AbortSignal.timeout(12000),
+const backend = await qualifyNormalV5({
+  runtimeDir: values['runtime-dir'],
+  api,
 })
-assert.equal(readiness.status, 200)
-assert.deepEqual(await readiness.json(), { status: 'ready' })
 const { connectDevChrome } = await import(
   pathToFileURL(values['browser-client'])
 )
-const browser = await connectDevChrome(chromium)
-const resources = new UtilitiesResources({
-  browser,
-  app,
-  api,
-  key: keys[0],
-  users,
-})
 const ledger = {
-  branch: 'energiakartta',
-  recorded_base: base,
-  frontend_head: git('rev-parse', 'HEAD'),
+  ...checkout,
+  frontend_head: checkout.frontend_commit,
+  candidate_sha256: Object.fromEntries(
+    await Promise.all(
+      [
+        'src/applets/energy/common/buildingCreation/controller.ts',
+        'src/applets/energy/common/savedBuildings/lifecycle.ts',
+        'src/runtime/auth/providerBinding.ts',
+        'utils/scripts/energy-utilities/admission.mjs',
+        'utils/scripts/energy-utilities/chrome-requests.mjs',
+        'utils/scripts/energy-utilities-acceptance.mjs',
+      ].map(async (path) => [
+        path,
+        createHash('sha256')
+          .update(await readFile(path))
+          .digest('hex'),
+      ])
+    )
+  ),
+  backend,
+  topology:
+    'Dedicated Chrome with an isolated, authenticated HTTP request proxy per context',
   app,
   browser_api: browserApi,
   container_api: api,
@@ -85,6 +89,7 @@ const ledger = {
   owner_reads: [],
   cleanup: null,
 }
+let resources = null
 let step = 'start'
 const record = async (id, run, kind = 'actual-local') => {
   step = id
@@ -102,6 +107,7 @@ const statusButton = (page, copy, name, status) =>
   })
 const writes = []
 const matches = (response) => {
+  assert(resources)
   const request = response.request(),
     url = new URL(response.url())
   return (
@@ -110,17 +116,34 @@ const matches = (response) => {
     url.searchParams.get('personal_schema_version') === '5'
   )
 }
-const save = async (page, copy = en) => {
-  const accepted = page.waitForResponse((response) => matches(response))
-  await form(page)
-    .getByRole('button', { name: copy.property.save, exact: true })
-    .click()
-  const response = await accepted
+const utilityPatch = (utilities) => ({
+  schema_version: 5,
+  ...(utilities === undefined
+    ? { unset: ['scenario_inputs.utilities'] }
+    : { set: { scenario_inputs: { utilities } }, unset: [] }),
+})
+const present = () => resources.latest.document.scenario_inputs.utilities
+const withElectricity = (amount) => ({
+  ...present(),
+  electricity: { ...present()?.electricity, grid_import_kwh: amount },
+})
+const save = async (page, body, copy = en) => {
+  const method = resources.latest ? 'PATCH' : 'PUT'
+  const button = form(page).getByRole('button', {
+    name: copy.property.save,
+    exact: true,
+  })
+  await expect(button).toBeEnabled()
+  guard.arm({ context: page.context(), method, body })
+  const [response] = await Promise.all([
+    page.waitForResponse(matches),
+    button.click(),
+  ])
   writes.push({
     method: response.request().method(),
     status: response.status(),
   })
-  if ([200, 201].includes(response.status())) await resources.capture(response)
+  assert.equal(response.status(), method === 'PUT' ? 201 : 200)
   await expect(
     form(page).getByRole('button', { name: copy.property.save, exact: true })
   ).toBeDisabled()
@@ -178,12 +201,11 @@ const open = async (page, language = 'en', overviewStatus) => {
   step = 'utilities-form-visible'
   await expect(form(page)).toBeVisible()
   step = 'utilities-personal-provenance-visible'
-  await expect(
-    form(page).getByText(copy.utilities.personal_notice, { exact: true })
-  ).toBeVisible()
+  await expect(formStatus(page)).toContainText(copy.utilities.personal_notice)
   return copy
 }
 const reopen = async (page, language = 'en') => {
+  assert(resources)
   step = 'saved-detail-navigation'
   const [response] = await Promise.all([
     page.waitForResponse(
@@ -234,77 +256,88 @@ const snapshotActions = async (page, name, copy) => {
   await expect(saveButton).toBeVisible()
   await snapshot(page, name)
 }
-let failure = false
-let finalization
-const finalize = () => {
-  if (!finalization)
-    finalization = (async () => {
-      const cleanup = await resources.cleanup()
-      ledger.cleanup = cleanup.length
-        ? cleanup
-        : resources.created
-          ? 'Conditional owned-record deletion proved 404; owned contexts closed and CDP disconnected'
-          : 'No owned record created; owned contexts closed and CDP disconnected'
-      ledger.writes = writes
-      ledger.status = failure || cleanup.length ? 'FAIL' : 'PASS'
-      await writeFile(
-        values['output-dir'] + '/result.json',
-        JSON.stringify(ledger, null, 2),
-        { mode: 0o600 }
-      )
-      return cleanup
-    })()
-  return finalization
-}
-const signalExitCodes = { SIGINT: 130, SIGTERM: 143 }
-const onSignal = (signal) => {
-  failure = true
-  ledger.failure_category = signal
-  ledger.cases.push({
-    id: 'interrupted-' + step,
-    kind: 'process-signal',
-    status: 'FAIL',
-    error: 'Runner interrupted; guarded cleanup attempted before exit',
-  })
-  void finalize().finally(() => process.exit(signalExitCodes[signal]))
-}
-const signalHandlers = Object.fromEntries(
-  Object.keys(signalExitCodes).map((signal) => [signal, () => onSignal(signal)])
-)
-for (const signal of Object.keys(signalExitCodes))
-  process.once(signal, signalHandlers[signal])
+const guard = createGuard({
+  app,
+  api,
+  browserApi,
+  issuer: env.ZITADEL_ISSUER,
+  subject: users.empty.id,
+  key: keys[0],
+  onError: (reason) => run.fail(reason),
+})
+const run = acceptanceRun({
+  prepare: (signal) =>
+    acquireUtilitiesResources({
+      connectDevChrome,
+      chromium,
+      signal,
+      app,
+      api,
+      guard,
+      detachedCandidate: checkout.branch === 'detached',
+      key: keys[0],
+      users,
+    }),
+  writeEvidence: async ({ errors, failure }) => {
+    ledger.cleanup = errors.length
+      ? errors
+      : resources?.created
+        ? 'Conditional deletion and typed owner absence confirmed after closing owned contexts'
+        : 'No owned row created, owned contexts closed'
+    ledger.writes = writes
+    ledger.status = failure || errors.length ? 'FAIL' : 'PASS'
+    if (failure) ledger.failure_category = failure
+    await writeFile(
+      values['output-dir'] + '/result.json',
+      JSON.stringify(ledger, null, 2),
+      { mode: 0o600 }
+    )
+  },
+})
 try {
+  resources = await run.start()
   const context = await resources.context({ width: 1440, height: 1020 })
   const page = await context.newPage()
   page.on('dialog', (dialog) => dialog.accept())
   await record('signed-out-gating', async () => {
-    await page.goto(app + '/en/energy/create-building', {
+    step = 'signed-out-navigation'
+    const response = await page.goto(app + '/en/energy/create-building', {
       waitUntil: 'domcontentloaded',
     })
+    assert.equal(response?.status(), 200)
+    step = 'signed-out-form-absence'
     await expect(form(page)).toHaveCount(0)
+    step = 'signed-out-sign-in-visible'
     await expect(
       page
         .getByRole('button', {
           name: /^(Sign in to view saved buildings|Sign in)$/,
         })
         .last()
-    ).toBeVisible()
+    ).toBeVisible({ timeout: 15_000 })
   })
   await record('real-provider-and-v5-browser-route', async () => {
     resources.token = await resources.login(page)
-    const readiness = await page.evaluate(async (origin) => {
-      const response = await fetch(
-        origin + '/readyz/state?personal_schema_version=5',
-        { cache: 'no-store' }
-      )
-      return { status: response.status, body: await response.json() }
-    }, browserApi)
-    assert.equal(readiness.status, 200)
-    assert.equal(readiness.body.status, 'ready')
-    await resources.checkAbsent()
+    await qualifyBrowserV5({
+      page,
+      browserApi,
+      app,
+      token: resources.token,
+      subject: users.empty.id,
+    })
+    ledger.served_frontend = await admit({
+      guard,
+      page,
+      app,
+      token: resources.token,
+    })
     const source = await fetch(
       api + '/energy-data/buildings/' + encodeURIComponent(resources.key),
-      { signal: AbortSignal.timeout(15000) }
+      {
+        redirect: 'error',
+        credentials: 'omit',
+        signal: AbortSignal.timeout(15000),
+      }
     )
     assert.equal(source.status, 200)
     const canonical = await source.json()
@@ -369,16 +402,22 @@ try {
     await expect(form(page)).toBeVisible()
   })
   await record('conditional-ui-create-and-sibling-seed', async () => {
-    resources.uncertain = true
-    const response = await save(page)
-    resources.uncertain = false
+    const response = await save(page, {
+      schema_version: 5,
+      scenario_inputs: {
+        utilities: {
+          electricity: { grid_import_kwh: 0, calendar_year: 2025 },
+          water: { supplied_volume_m3: 456.25, calendar_year: 2024 },
+        },
+      },
+    })
     assert.equal(response.status(), 201)
     assert.equal(response.request().headers()['if-none-match'], '*')
     assert.deepEqual(resources.latest.document.scenario_inputs.utilities, {
       electricity: { grid_import_kwh: 0, calendar_year: 2025 },
       water: { supplied_volume_m3: 456.25, calendar_year: 2024 },
     })
-    const seeded = await resources.request({
+    await resources.request({
       method: 'PATCH',
       headers: { 'If-Match': resources.latest.tag },
       body: {
@@ -397,7 +436,6 @@ try {
         },
       },
     })
-    resources.accept(seeded)
     await open(page, 'en', 'saved')
     await expect(field(page, 'electricity_amount')).toHaveValue('0')
     await snapshot(page, 'desktop-saved')
@@ -435,7 +473,13 @@ try {
     await snapshot(page, 'desktop-invalid')
     assert.equal((await resources.request()).tag, previous)
     await field(page, 'electricity_year').fill('')
-    await save(page)
+    await save(
+      page,
+      utilityPatch({
+        ...withElectricity(12.5),
+        electricity: { grid_import_kwh: 12.5, calendar_year: null },
+      })
+    )
     assert.deepEqual(
       resources.latest.document.scenario_inputs.utilities.electricity,
       { grid_import_kwh: 12.5, calendar_year: null }
@@ -453,7 +497,7 @@ try {
       await form(page)
         .getByRole('button', { name: en.utilities.reset, exact: true })
         .click()
-      await save(page)
+      await save(page, utilityPatch(undefined))
       assert(
         !Object.hasOwn(resources.latest.document.scenario_inputs, 'utilities')
       )
@@ -465,7 +509,13 @@ try {
       await open(page)
       await field(page, 'electricity_amount').fill('0')
       await field(page, 'water_year').fill('2024')
-      await save(page)
+      await save(
+        page,
+        utilityPatch({
+          electricity: { grid_import_kwh: 0 },
+          water: { calendar_year: 2024 },
+        })
+      )
       assert.deepEqual(resources.latest.document.scenario_inputs.utilities, {
         electricity: { grid_import_kwh: 0 },
         water: { calendar_year: 2024 },
@@ -487,7 +537,7 @@ try {
         resources.latest.document.scenario_inputs.utilities
       )
       next.water.supplied_volume_m3 = 999
-      const changed = await resources.request({
+      await resources.request({
         token,
         method: 'PATCH',
         headers: { 'If-Match': resources.latest.tag },
@@ -496,13 +546,13 @@ try {
           set: { scenario_inputs: { utilities: next } },
         },
       })
-      resources.accept(changed)
       // Reopening the retained section performs an ordinary current-owner GET.
       const read = page.waitForResponse(
         (response) =>
           response.request().method() === 'GET' &&
           new URL(response.url()).pathname === resources.path.split('?')[0]
       )
+      void read.catch(() => {})
       await form(page)
         .getByRole('button', { name: en.creation.back, exact: true })
         .click()
@@ -515,6 +565,9 @@ try {
         .first()
         .click()
       assert.equal((await read).status(), 200)
+      await page
+        .getByRole('button', { name: en.creation.read_current, exact: true })
+        .click()
       const reconciliationNotice = page
         .locator('p')
         .filter({ hasText: en.utilities.reconcile_notice })
@@ -539,96 +592,78 @@ try {
     }
   })
   await record(
-    'scoped-validation-service-and-lost-response',
+    'pre-write-validation-and-accepted-response-loss',
     async () => {
-      let mode = '422'
-      let dispatched = 0
-      await context.route('**/energy-data/user/buildings/**', async (route) => {
-        const request = route.request()
-        if (
-          request.method() !== 'PATCH' ||
-          new URL(request.url()).pathname !== resources.path.split('?')[0]
-        )
-          return route.continue()
-        dispatched++
-        if (mode === 'lost') {
-          const accepted = await route.fetch({ url: api + resources.path })
-          await resources.capture(accepted)
-          return route.abort('failed')
-        }
-        return route.fulfill({
-          status: Number(mode),
-          headers: { 'Cache-Control': 'no-store' },
-          json:
-            mode === '422'
-              ? {
-                  detail: [
-                    {
-                      loc: [
-                        'body',
-                        'set',
-                        'scenario_inputs',
-                        'utilities',
-                        'electricity',
-                        'grid_import_kwh',
-                      ],
-                      type: 'value_error',
-                      msg: 'Invalid input',
-                    },
-                  ],
-                }
-              : { detail: 'Service unavailable' },
-        })
+      await field(page, 'electricity_amount').fill('44.5')
+      guard.arm({
+        context,
+        method: 'PATCH',
+        body: utilityPatch(withElectricity(44.5)),
+        mode: 'validation',
       })
+      await form(page)
+        .getByRole('button', { name: en.property.save, exact: true })
+        .click()
+      await expect(field(page, 'electricity_amount')).toHaveAttribute(
+        'aria-invalid',
+        'true'
+      )
+      await expect(field(page, 'electricity_amount')).toHaveValue('44.5')
+      await field(page, 'electricity_amount').fill('45.5')
+      const revision = resources.latest.document.revision
+      guard.arm({
+        context,
+        method: 'PATCH',
+        body: utilityPatch(withElectricity(45.5)),
+        mode: 'withhold',
+      })
+      await form(page)
+        .getByRole('button', { name: en.property.save, exact: true })
+        .click()
+      const adopt = page.getByRole('button', {
+        name: en.creation.use_current,
+        exact: true,
+      })
+      await expect(adopt).toBeEnabled()
+      assert.equal(resources.latest.document.revision, revision + 1)
+      await adopt.click()
+      await expect(
+        form(page).getByRole('button', { name: en.property.save, exact: true })
+      ).toBeDisabled()
+      assert.equal((await resources.request()).tag, resources.latest.tag)
+      assert.equal(siblings(resources.latest.document), siblingFingerprint)
+      await snapshot(page, 'desktop-reconciled-response-loss')
+    },
+    'Simulated pre-write 422, followed by one real local PATCH with its response withheld'
+  )
+  await record(
+    'simulated-503-fences-without-forwarding',
+    async () => {
+      const isolated = await resources.context({ width: 1440, height: 1020 })
       try {
-        await field(page, 'electricity_amount').fill('44.5')
-        await form(page)
-          .getByRole('button', { name: en.property.save, exact: true })
-          .click()
-        await expect(field(page, 'electricity_amount')).toHaveAttribute(
-          'aria-invalid',
-          'true'
-        )
-        await expect(field(page, 'electricity_amount')).toHaveValue('44.5')
-        mode = '503'
-        await field(page, 'electricity_amount').fill('45.5')
-        await form(page)
+        const unavailable = await isolated.newPage()
+        await resources.login(unavailable)
+        await open(unavailable)
+        await field(unavailable, 'electricity_amount').fill('46.5')
+        const before = resources.latest.tag
+        guard.arm({
+          context: isolated,
+          method: 'PATCH',
+          body: utilityPatch(withElectricity(46.5)),
+          mode: 'unavailable',
+        })
+        await form(unavailable)
           .getByRole('button', { name: en.property.save, exact: true })
           .click()
         await expect(
-          form(page).getByText(en.creation.error.unavailable, { exact: true })
+          unavailable.getByText(en.creation.unknown_remains, { exact: true })
         ).toBeVisible()
-        await expect(field(page, 'electricity_amount')).toHaveValue('45.5')
-        mode = 'lost'
-        const revision = resources.latest.document.revision
-        await form(page)
-          .getByRole('button', { name: en.property.save, exact: true })
-          .click()
-        await expect(
-          page.getByRole('button', {
-            name: en.creation.adopt_outcome,
-            exact: true,
-          })
-        ).toBeEnabled()
-        assert.equal(resources.latest.document.revision, revision + 1)
-        assert.equal(dispatched, 3, 'No automatic write replay')
-        await page
-          .getByRole('button', { name: en.creation.adopt_outcome, exact: true })
-          .click()
-        await expect(
-          form(page).getByRole('button', {
-            name: en.property.save,
-            exact: true,
-          })
-        ).toBeDisabled()
-        assert.equal((await resources.request()).tag, resources.latest.tag)
-        assert.equal(siblings(resources.latest.document), siblingFingerprint)
-        await snapshot(page, 'desktop-reconciled-response-loss')
+        assert.equal((await resources.request()).tag, before)
       } finally {
-        await context.unroute('**/energy-data/user/buildings/**')
+        await resources.closeContext(isolated)
       }
     },
-    'Frontend 422/503 and response-loss simulation; lost PATCH actually persisted in local API'
+    'Simulated service failure denied before forwarding by the fixture guard'
   )
   await record('mobile-fi-reopen-edit-reset', async () => {
     const mobileContext = await resources.context({ width: 380, height: 900 })
@@ -675,7 +710,14 @@ try {
       )
       await field(mobile, 'water_year').fill('')
       await expect(formStatus(mobile)).toContainText(fi.creation.unsaved)
-      await save(mobile, fi)
+      await save(
+        mobile,
+        utilityPatch({
+          ...present(),
+          water: { supplied_volume_m3: 0, calendar_year: null },
+        }),
+        fi
+      )
       assert.equal(
         resources.latest.document.scenario_inputs.utilities.water
           .supplied_volume_m3,
@@ -688,7 +730,7 @@ try {
       await form(mobile)
         .getByRole('button', { name: fi.utilities.reset, exact: true })
         .click()
-      await save(mobile, fi)
+      await save(mobile, utilityPatch(undefined), fi)
       assert(
         !Object.hasOwn(resources.latest.document.scenario_inputs, 'utilities')
       )
@@ -743,9 +785,12 @@ try {
         await expect
           .poll(
             async () => {
-              const response = await otherContext.request.get(
-                app + '/api/auth/get-session'
-              )
+              const response = await singleHopContextGet({
+                context: otherContext,
+                app,
+                appUpstream: resources.appUpstream,
+                url: app + '/api/auth/get-session',
+              })
               return (await response.json()) === null
             },
             { timeout: 10000 }
@@ -765,6 +810,11 @@ try {
             .last()
         ).toBeVisible()
         assert.deepEqual(privateWrites, [], 'No expired-session write dispatch')
+        assert.equal(
+          guard.pending,
+          false,
+          'No expired-session pending admission'
+        )
         const after = await resources.request()
         assert.equal(after.tag, before.tag)
         assert.equal(fingerprint(after.document), fingerprint(before.document))
@@ -785,23 +835,18 @@ try {
     }
   )
 } catch (error) {
-  failure = true
-  const interrupted = ledger.cases.some(
-    ({ kind }) => kind === 'process-signal'
-  )
-  if (!interrupted) {
-    ledger.failure_category = error.name
-    ledger.cases.push({
-      id: step,
-      status: 'FAIL',
-      error:
-        'Bounded assertion/interaction failed; private values and URLs withheld',
-    })
-  }
+  ledger.cases.push({
+    id: step,
+    status: 'FAIL',
+    error: 'Bounded assertion or interaction failed, private operands withheld',
+  })
   console.error('FAIL ' + step)
+  run.fail(error.name)
 } finally {
-  for (const signal of Object.keys(signalExitCodes))
-    process.removeListener(signal, signalHandlers[signal])
-  const cleanup = await finalize()
-  if (failure || cleanup.length) process.exitCode = 1
+  try {
+    const { errors, failure } = await run.finish()
+    if (failure || errors.length) process.exitCode = 1
+  } finally {
+    run.unregister()
+  }
 }

@@ -1,22 +1,88 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { UtilitiesResources } from './resources.mjs'
-const row = (revision = 1) => ({
-  status: 200,
-  noStore: true,
-  tag: `"ub1:synthetic-id:${revision}"`,
-  document: {
-    schema_version: 5,
-    building_key: 'owned-key',
-    saved_id: 'synthetic-id',
-    created_at: 'fixed',
-    revision,
-    display_name: null,
-    overrides: {},
-    scenario_inputs: {},
-    share_enabled: false,
-  },
+import { execFileSync } from 'node:child_process'
+import { EventEmitter } from 'node:events'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { UtilitiesResources, acquireUtilitiesResources } from './resources.mjs'
+import { acceptanceRun, verifyAcceptanceCheckout } from './run.mjs'
+
+test('both runners reject detached pin mismatches before creating output or touching runtime inputs', async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), 'energy-runner-pins-'))
+  t.after(() => rm(cwd, { recursive: true, force: true }))
+  const git = (...args) =>
+    execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
+  git('init', '-q', '-b', 'energiakartta')
+  git(
+    '-c',
+    'user.name=Test',
+    '-c',
+    'user.email=test@example.invalid',
+    'commit',
+    '--allow-empty',
+    '-qm',
+    'Fixture'
+  )
+  const commit = git('rev-parse', 'HEAD')
+  const tree = git('rev-parse', 'HEAD^{tree}')
+  const control = join(cwd, '.git', 'fixture-control')
+  const feature = 'test-feature'
+  const history = join(control, 'features', feature)
+  await mkdir(history, { recursive: true })
+  await writeFile(
+    join(history, 'branch-selection.md'),
+    '- Selected branch: `energiakartta`\n- Initial base commit: `' +
+      commit +
+      '`\n'
+  )
+  const verify = (values) =>
+    verifyAcceptanceCheckout({ cwd, control, feature, base: commit, values })
+  assert.equal((await verify({})).branch, 'energiakartta')
+  git('checkout', '-q', '--detach', commit)
+  await assert.rejects(verify({}), /Branch mismatch/)
+  const pins = { 'candidate-commit': commit, 'candidate-tree': tree }
+  assert.deepEqual(await verify(pins), {
+    branch: 'detached',
+    destination_branch: 'energiakartta',
+    frontend_commit: commit,
+    frontend_tree: tree,
+    recorded_base: commit,
+  })
+  for (const runner of ['energy-utilities', 'energy-source-and-session']) {
+    const entry = fileURLToPath(
+      new URL('../' + runner + '-acceptance.mjs', import.meta.url)
+    )
+    const output = join(cwd, runner + '-output')
+    assert.throws(
+      () =>
+        execFileSync(
+          process.execPath,
+          [
+            entry,
+            '--candidate-commit',
+            commit,
+            '--candidate-tree',
+            '1'.repeat(40),
+            '--runtime-dir',
+            join(cwd, 'absent'),
+            '--output-dir',
+            output,
+            '--browser-client',
+            join(cwd, 'absent-browser.mjs'),
+          ],
+          { cwd, timeout: 5000, stdio: 'pipe' }
+        ),
+      ({ stderr }) => stderr.toString().includes('Candidate tree mismatch')
+    )
+    await mkdir(output)
+    await rm(output, { recursive: true })
+  }
+  await writeFile(join(cwd, 'untracked'), 'dirty')
+  await assert.rejects(verify(pins), /Candidate checkout is dirty/)
 })
+
 const fixture = () => {
   const closed = []
   const resources = new UtilitiesResources({
@@ -25,10 +91,115 @@ const fixture = () => {
     api: 'http://api.test',
     key: 'owned-key',
     users: {},
+    guard: {
+      stop: () => {},
+      drain: async () => {},
+      cleanup: async () => {},
+      setOwner: () => {},
+      verify: async () => {},
+    },
   })
+  resources.createContext = (options) => resources.browser.newContext(options)
   resources.contexts.add({ close: async () => closed.push('context') })
   return { resources, closed }
 }
+
+test('acquisition disconnects Chrome when resource setup fails', async () => {
+  const events = []
+  const browser = new EventEmitter()
+  browser.close = async () => {
+    events.push('disconnect')
+    browser.emit('disconnected')
+  }
+  await assert.rejects(
+    acquireUtilitiesResources({
+      connectDevChrome: async () => browser,
+      chromium: {},
+      onUnexpectedDisconnect: () => events.push('unexpected disconnect'),
+      app: 'http://app.test',
+      api: 'http://api.test',
+      key: '',
+      users: {},
+    }),
+    { message: 'Incomplete utilities resources' }
+  )
+  assert.deepEqual(events, ['disconnect'])
+})
+
+for (const unexpected of [true, false]) {
+  test(`distinguishes page close and browser disconnect during ${unexpected ? 'lost transport' : 'owned teardown'}`, async (t) => {
+    const browser = new EventEmitter()
+    const page = new EventEmitter()
+    const events = []
+    let evidence
+    browser.close = async () => browser.emit('disconnected')
+    const run = acceptanceRun({
+      prepare: (signal) =>
+        acquireUtilitiesResources({
+          connectDevChrome: async () => browser,
+          onUnexpectedDisconnect: () => {
+            events.push('disconnect')
+            run.fail('Unexpected test-client disconnect')
+          },
+          signal,
+          app: 'http://app.test',
+          api: 'http://api.test',
+          key: 'owned-key',
+          users: {},
+          guard: { stop() {}, drain: async () => {}, cleanup: async () => {} },
+        }),
+      writeEvidence: async () => {
+        evidence = [...events]
+      },
+    })
+    t.after(async () => {
+      try {
+        await run.finish()
+      } finally {
+        run.unregister()
+      }
+    })
+    const resources = await run.start()
+    page.on('close', () => {
+      if (resources.finalizing) return
+      events.push('page close')
+      run.fail('Unexpected owned page close')
+    })
+    resources.contexts.add({ close: async () => page.emit('close') })
+    if (unexpected) {
+      // Chromium closes pages before emitting the browser disconnect.
+      page.emit('close')
+      assert.equal(resources.finalizing, true)
+      browser.emit('disconnected')
+    }
+
+    const result = await run.finish()
+    assert.deepEqual(result.errors, [])
+    assert.equal(
+      result.failure,
+      unexpected ? 'Unexpected owned page close' : undefined
+    )
+    assert.deepEqual(evidence, unexpected ? ['page close', 'disconnect'] : [])
+  })
+}
+
+test('finalization awaits an in-flight context and closes it before disconnect', async () => {
+  const { resources, closed } = fixture()
+  let resolveContext
+  resources.browser.newContext = () =>
+    new Promise((resolve) => {
+      resolveContext = resolve
+    })
+  const pending = assert.rejects(resources.context({}), /finalizing/)
+  await Promise.resolve()
+  const cleanup = resources.cleanup()
+  await assert.rejects(resources.context({}), /finalizing/)
+  assert.deepEqual(closed, ['context'])
+  resolveContext({ close: async () => closed.push('late context') })
+  await pending
+  assert.deepEqual(await cleanup, [])
+  assert.deepEqual(closed, ['context', 'late context', 'disconnect'])
+})
 
 // Only the provider/app UI boundary is simulated; exercise the same login helper
 // used by the actual-app runner, without a live identity or browser service.
@@ -113,6 +284,7 @@ const loginFixture = ({
   }
   let evaluations = 0
   const page = {
+    context: () => ({}),
     goto: async (url) => assert.equal(url, resources.app + '/en/energy'),
     waitForEvent: async (event) => {
       assert.equal(event, 'popup')
@@ -201,49 +373,10 @@ for (const token of [null, ''])
     }
   )
 
-test('occupied setup refuses without any mutation', async () => {
-  const { resources, closed } = fixture()
-  let calls = 0
-  resources.request = async ({ method = 'GET' } = {}) => {
-    calls++
-    assert.equal(method, 'GET')
-    return row()
-  }
-  await assert.rejects(resources.checkAbsent())
-  assert.deepEqual(await resources.cleanup(), [])
-  assert.equal(calls, 1)
-  assert.deepEqual(closed, ['context', 'disconnect'])
-})
-test('cleanup uses the exact owned incarnation/latest tag, then proves absence', async () => {
-  const { resources, closed } = fixture()
-  resources.absent = true
-  resources.accept({ ...row(), status: 201 })
-  resources.accept(row(2))
-  const requests = []
-  resources.request = async (request = {}) => {
-    requests.push(request)
-    return requests.length === 1
-      ? row(2)
-      : requests.length === 2
-        ? { status: 204 }
-        : { status: 404 }
-  }
-  assert.deepEqual(await resources.cleanup(), [])
-  assert.deepEqual(requests[1], {
-    method: 'DELETE',
-    headers: { 'If-Match': row(2).tag },
-  })
-  assert.deepEqual(closed, ['context', 'disconnect'])
-})
 test('cleanup is idempotent while finalizers race', async () => {
   const { resources, closed } = fixture()
-  resources.absent = true
-  resources.accept({ ...row(), status: 201 })
-  let calls = 0
-  resources.request = async () => {
-    calls++
-    closed.push('request-' + calls)
-    return calls === 1 ? row() : calls === 2 ? { status: 204 } : { status: 404 }
+  resources.guard.cleanup = async () => {
+    closed.push('row')
   }
   const [first, second] = await Promise.all([
     resources.cleanup(),
@@ -251,32 +384,58 @@ test('cleanup is idempotent while finalizers race', async () => {
   ])
   assert.deepEqual(first, [])
   assert.deepEqual(second, [])
-  assert.equal(calls, 3)
-  assert.deepEqual(closed, [
-    'context',
-    'request-1',
-    'request-2',
-    'request-3',
-    'disconnect',
-  ])
+  assert.deepEqual(closed, ['context', 'row', 'disconnect'])
 })
-for (const reason of ['revision', 'incarnation', 'state', 'unknown-create'])
-  test(
-    'preserves unresolved ' + reason + ' and still closes resources',
+
+test('failed or stalled context closure prevents record cleanup', async () => {
+  for (const close of [
     async () => {
-      const { resources, closed } = fixture()
-      resources.absent = true
-      if (reason === 'unknown-create') resources.uncertain = true
-      else resources.accept({ ...row(), status: 201 })
-      resources.request = async ({ method = 'GET' } = {}) => {
-        assert.equal(method, 'GET', 'Never delete unexpected state')
-        const value = row(reason === 'revision' ? 2 : 1)
-        if (reason === 'incarnation') value.document.saved_id = 'someone-else'
-        if (reason === 'state')
-          value.document.display_name = 'Changed elsewhere'
-        return value
-      }
-      assert.equal((await resources.cleanup()).length, 1)
-      assert.deepEqual(closed, ['context', 'disconnect'])
+      throw new Error('missing close receipt')
+    },
+    () => new Promise(() => {}),
+  ]) {
+    const { resources, closed } = fixture()
+    resources.teardownTimeout = 10
+    resources.contexts.add({ close })
+    resources.guard.cleanup = async () => {
+      closed.push('row')
     }
-  )
+    assert.equal((await resources.cleanup()).length, 1)
+    assert.deepEqual(closed, ['context', 'disconnect'])
+  }
+})
+
+test('late Chrome attachment is disconnected without acquiring a context', async () => {
+  let attach
+  const startup = new AbortController()
+  const effects = []
+  const connecting = acquireUtilitiesResources({
+    connectDevChrome: () =>
+      new Promise((resolve) => {
+        attach = resolve
+      }),
+    chromium: {},
+    signal: startup.signal,
+  })
+  const rejected = assert.rejects(connecting, /finalizing/)
+  startup.abort(new Error('Runner is finalizing'))
+  attach({
+    close: async () => effects.push('disconnect'),
+    newContext: () => effects.push('context'),
+  })
+  await rejected
+  assert.deepEqual(effects, ['disconnect'])
+})
+
+test('cleanup closes the owned candidate app after the browser even when row cleanup fails', async () => {
+  const { resources, closed } = fixture()
+  resources.guard.cleanup = async () => {
+    throw new Error('Unresolved write')
+  }
+  resources.closeApp = async () => closed.push('candidate app')
+  const errors = await resources.cleanup()
+  assert.equal(errors.length, 1)
+  assert.deepEqual(closed, ['context', 'disconnect', 'candidate app'])
+  assert.deepEqual(await resources.cleanup(), errors)
+  assert.deepEqual(closed, ['context', 'disconnect', 'candidate app'])
+})

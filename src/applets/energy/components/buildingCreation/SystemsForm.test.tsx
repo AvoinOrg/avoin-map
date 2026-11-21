@@ -83,6 +83,20 @@ const setup = async () => {
     isCurrent: () => true,
     invalidateAuth: () => {},
   })
+  const observe = scope.observe
+  jest.spyOn(scope, 'observe').mockImplementation(async (options) => {
+    const read = await observe(options)
+    return scope.publishSettledObservation(
+      options.origin,
+      options.key,
+      read.result,
+      {
+        key: 'synthetic-systems-operation',
+        stamp: '',
+        operation: null,
+      }
+    )
+  })
   mockController = new CreationController(scope, 'http://api.test')
   mockController.registerSection({
     id: 'systems',

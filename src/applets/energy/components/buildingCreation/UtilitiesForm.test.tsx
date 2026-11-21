@@ -1,3 +1,4 @@
+import { installOwnerTestRuntime } from 'applets/energy/common/savedBuildings/__fixtures__/ownerRuntime'
 import React, { useSyncExternalStore } from 'react'
 import '@testing-library/jest-dom'
 import {
@@ -30,6 +31,11 @@ let mockKey: string
 const originalFetch = globalThis.fetch
 jest.mock('#/common/auth/client', () => ({
   getAuthAccessTokenForSession: jest.fn(),
+  verifyAuthProviderBinding: jest.fn(async () => ({
+    status: 200,
+    issuer: 'https://issuer.test',
+    subject: 'owner',
+  })),
 }))
 jest.mock('applets/energy/common/buildingCreation/CreationProvider', () => ({
   useCreationSection: () => {
@@ -72,6 +78,10 @@ jest.mock('applets/energy/common/buildingCreation/CreationProvider', () => ({
 }))
 
 let scope: SavedBuildingsScope
+let restoreOwnerRuntime: () => void
+beforeEach(() => {
+  restoreOwnerRuntime = installOwnerTestRuntime()
+})
 const setup = async ({
   baseline = acceptedUtilities(undefined),
   deferBaseline = false,
@@ -102,14 +112,27 @@ const setup = async ({
     : Promise.resolve()
   const baselineRead = baselineDelay.then(() => {
     if (deferBaseline && baseline)
-      mockController.rebaseBaseline({ key: mockKey, result: baseline })
+      scope.publishSettledObservation(
+        mockController.origin,
+        mockKey,
+        baseline,
+        {
+          key: 'synthetic-owner-operation',
+          stamp: '',
+          operation: null,
+        }
+      )
   })
   jest
     .spyOn(mockController, 'loadBaseline')
     .mockImplementation(() => baselineRead)
   mockController.confirm(document.base)
   if (!deferBaseline && baseline)
-    mockController.rebaseBaseline({ key: mockKey, result: baseline })
+    scope.publishSettledObservation(mockController.origin, mockKey, baseline, {
+      key: 'synthetic-owner-operation',
+      stamp: '',
+      operation: null,
+    })
   const tolgee = Tolgee()
     .use(FormatIcu())
     .init({
@@ -137,6 +160,7 @@ const setup = async ({
   }
 }
 afterEach(() => {
+  restoreOwnerRuntime()
   scope?.clear()
   jest.restoreAllMocks()
   if (originalFetch) globalThis.fetch = originalFetch
@@ -238,7 +262,9 @@ it('gates edits until the first owner read and preserves untouched utility answe
           get: (name: string) =>
             name.toLowerCase() === 'etag'
               ? `"ub1:${accepted.saved_id}:2"`
-              : null,
+              : name.toLowerCase() === 'cache-control'
+                ? 'no-store'
+                : null,
         },
         json: async () => accepted,
       }) as Response
@@ -266,7 +292,7 @@ it('gates edits until the first owner read and preserves untouched utility answe
     expect(mockController.get(mockKey)!.mutation).toBe('accepted')
   )
 })
-it('distinguishes null ancestors, unanswered and zero in saved/current-state display', async () => {
+it('distinguishes exact values, unknown, unanswered and zero in saved display', async () => {
   const tolgee = Tolgee()
     .use(FormatIcu())
     .init({
@@ -279,14 +305,38 @@ it('distinguishes null ancestors, unanswered and zero in saved/current-state dis
       <TolgeeProvider tolgee={tolgee}>
         <AppThemeProvider>
           <SavedUtilitiesInputs
-            utilities={{ electricity: { grid_import_kwh: 0 }, water: null }}
+            utilities={{
+              electricity: {
+                grid_import_kwh: Number('1000000000000000128'),
+                calendar_year: null,
+              },
+              water: { supplied_volume_m3: 0 },
+            }}
           />
         </AppThemeProvider>
       </TolgeeProvider>
     )
   })
   const display = within(screen.getByTestId('energy-saved-utilities'))
-  expect(display.getByText('0 kWh')).toBeVisible()
+  expect(display.getByText('1000000000000000128 kWh')).toBeVisible()
+  expect(display.getByText('0 m³')).toBeVisible()
+  expect(display.getByText(en.utilities.status.unknown)).toBeVisible()
   expect(display.getByText(en.utilities.status.missing)).toBeVisible()
-  expect(display.getAllByText(en.utilities.status.unknown)).toHaveLength(2)
+})
+it('prefills an exact large integer without changing its displayed digits', async () => {
+  await act(async () => {
+    await setup({
+      baseline: acceptedUtilities({
+        electricity: {
+          grid_import_kwh: Number('1000000000000000128'),
+        },
+      }),
+    })
+  })
+
+  expect(
+    screen.getByRole('textbox', {
+      name: en.utilities.field.electricity_amount,
+    })
+  ).toHaveValue('1000000000000000128')
 })

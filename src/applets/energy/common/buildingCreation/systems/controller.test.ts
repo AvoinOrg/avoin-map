@@ -1,4 +1,9 @@
 /** @jest-environment node */
+import {
+  installOwnerTestRuntime,
+  ownerReply,
+  waitForDispatch,
+} from 'applets/energy/common/savedBuildings/__fixtures__/ownerRuntime'
 import { webcrypto } from 'node:crypto'
 Object.defineProperty(globalThis, 'crypto', {
   value: webcrypto,
@@ -13,8 +18,14 @@ import { projectSystemsCopy } from './copy'
 import { SavedBuildingV3Schema } from '../../savedBuildings/schema'
 import { shareControl } from './controls'
 import { getAuthAccessTokenForSession } from '#/common/auth/client'
+import { SystemsCopySession } from './copySession'
 jest.mock('#/common/auth/client', () => ({
   getAuthAccessTokenForSession: jest.fn(),
+  verifyAuthProviderBinding: jest.fn(async () => ({
+    status: 200,
+    issuer: 'https://issuer.test',
+    subject: 'owner',
+  })),
 }))
 let stored = structuredClone(examples.owner_read)
 // Keep this existing transport regression suite pinned to its frozen v3 service.
@@ -28,12 +39,12 @@ jest.mock('../../savedBuildings/representation', () => {
 })
 const scopes: SavedBuildingsScope[] = []
 const response = () =>
-  new Response(JSON.stringify(stored), {
+  ownerReply(JSON.stringify(stored), {
     headers: { etag: `"ub1:${stored.saved_id}:${stored.revision}"` },
   })
 const native = async (input: RequestInfo | URL) =>
   String(input).endsWith('/building-hvac-choices')
-    ? new Response(JSON.stringify(examples.catalog))
+    ? ownerReply(JSON.stringify(examples.catalog))
     : response()
 const setup = async () => {
   const scope = new SavedBuildingsScope({
@@ -63,7 +74,9 @@ const setup = async () => {
   await controller.loadBaseline(stored.building_key)
   return { controller, key: stored.building_key }
 }
+let restoreOwnerRuntime: () => void
 beforeEach(() => {
+  restoreOwnerRuntime = installOwnerTestRuntime()
   stored = structuredClone(examples.owner_read)
   global.fetch = jest.fn(native)
   jest.mocked(getAuthAccessTokenForSession).mockResolvedValue({
@@ -74,6 +87,7 @@ beforeEach(() => {
   })
 })
 afterEach(() => {
+  restoreOwnerRuntime()
   scopes.splice(0).forEach((scope) => scope.clear())
   jest.restoreAllMocks()
 })
@@ -119,6 +133,94 @@ test('several raw controls remain private/dirty across other systems edits and d
   expect(controller.get(key)!.buffers).toEqual({})
   expect(dirtyPaths(controller.get(key)!)).not.toContain(SYSTEMS_PATH)
 })
+
+test.each(['numeric', 'unknown', 'reset'])(
+  'incompatible HVAC blocks copy and structured save, while an outage permits %s work',
+  async (intent) => {
+    const { controller, key } = await setup()
+    expect(controller.representation.status).toBe('available')
+    const copy = new SystemsCopySession(controller, key)
+    const disconnect = copy.connect()
+    try {
+      expect(copy.canCopy()).toBe(true)
+      const systems = controller.get(key)!.values[SYSTEMS_PATH]!
+      if (intent === 'reset')
+        controller.resetSection({ key, section: 'systems' })
+      else
+        controller.editSection({
+          key,
+          section: 'systems',
+          intent: {
+            set: {
+              [SYSTEMS_PATH]: {
+                ...systems,
+                heated_quantities: {
+                  total_area_m2: intent === 'unknown' ? null : 17,
+                },
+              },
+            },
+          },
+        })
+      const canSave = () =>
+        sectionStatus(controller.get(key)!, controller.registration('systems'))
+          .canSave
+      expect(canSave()).toBe(true)
+      jest.mocked(fetch).mockResolvedValueOnce(
+        ownerReply(
+          JSON.stringify({
+            ...examples.catalog,
+            capability_version: 'incompatible-fixture',
+          })
+        )
+      )
+      await controller.loadHvacCatalog()
+      expect(controller.representation.status).toBe('incompatible')
+      expect(copy.canCopy()).toBe(false)
+      expect(canSave()).toBe(false)
+      await expect(
+        controller.saveSection({ key, section: 'systems' })
+      ).rejects.toThrow('Draft is not saveable')
+      expect(
+        jest
+          .mocked(fetch)
+          .mock.calls.some(([, init]) => init?.method === 'PATCH')
+      ).toBe(false)
+      await controller.loadHvacCatalog()
+      expect(controller.representation.status).toBe('available')
+      jest
+        .mocked(fetch)
+        .mockResolvedValueOnce(ownerReply('{}', { status: 503 }))
+      await controller.loadHvacCatalog()
+      expect(controller.representation.status).toBe('unavailable')
+      expect(copy.canCopy()).toBe(true)
+      expect(canSave()).toBe(true)
+      jest
+        .mocked(fetch)
+        .mockResolvedValueOnce(ownerReply('{}', { status: 412 }))
+      await controller.saveSection({ key, section: 'systems' })
+      const patch = jest
+        .mocked(fetch)
+        .mock.calls.find(([, init]) => init?.method === 'PATCH')?.[1]
+      expect(JSON.parse(String(patch?.body))).toMatchObject(
+        intent === 'reset'
+          ? { unset: expect.arrayContaining([SYSTEMS_PATH]) }
+          : {
+              set: {
+                scenario_inputs: {
+                  systems: {
+                    heated_quantities: {
+                      total_area_m2: intent === 'unknown' ? null : 17,
+                    },
+                  },
+                },
+              },
+            }
+      )
+    } finally {
+      disconnect()
+    }
+  }
+)
 test('atomic PATCH preserves newer nested buffers and sibling edits after accepted response', async () => {
   const { controller, key } = await setup(),
     systems = controller.get(key)!.values[SYSTEMS_PATH]!
@@ -148,7 +250,7 @@ test('atomic PATCH preserves newer nested buffers and sibling edits after accept
     return native(input)
   })
   const pending = controller.saveSection({ key, section: 'systems' })
-  await new Promise((resolve) => setTimeout(resolve, 0))
+  await waitForDispatch(() => deliver)
   controller.editBuffer({
     key,
     section: 'systems',
@@ -197,7 +299,7 @@ test('submitted source index becomes UUID error and a later reorder fences stale
       },
     })
   const error = () =>
-    new Response(
+    ownerReply(
       JSON.stringify({
         detail: [
           {
@@ -219,7 +321,9 @@ test('submitted source index becomes UUID error and a later reorder fences stale
       { status: 422 }
     )
   write()
-  global.fetch = jest.fn(async () => error())
+  global.fetch = jest.fn(async (_url, init) =>
+    init?.method === 'PATCH' ? error() : response()
+  )
   await controller.saveSection({ key, section: 'systems' })
   expect(controller.get(key)?.error?.controls).toEqual([
     shareControl(systems.heating!.sources[1].source_id),
@@ -227,14 +331,15 @@ test('submitted source index becomes UUID error and a later reorder fences stale
   expect(controller.get(key)?.error?.message).not.toContain('reflected')
   write()
   let deliver!: (response: Response) => void
-  global.fetch = jest.fn(
-    () =>
-      new Promise<Response>((done) => {
-        deliver = done
-      })
+  global.fetch = jest.fn((_url, init) =>
+    init?.method === 'PATCH'
+      ? new Promise<Response>((done) => {
+          deliver = done
+        })
+      : Promise.resolve(response())
   )
   const pending = controller.saveSection({ key, section: 'systems' })
-  await new Promise((resolve) => setTimeout(resolve, 0))
+  await waitForDispatch(() => deliver)
   controller.editSection({
     key,
     section: 'systems',
@@ -259,7 +364,7 @@ test('submitted source index becomes UUID error and a later reorder fences stale
 test('catalog outage allows retained numeric changes and clear, and blocks new choices', async () => {
   const { controller, key } = await setup(),
     systems = controller.get(key)!.values[SYSTEMS_PATH]!
-  global.fetch = jest.fn(async () => new Response('{}', { status: 503 }))
+  global.fetch = jest.fn(async () => ownerReply('{}', { status: 503 }))
   await controller.loadHvacCatalog()
   const next = {
     ...systems,
@@ -345,7 +450,7 @@ test('retained historical destination choices remain valid; copied heating UUIDs
 
 test('catalog loss retains the owner baseline and existing structured answers', async () => {
   const { controller, key } = await setup()
-  global.fetch = jest.fn(async () => new Response('{}', { status: 404 }))
+  global.fetch = jest.fn(async () => ownerReply('{}', { status: 404 }))
   await controller.loadHvacCatalog()
   expect(controller.get(key)?.baselineStatus).toBe('present')
   expect(
@@ -386,7 +491,8 @@ test('an owner refresh with overlapping atomic systems changes requires delibera
     sectionStatus(controller.get(key)!, controller.registration('systems'))
       .canSave
   ).toBe(false)
-  controller.reconcile({ key, keepEdits: [] })
+  await controller.reloadForReconciliation(key)
+  await controller.reconcile({ key, keepEdits: [] })
   expect(
     controller.get(key)?.values[SYSTEMS_PATH]?.heated_quantities?.total_area_m2
   ).toBe(999)

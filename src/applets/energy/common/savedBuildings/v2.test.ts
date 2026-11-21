@@ -75,7 +75,10 @@ test('v2 reads select the representation explicitly, retain no-store and refuse 
   const fetch = jest.fn(
     async () =>
       new Response(JSON.stringify(value), {
-        headers: { etag: `"ub1:${value.saved_id}:${value.revision}"` },
+        headers: {
+          'Cache-Control': 'no-store',
+          etag: `"ub1:${value.saved_id}:${value.revision}"`,
+        },
       })
   )
   const options = {
@@ -104,7 +107,7 @@ test('v2 reads select the representation explicitly, retain no-store and refuse 
   })
   fetch.mockResolvedValueOnce(
     new Response(JSON.stringify(sourceBackedSavedBuilding()), {
-      headers: { etag: '"v1"' },
+      headers: { 'Cache-Control': 'no-store', etag: '"v1"' },
     })
   )
   await expect(fetchSavedBuilding(options)).rejects.toMatchObject({
@@ -138,7 +141,10 @@ test('v2 private labels count Unicode code points, and owner reads reject mismat
       fetch: jest.fn(
         async () =>
           new Response(JSON.stringify(valid), {
-            headers: { etag: `"ub1:${valid.saved_id}:${valid.revision + 1}"` },
+            headers: {
+              'Cache-Control': 'no-store',
+              etag: `"ub1:${valid.saved_id}:${valid.revision + 1}"`,
+            },
           })
       ),
     })

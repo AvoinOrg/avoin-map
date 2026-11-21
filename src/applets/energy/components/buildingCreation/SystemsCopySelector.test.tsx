@@ -17,6 +17,7 @@ import { SYSTEMS_PATHS } from 'applets/energy/common/buildingCreation/systems/mo
 import { SavedBuildingsScope } from 'applets/energy/common/savedBuildings/lifecycle'
 import { fetchSavedBuilding } from 'applets/energy/common/savedBuildings/client'
 import { SavedBuildingError } from 'applets/energy/common/savedBuildings/errors'
+import { HvacCatalogSchema } from 'applets/energy/common/savedBuildings/hvacCatalog'
 import type { SavedBuildingSummary } from 'applets/energy/common/savedBuildings/schema'
 import examples from 'applets/energy/common/savedBuildings/__fixtures__/personal-v3.json'
 import type { useSavedBuildingsList } from 'applets/energy/common/savedBuildings/queries'
@@ -39,6 +40,7 @@ jest.mock('applets/energy/common/savedBuildings/client', () => ({
 }))
 jest.mock('#/common/auth/client', () => ({
   getAuthAccessTokenForSession: jest.fn(),
+  verifyAuthProviderBinding: jest.fn(async () => ({ status: 200, issuer: 'https://issuer.test', subject: 'owner' })),
 }))
 const summary = (key: string, id: string): SavedBuildingSummary =>
   ({
@@ -70,7 +72,10 @@ const setup = async () => {
     validate: () => [],
     render: () => null,
   })
-  jest.spyOn(mockController.representation, 'resolve').mockResolvedValue(3)
+  mockController.representation.catalog = HvacCatalogSchema.parse(
+    examples.catalog
+  )
+  mockController.representation.status = 'available'
   jest.mocked(fetchSavedBuilding).mockResolvedValue({
     document: examples.owner_read as never,
     etag: `"ub1:${examples.owner_read.saved_id}:${examples.owner_read.revision}"`,

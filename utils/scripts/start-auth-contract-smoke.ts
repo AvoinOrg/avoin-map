@@ -34,6 +34,7 @@ const OIDC_SCOPE = OIDC_SCOPES.join(' ')
 
 let mockIssuer = ''
 const tokenRequestGrantTypes: string[] = []
+const bindingBearers: (string | undefined)[] = []
 
 const readRequestBody = async (request: IncomingMessage) =>
   new Promise<string>((resolve, reject) => {
@@ -157,6 +158,28 @@ const startMockOidcServer = async () =>
         return
       }
 
+      if (request.url === '/oidc/v1/userinfo') {
+        const bearer = request.headers.authorization
+        bindingBearers.push(bearer)
+        assert.equal(request.headers.cookie, undefined)
+        if (bearer === 'Bearer redirect-attempt') {
+          response.writeHead(307, { Location: '/binding-redirect-target' })
+          response.end()
+        } else {
+          writeJson({
+            response,
+            body: {
+              sub:
+                bearer === 'Bearer exact-outgoing-token'
+                  ? 'zitadel-user-id'
+                  : 'other-zitadel-subject',
+            },
+          })
+        }
+        return
+      }
+      if (request.url === '/binding-redirect-target')
+        bindingBearers.push('redirect-followed')
       response.writeHead(404)
       response.end('not found')
     })
@@ -345,6 +368,39 @@ const runSmoke = async () => {
     )
     // Only cookies survive the fresh in-memory auth instance used after deploy.
     const postDeployAuth = createStartAuth(getStartAuthEnv())
+    const verifyBinding = (token: string, cookie = sessionCookieHeader) =>
+      postDeployAuth.handler(
+        new Request(AUTH_BASE_URL + '/api/auth/verify-provider-binding', {
+          method: 'POST',
+          headers: {
+            cookie,
+            authorization: 'Bearer ' + token,
+            origin: AUTH_BASE_URL,
+            'content-type': 'application/json',
+          },
+          body: '{}',
+        })
+      )
+    const verified = await verifyBinding('exact-outgoing-token')
+    assert.equal(verified.status, 200)
+    assert.equal(verified.headers.get('cache-control'), 'no-store')
+    assert.deepEqual(await verified.json(), {
+      issuer: mockIssuer,
+      subject: 'zitadel-user-id',
+      session: [
+        (sessionData?.session as { id?: string })?.id,
+        (sessionData?.session as { userId?: string })?.userId,
+        (sessionData?.user as { id?: string })?.id,
+      ],
+    })
+    assert.equal((await verifyBinding('wrong-owner')).status, 409)
+    assert.equal((await verifyBinding('redirect-attempt')).status, 503)
+    assert.equal((await verifyBinding('unauthorized', '')).status, 401)
+    assert.deepEqual(bindingBearers, [
+      'Bearer exact-outgoing-token',
+      'Bearer wrong-owner',
+      'Bearer redirect-attempt',
+    ])
     const previousGenerationResponse = await postDeployAuth.handler(
       new Request(`${AUTH_BASE_URL}/api/auth/get-session`, {
         headers: {
@@ -511,7 +567,7 @@ const runSmoke = async () => {
     assert.equal(signedOutSession, null)
 
     console.log(
-      'Start Better Auth scopes, session migration, refresh, and logout contract smoke passed'
+      'Start Better Auth scopes, outgoing bearer binding, session migration, refresh, and logout contract smoke passed'
     )
   } finally {
     await new Promise<void>((resolve, reject) => {

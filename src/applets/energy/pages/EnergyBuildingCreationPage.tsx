@@ -60,7 +60,7 @@ import type { BuildingResult } from '#/common/search/unifiedSearch/types'
 
 const EnergyBuildingCreationPage = () => {
   const { t } = useTranslate('energiakartta')
-  const { status } = useSavedBuildings()
+  const { status, retryOwnerSession } = useSavedBuildings()
   const origin = getCreationCanonicalOrigin()
   const features = useMapStore((state) => state.selectedFeatures)
   const setFeatures = useMapStore((state) => state.setSelectedFeatures)
@@ -503,7 +503,13 @@ const EnergyBuildingCreationPage = () => {
                 ) : status === 'unauthenticated' ? (
                   <Box sx={{ mb: 3 }}>
                     <Box component="p">
-                      <Copy name="login_required" />
+                      <Copy
+                        name={
+                          retryOwnerSession
+                            ? 'error.unavailable'
+                            : 'login_required'
+                        }
+                      />
                     </Box>
                     <EnergyLoginControls />
                   </Box>

@@ -28,6 +28,21 @@ export const checkSavedReadSignal = (signal: AbortSignal) => {
   if (signal.aborted) throw abortSavedRead()
 }
 
+export const hasUpstreamNoStore = (headers: Headers) =>
+  headers
+    .get('Cache-Control')
+    ?.split(',')
+    .some((directive) => directive.trim().toLowerCase() === 'no-store') === true
+
+export const ownerErrorCode = async (response: Response) => {
+  try {
+    const value = await response.clone().json()
+    return typeof value?.detail?.code === 'string' ? value.detail.code : null
+  } catch {
+    return null
+  }
+}
+
 // Inspect documented machine codes only. Never retain/reflect backend prose.
 export const personalServiceFailure = async (response: Response) => {
   if (![409, 503].includes(response.status)) return null

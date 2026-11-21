@@ -9,8 +9,14 @@ import { fetchCanonicalBuilding } from './client'
 import { SavedBuildingsScope } from '../savedBuildings/lifecycle'
 import { fetchSavedBuilding } from '../savedBuildings/client'
 import { getAuthAccessTokenForSession } from '#/common/auth/client'
+import { installOwnerTestRuntime } from '../savedBuildings/__fixtures__/ownerRuntime'
 jest.mock('#/common/auth/client', () => ({
   getAuthAccessTokenForSession: jest.fn(),
+  verifyAuthProviderBinding: jest.fn(async () => ({
+    status: 200,
+    issuer: 'https://disposable-fixture.test',
+    subject: 'synthetic-delayed-owner',
+  })),
 }))
 // This response-loss probe shares the frozen v2 fixture and cleanup contract.
 jest.mock('../savedBuildings/representation', () => {
@@ -94,6 +100,7 @@ integrationTest(
       release = done
     })
     let commit: Promise<Response> | null = null
+    const restoreRuntime = installOwnerTestRuntime()
     try {
       await cleanup()
       const canonical = await fetchCanonicalBuilding({
@@ -122,9 +129,9 @@ integrationTest(
       await controller.saveSection({ key, section: 'property' })
       expect(controller.get(key)!.mutation).toBe('outcome-unknown')
       expect(controller.get(key)!.reconciliation).toBe('absent')
-      expect(() => controller.reconcile({ key, keepEdits: [] })).toThrow(
-        'unknown'
-      )
+      await expect(
+        controller.reconcile({ key, keepEdits: [] })
+      ).rejects.toThrow('unknown')
       await expect(
         controller.saveSection({ key, section: 'property' })
       ).rejects.toThrow()
@@ -137,8 +144,10 @@ integrationTest(
       expect(persisted.document.overrides.floor_area).toBe(77)
       expect(controller.get(key)!.mutation).toBe('outcome-unknown')
       await controller.reloadForReconciliation(key)
-      controller.reconcile({ key, keepEdits: [] })
-      expect(controller.get(key)!.mutation).toBe('accepted')
+      await expect(
+        controller.reconcile({ key, keepEdits: [] })
+      ).rejects.toThrow('unknown')
+      expect(controller.get(key)!.mutation).toBe('outcome-unknown')
     } finally {
       release?.()
       if (commit) await commit.catch(() => {})
@@ -147,6 +156,7 @@ integrationTest(
         await cleanup()
       } finally {
         scope.clear()
+        restoreRuntime()
       }
     }
   },

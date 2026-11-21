@@ -1,25 +1,34 @@
 /** @jest-environment node */
 // Explicit-only, mutation-bearing proof against a marked disposable actual API.
 import fs from 'node:fs'
-import { webcrypto } from 'node:crypto'
 import { CreationController } from '../controller'
 import { fetchCanonicalBuilding, buildingUrl } from '../client'
 import { SystemsCopySession } from './copySession'
 import { SYSTEMS_PATHS, validateSystems } from './model'
 import { SavedBuildingsScope } from '../../savedBuildings/lifecycle'
+import { installOwnerTestRuntime } from '../../savedBuildings/__fixtures__/ownerRuntime'
 import {
   fetchSavedBuilding,
   fetchSavedBuildingsPage,
 } from '../../savedBuildings/client'
 import { HVAC_CAPABILITY, SYSTEMS_PATH } from '../../savedBuildings/hvac'
 import { getAuthAccessTokenForSession } from '#/common/auth/client'
-Object.defineProperty(globalThis, 'crypto', {
-  value: webcrypto,
-  configurable: true,
-})
 jest.mock('#/common/auth/client', () => ({
   getAuthAccessTokenForSession: jest.fn(),
+  verifyAuthProviderBinding: jest.fn(async () => ({
+    status: 200,
+    issuer: 'https://disposable-fixture.test',
+    subject: 'copy-fixture-owner-0',
+  })),
 }))
+// Keep this immutable historical fixture and every controller/copy read on v3.
+jest.mock('../../savedBuildings/representation', () => {
+  const actual = jest.requireActual('../../savedBuildings/representation')
+  return {
+    ...actual,
+    PERSONAL_SCHEMA_VERSION: 3,
+  }
+})
 const run =
   process.argv.includes('--runTestsByPath') &&
   process.argv.some((arg) => arg.endsWith('systems/copy.integration.test.ts'))
@@ -132,6 +141,8 @@ run(
         validate: () => [],
         render: () => null,
       })
+      await controller.loadHvacCatalog()
+      expect(controller.hvacCatalog).not.toBeNull()
       controller.confirm(
         await fetchCanonicalBuilding({
           origin: runtime.origin,
@@ -157,6 +168,7 @@ run(
       overrides: row.document.overrides,
       scenario_inputs: row.document.scenario_inputs,
     })
+    const restoreRuntime = installOwnerTestRuntime()
     try {
       await cleanup()
       expect(
@@ -306,8 +318,12 @@ run(
       disconnect()
     } finally {
       scopes.forEach((scope) => scope.clear())
-      await cleanup()
-      observer.mockRestore()
+      restoreRuntime()
+      try {
+        await cleanup()
+      } finally {
+        observer.mockRestore()
+      }
     }
   },
   90000

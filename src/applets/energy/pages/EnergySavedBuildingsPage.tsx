@@ -108,9 +108,11 @@ const EnergySavedBuildingsPage = () => {
                   <TText
                     ns="energiakartta"
                     keyName={
-                      read.reauthenticationRequired
-                        ? 'saved_building.error.unauthenticated'
-                        : 'saved_building.login_required'
+                      read.retryOwnerSession
+                        ? 'saved_building.error.unavailable'
+                        : read.reauthenticationRequired
+                          ? 'saved_building.error.unauthenticated'
+                          : 'saved_building.login_required'
                     }
                   />
                 </Box>

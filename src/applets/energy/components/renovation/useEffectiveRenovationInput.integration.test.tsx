@@ -5,6 +5,10 @@ jest.mock('applets/energy/common/savedBuildings/hvacCatalog', () => ({
 }))
 import React, { useLayoutEffect } from 'react'
 import { act, render, screen, waitFor } from '@testing-library/react'
+import { Tolgee, TolgeeProvider } from '@tolgee/react'
+import { FormatIcu } from '@tolgee/format-icu'
+import { AppThemeProvider } from '#/common/style/theme'
+import en from '@i18n/energiakartta/en.json'
 import { AuthSessionContext } from '#/common/auth/sessionContext'
 import type { AuthSessionResult } from '#/common/auth/types'
 import {
@@ -16,7 +20,11 @@ import { PROPERTY_PATHS } from 'applets/energy/common/buildingCreation/property/
 import { fetchSavedBuilding } from 'applets/energy/common/savedBuildings/client'
 import { SavedBuildingError } from 'applets/energy/common/savedBuildings/errors'
 import { useSavedBuilding } from 'applets/energy/common/savedBuildings/queries'
-import { SavedBuildingsProvider } from 'applets/energy/common/savedBuildings/SavedBuildingsProvider'
+import {
+  SavedBuildingsProvider,
+  useSavedBuildings,
+} from 'applets/energy/common/savedBuildings/SavedBuildingsProvider'
+import EnergySavedBuildingPage from 'applets/energy/pages/EnergySavedBuildingPage'
 import { personalV2SavedBuilding } from 'applets/energy/common/savedBuildings/__fixtures__/documents'
 import type { CanonicalBuildingV1 } from 'applets/energy/common/savedBuildings/schema'
 import type { EnergymapSelectedBuilding } from 'applets/energy/common/types'
@@ -37,6 +45,20 @@ jest.mock('#/common/store/userStore', () => ({
 }))
 jest.mock('applets/energy/common/savedBuildings/client', () => ({
   fetchSavedBuilding: jest.fn(),
+}))
+jest.mock('#/common/navigation/navigation', () => ({
+  useAppParams: () => ({ locale: 'en' }),
+}))
+jest.mock('#/common/navigation/appRouteLinks', () => ({
+  AppRouteLink: ({ children }: React.PropsWithChildren) => (
+    <a href="/en/energy">{children}</a>
+  ),
+}))
+jest.mock('#/components/Sidebar', () => ({
+  SidebarBoundary: ({ children }: React.PropsWithChildren) => <>{children}</>,
+  SidebarContentBox: ({ children }: React.PropsWithChildren) => <>{children}</>,
+  IntoSidebarHeaderSlot: () => null,
+  SidebarHeader: () => null,
 }))
 
 const properties = {
@@ -112,6 +134,7 @@ const auth = (owner: string): AuthSessionResult => ({
 let controller: CreationController
 let query: ReturnType<typeof useSavedBuilding>
 let current: ReturnType<typeof useEffectiveRenovationInput>
+let owner: ReturnType<typeof useSavedBuildings>
 const Registrations = () => {
   const next = useCreationController()!
   useLayoutEffect(() => {
@@ -152,10 +175,12 @@ const Editor = ({ canonical }: { canonical: CanonicalBuildingV1 }) => {
 const Reader = ({ building }: { building: EnergymapSelectedBuilding }) => {
   const next = useEffectiveRenovationInput(building)
   const detail = useSavedBuilding(building.buildingKey)
+  const access = useSavedBuildings()
   useLayoutEffect(() => {
     current = next
     query = detail
-  }, [next, detail])
+    owner = access
+  }, [next, detail, access])
   const metric = { metric: 'energy', components: ['total'] } as const
   const context = { input: next.input, metric }
   const top = evaluateScenario({ context, selection: [] }).result
@@ -187,11 +212,13 @@ const Harness = ({
   building,
   canonical,
   editor = false,
+  showDetail = false,
 }: {
   session: AuthSessionResult
   building: EnergymapSelectedBuilding
   canonical: CanonicalBuildingV1
   editor?: boolean
+  showDetail?: boolean
 }) => (
   <AuthSessionContext.Provider value={session}>
     <SavedBuildingsProvider>
@@ -200,7 +227,12 @@ const Harness = ({
         {editor ? (
           <Editor canonical={canonical} />
         ) : (
-          <Reader building={building} />
+          <>
+            <Reader building={building} />
+            {showDetail && (
+              <EnergySavedBuildingPage buildingKey={building.buildingKey} />
+            )}
+          </>
         )}
       </CreationProvider>
     </SavedBuildingsProvider>
@@ -377,13 +409,11 @@ it('preserves actual dirty personal values when the saved record definitively di
     .mocked(fetchSavedBuilding)
     .mockRejectedValue(new SavedBuildingError('not-found', 404))
   view.rerender(<Harness {...props} />)
-  await expectArea(175, 'draft')
-  expect(controller.get(props.building.buildingKey)?.baseline).toBeNull()
+  await waitFor(() => expect(current.readState).toBe('failed'))
+  expect(controller.get(props.building.buildingKey)?.mutation).toBe('conflict')
   expect(
-    controller.get(props.building.buildingKey)?.values[
-      'overrides.construction_year'
-    ]
-  ).toBeUndefined()
+    controller.get(props.building.buildingKey)?.values['overrides.floor_area']
+  ).toBe(175)
 })
 
 it.each([
@@ -458,5 +488,76 @@ it.each([
     )
     await expectArea(100, 'public')
     expect(previousController.get(props.building.buildingKey)).toBeUndefined()
+  }
+)
+
+it.each(['late-200', 'late-404'])(
+  'shares the latest owner observation between saved detail and renovation after %s',
+  async (late) => {
+    const first = accepted()
+    first.document.display_name = 'First private record'
+    jest.mocked(fetchSavedBuilding).mockResolvedValue(first)
+    const building = selected()
+    const tolgee = Tolgee()
+      .use(FormatIcu())
+      .init({
+        language: 'en',
+        defaultNs: 'energiakartta',
+        staticData: { 'en:energiakartta': en },
+      })
+    render(
+      <TolgeeProvider tolgee={tolgee}>
+        <AppThemeProvider disableCssBaseline>
+          <Harness
+            session={auth('A')}
+            building={building}
+            canonical={first.document.base!}
+            showDetail
+          />
+        </AppThemeProvider>
+      </TolgeeProvider>
+    )
+    await screen.findByTestId('saved-building-detail')
+    await expectArea(150, 'saved')
+    const scope = owner.scope!
+    const options = { origin: owner.origin!, key: building.buildingKey! }
+    let release!: () => void
+    const earlier = new Promise<ReturnType<typeof accepted>>(
+      (resolve, reject) => {
+        release = () =>
+          late === 'late-200'
+            ? resolve(accepted({ area: 900, revision: 2 }))
+            : reject(new SavedBuildingError('not-found', 404))
+      }
+    )
+    jest.mocked(fetchSavedBuilding).mockReturnValueOnce(earlier)
+    await act(async () => {
+      const superseded = scope.observe(options).catch((error) => error)
+      if (late === 'late-200')
+        jest
+          .mocked(fetchSavedBuilding)
+          .mockRejectedValueOnce(new SavedBuildingError('not-found', 404))
+      else
+        jest
+          .mocked(fetchSavedBuilding)
+          .mockResolvedValueOnce(accepted({ area: 350, revision: 3 }))
+      await scope.observe(options)
+      release()
+      expect(await superseded).toMatchObject({ name: 'AbortError' })
+    })
+    if (late === 'late-200') {
+      expect(screen.queryByTestId('saved-building-detail')).toBeNull()
+      expect(screen.getByRole('alert').textContent).toContain(
+        'unavailable to this account'
+      )
+      await expectArea(100, 'public')
+      expect(query.observation?.result).toBe('absent')
+    } else {
+      expect(screen.getByTestId('saved-building-detail')).toBeTruthy()
+      await expectArea(350, 'saved')
+      expect(query.observation?.result).toMatchObject({
+        document: { revision: 3 },
+      })
+    }
   }
 )

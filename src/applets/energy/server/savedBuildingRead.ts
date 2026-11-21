@@ -1,6 +1,10 @@
 import http from 'node:http'
 import https from 'node:https'
-import { resolveBuildingApiOrigin } from 'applets/energy/common/savedBuildings/config'
+import {
+  buildingApiRowSpace,
+  resolveBuildingApiOrigin,
+} from 'applets/energy/common/savedBuildings/config'
+import { hasUpstreamNoStore } from 'applets/energy/common/savedBuildings/errors'
 
 const joinChunks = (chunks: Uint8Array[], length: number) => {
   const bytes = new Uint8Array(length)
@@ -32,13 +36,17 @@ export const handleDotKeySavedBuildingRead = async ({
   }
   const key = search.get('building_key')
   const version = search.get('personal_schema_version')
+  const expectedOrigin = search.get('expected_origin')
   if (
     !['GET', 'PUT', 'PATCH'].includes(request.method) ||
     (canonical && request.method !== 'GET')
   )
     return failure(405)
   if (
-    (canonical && version !== null) ||
+    (canonical
+      ? version !== null || expectedOrigin !== null
+      : !expectedOrigin) ||
+    search.getAll('expected_origin').length > 1 ||
     search.getAll('personal_schema_version').length > 1 ||
     (version !== null && !['1', '2', '3', '5'].includes(version)) ||
     (key !== '.' && key !== '..') ||
@@ -47,7 +55,12 @@ export const handleDotKeySavedBuildingRead = async ({
     (search.has('kind') && !canonical) ||
     [...search.keys()].some(
       (name) =>
-        !['building_key', 'kind', 'personal_schema_version'].includes(name)
+        ![
+          'building_key',
+          'kind',
+          'personal_schema_version',
+          'expected_origin',
+        ].includes(name)
     )
   )
     return failure(422)
@@ -117,6 +130,11 @@ export const handleDotKeySavedBuildingRead = async ({
       process.env.ENERGY_BUILDING_API_ORIGIN?.trim() ||
         process.env.PUBLIC_ENERGY_BUILDING_API_ORIGIN
     )
+    if (
+      !canonical &&
+      buildingApiRowSpace(origin) !== buildingApiRowSpace(expectedOrigin!)
+    )
+      return failure(503)
   } catch {
     return failure(503)
   }
@@ -150,10 +168,21 @@ export const handleDotKeySavedBuildingRead = async ({
           response.on('aborted', () => reject(new Error('Upstream aborted')))
           response.on('end', () => {
             const status = response.statusCode ?? 503
-            if (status >= 300 && status < 400) {
+            const upstreamHeaders = new Headers()
+            const cache = response.headers['cache-control']
+            if (cache) upstreamHeaders.set('Cache-Control', String(cache))
+            if (
+              (status >= 300 && status < 400) ||
+              (!canonical && !hasUpstreamNoStore(upstreamHeaders))
+            ) {
               resolve(failure(503, true))
               return
             }
+            if (!canonical)
+              headers.set(
+                'Cache-Control',
+                upstreamHeaders.get('Cache-Control')!
+              )
             for (const name of ['etag', 'www-authenticate']) {
               const value = response.headers[name]
               if (typeof value === 'string') headers.set(name, value)

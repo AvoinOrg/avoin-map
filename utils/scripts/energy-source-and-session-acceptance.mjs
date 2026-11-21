@@ -1,15 +1,24 @@
 // Real local sandbox acceptance. Private inputs, cookies and responses stay in memory.
 import assert from 'node:assert/strict'
-import { readFile, mkdir, writeFile, stat } from 'node:fs/promises'
+import { readFile, writeFile, stat } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
-import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { parse as parseEnv } from 'dotenv'
 import { chromium, expect } from '@playwright/test'
+import { acquireUtilitiesResources } from './energy-utilities/resources.mjs'
+import { singleHopContextGet } from './energy-utilities/admission.mjs'
+import {
+  acceptanceRun,
+  candidateOptions,
+  qualifyBrowserV5,
+  qualifyNormalV5,
+  prepareSourceSessionEntry,
+} from './energy-utilities/run.mjs'
 
 const { values } = parseArgs({
   options: {
+    ...candidateOptions,
     'runtime-dir': { type: 'string' },
     'output-dir': { type: 'string' },
     'browser-client': { type: 'string' },
@@ -22,20 +31,9 @@ assert(
 )
 assert(['all', 'source', 'late-errors', 'expiry'].includes(values.phase))
 assert(!values['exercise-cleanup-recovery'] || values.phase === 'source')
-const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
-assert.equal(
-  git('branch', '--show-current'),
-  'energiakartta',
-  'Branch mismatch'
-)
-const branchRecord = await readFile(
-  '.codex-orch/features/F107.3.2-live-auth-and-owner-collection-acceptance/branch-selection.md',
-  'utf8'
-)
-const recordedBase = '95e24d757fef470103b2037576641e79f294e497'
-assert(branchRecord.includes(recordedBase))
-// Refuse even an empty existing directory: every invocation has its own evidence.
-await mkdir(values['output-dir'], { recursive: false, mode: 0o700 })
+const { checkout, admit, createGuard } = await prepareSourceSessionEntry({
+  values,
+})
 const { connectDevChrome } = await import(
   pathToFileURL(values['browser-client'])
 )
@@ -45,6 +43,8 @@ const privateJson = async (name) => {
   return JSON.parse(await readFile(path, 'utf8'))
 }
 const users = await privateJson('test-users.private.json')
+const preparedRuntime = await privateJson('prepared.json')
+assert.match(preparedRuntime.source_commit, /^[0-9a-f]{40}$/)
 const { keys } = await privateJson('source-acceptance-input.private.json')
 const seeded = await privateJson('seeded-records.private.json')
 const env = parseEnv(
@@ -59,7 +59,7 @@ const env = parseEnv(
 )
 assert.equal(env.PUBLIC_MOCK_AUTH_ENABLED, '0')
 const runtimeHandoff = await readFile(
-  '.codex-orch/state/local-sandbox-runtime-handoff-2026-10-29.md',
+  '/workspace/project/.codex-orch/state/local-sandbox-runtime-handoff-2026-10-29.md',
   'utf8'
 )
 assert.equal(
@@ -67,13 +67,16 @@ assert.equal(
   runtimeHandoff.match(/sandbox project (\d+)/)?.[1]
 )
 const app = 'http://localhost:6900'
-const api = 'http://localhost:6903'
+const browserApi = 'http://localhost:6903'
+const api = 'http://172.17.0.1:6903'
+const backend = await qualifyNormalV5({
+  runtimeDir: values['runtime-dir'],
+  api,
+})
 const collection = '/energy-data/user/buildings'
-const ownerPath = `${collection}/${encodeURIComponent(keys[0])}`
+const ownerPath = `${collection}/${encodeURIComponent(keys[0])}?personal_schema_version=5`
 const ledger = {
-  branch: git('branch', '--show-current'),
-  frontend_commit: git('rev-parse', 'HEAD'),
-  recorded_base: recordedBase,
+  ...checkout,
   runner_sha256: createHash('sha256')
     .update(await readFile(new URL(import.meta.url)))
     .digest('hex'),
@@ -92,14 +95,15 @@ const ledger = {
       ])
     )
   ),
-  backend_source: 'a089e350f174b96e0c18daafaafad91b76dbfbe7',
+  backend_source: backend,
   runtime_receipt: '.codex-orch/runtime/source-runtime-receipt-20261030.json',
   viewport: { width: 1440, height: 1080 },
   phase: values.phase,
   cleanup_recovery_exercise: values['exercise-cleanup-recovery'],
   app,
   api,
-  topology: 'browser-direct; existing same-origin bridge for dot keys',
+  topology:
+    'Dedicated Chrome with an isolated, authenticated HTTP request proxy per context',
   observed_at: new Date().toISOString(),
   target: 'local frontend and API, real sandbox provider and source',
   cases: [],
@@ -139,118 +143,161 @@ const record = async ({ id, action, kind = 'actual-local' }) => {
   console.log(`${id}: ${row.status}`)
   assert.equal(row.status, 'PASS', `${id} failed`)
 }
-let browser = await connectDevChrome(chromium)
-const contexts = []
-const expectedClosedPages = new WeakSet()
+let resources
+let releaseRead
 const diagnostics = {
   page_errors: 0,
+  page_error_stages: [],
   unexpected_browser_disconnects: 0,
   unexpected_page_closures: 0,
 }
-let closingOwned = false
-const observeBrowser = () =>
-  browser.on('disconnected', () => {
-    if (!closingOwned) diagnostics.unexpected_browser_disconnects++
-  })
-observeBrowser()
+const expectedClosedPages = new WeakSet()
 const thirdPartyRequests = []
+const guard = createGuard({
+  app,
+  api,
+  browserApi,
+  issuer: env.ZITADEL_ISSUER,
+  subject: users.empty.id,
+  key: keys[0],
+  onError: (reason) => run.fail(reason),
+})
+const run = acceptanceRun({
+  prepare: (signal) =>
+    acquireUtilitiesResources({
+      connectDevChrome,
+      chromium,
+      signal,
+      onUnexpectedDisconnect: () => {
+        diagnostics.unexpected_browser_disconnects++
+        run.fail('Unexpected test-client disconnect')
+      },
+      app,
+      api,
+      guard,
+      detachedCandidate: checkout.branch === 'detached',
+      key: keys[0],
+      users,
+    }),
+  release: () => releaseRead?.(),
+  writeEvidence: async ({ errors, failure }) => {
+    ledger.diagnostics = diagnostics
+    ledger.status =
+      failure || errors.length || diagnostics.page_errors ? 'FAIL' : 'PASS'
+    ledger.cleanup = errors.length
+      ? errors
+      : resources?.created
+        ? 'Confirmed exact conditional DELETE and typed 404 after all owned contexts closed'
+        : 'No fixture record created'
+    if (resources?.created || errors.length)
+      ledger.cases.push({
+        id: 'CONTROLLED-SOURCE-RECORD-CLEANUP',
+        kind: 'actual-local',
+        status: errors.length ? 'FAIL' : 'PASS',
+        facts: errors.length
+          ? {}
+          : {
+              allOwnedContextsClosed: true,
+              conditionalDelete204: true,
+              typedOwner404: true,
+            },
+      })
+    if (failure) ledger.failure_category = failure
+    await writeFile(
+      `${values['output-dir']}/results.json`,
+      JSON.stringify(ledger, null, 2) + '\n',
+      { mode: 0o600 }
+    )
+  },
+})
 const createPage = async () => {
-  const context = await browser.newContext({
-    viewport: { width: 1440, height: 1080 },
-  })
-  contexts.push(context)
-  const page = await context.newPage()
-  page.on('close', () => {
-    if (!closingOwned && !expectedClosedPages.has(page))
-      diagnostics.unexpected_page_closures++
-  })
-  page.on('pageerror', () => diagnostics.page_errors++)
-  page.on('request', (request) => {
+  const context = await resources.context({ width: 1440, height: 1080 })
+  context.on('request', (request) => {
     if (
-      ![app, api, new URL(env.ZITADEL_ISSUER).origin].includes(
+      ![app, api, browserApi, env.ZITADEL_ISSUER].includes(
         new URL(request.url()).origin
       )
     )
-      thirdPartyRequests.push({
-        url: request.url(),
-        headers: request.headers(),
-        body: request.postData(),
-      })
+      thirdPartyRequests.push(
+        request.allHeaders().then(
+          (headers) => [
+            request.url(),
+            ...Object.values(headers),
+            request.postData() ?? '',
+          ],
+          () => null
+        )
+      )
   })
-  page.setDefaultTimeout(30000)
-  page.setDefaultNavigationTimeout(45000)
+  const page = await context.newPage()
+  page.on('close', () => {
+    if (!resources.finalizing && !expectedClosedPages.has(page)) {
+      diagnostics.unexpected_page_closures++
+      run.fail('Unexpected owned page close')
+    }
+  })
+  page.on('pageerror', (error) => {
+    diagnostics.page_errors++
+    diagnostics.page_error_stages.push({
+      stage: step ?? 'page',
+      kind: /^(AbortError|CancelledError|TypeError|ReferenceError|SyntaxError)$/.test(
+        error.name
+      )
+        ? error.name
+        : 'Error',
+      category: /maplibre|map style/i.test(error.message)
+        ? 'map'
+        : /cancel|abort/i.test(error.message)
+          ? 'canceled'
+          : /event handler/i.test(error.message)
+            ? 'interaction'
+            : 'runtime',
+    })
+  })
   return { context, page }
 }
+const pageTokens = new WeakMap()
 const login = async ({ page, owner, navigate = true }) => {
-  step = 'login-owned-document'
-  if (navigate)
-    await page.goto(`${app}/en/energy`, { waitUntil: 'domcontentloaded' })
-  const result = page.waitForEvent('popup', { timeout: 45000 }).then(
-    (popup) => ({ popup }),
-    () => ({ popup: null })
-  )
-  await page
-    .getByRole('button', {
-      name: /^(Sign in to view saved buildings|Sign in)$/,
-    })
-    .last()
-    .click()
-  const { popup } = await result
-  assert(popup)
-  popup.on('pageerror', () => diagnostics.page_errors++)
   step = 'ordinary-provider-login'
-  await popup.locator('#loginName').fill(users[owner].login)
-  await popup.getByRole('button', { name: 'Next', exact: true }).click()
-  await popup.locator('input[type=password]').fill(users[owner].password)
-  await popup.locator('button[type=submit]').click()
-  step = 'authenticated-account-control'
-  await expect(
-    page
-      .getByRole('button', { name: 'My profile', exact: true })
-      .filter({ visible: true })
-      .last()
-  ).toBeVisible({ timeout: 60000 })
-  const info = await page.evaluate(async () =>
-    (await fetch('/api/userinfo')).json()
-  )
-  assert.equal(info.sub, users[owner].id)
-  const dismiss = page.getByRole('button', {
-    name: 'Close onboarding',
-    exact: true,
-  })
-  if (await dismiss.isVisible()) await dismiss.click()
+  const token = await resources.login(page, owner, navigate)
+  pageTokens.set(page, { token, subject: users[owner].id })
 }
-const getToken = (page) =>
-  page.evaluate(async () => {
-    const response = await fetch('/api/auth/get-access-token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ providerId: 'zitadel' }),
-    })
-    const data = await response.json()
-    return data.accessToken
+const getToken = (page) => pageTokens.get(page)?.token
+const probe = (context, path) =>
+  singleHopContextGet({
+    context, app, url: app + path, appUpstream: resources.appUpstream,
   })
-const request = ({ page, token, path, method = 'GET', headers = {}, body }) =>
-  page.evaluate(
-    async ({ url, token, method, headers, body }) => {
-      const response = await fetch(url, {
-        method,
-        headers: { ...headers, Authorization: `Bearer ${token}` },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-        cache: 'no-store',
-        credentials: 'omit',
-        redirect: 'error',
-      })
-      return {
-        status: response.status,
-        tag: response.headers.get('etag'),
-        noStore:
-          response.headers.get('cache-control')?.includes('no-store') === true,
-        body: response.status === 204 ? null : await response.json(),
-      }
-    },
-    { url: api + path, token, method, headers, body }
-  )
+const request = async ({
+  page,
+  token,
+  path,
+  method = 'GET',
+  headers = {},
+  body,
+}) => {
+  if (path.startsWith('/energy-data/buildings/')) {
+    assert.equal(method, 'GET')
+    const source = await fetch(api + path, {
+      redirect: 'error',
+      credentials: 'omit',
+      signal: AbortSignal.timeout(15_000),
+    })
+    return { status: source.status, body: await source.json() }
+  }
+  const owner = pageTokens.get(page)
+  assert.equal(path, ownerPath)
+  assert(owner && owner.token === token)
+  let result
+  if (method === 'GET')
+    result = await guard.read({ token, subject: owner.subject })
+  else {
+    assert.equal(owner.subject, users.empty.id)
+    if (method === 'PUT') assert.equal(headers['If-None-Match'], '*')
+    else assert.equal(headers['If-Match'], guard.latest.tag)
+    result = await guard.direct({ method, token, body })
+  }
+  return { ...result, body: result.document }
+}
 const verifyExpiry = (other) =>
   record({
     id: 'REAL-CLOCK-OWN-SESSION-EXPIRY',
@@ -267,10 +314,8 @@ const verifyExpiry = (other) =>
       const expires = Math.floor(Date.now() / 1000) + 8
       await other.context.addCookies([{ ...cookie, expires }])
       step = 'verify-session-before-cookie-expiry'
-      const before = await other.context.request.get(
-        `${app}/api/auth/get-session`
-      )
-      assert.equal(before.status(), 200)
+      const before = await probe(other.context, '/api/auth/get-session')
+      assert.equal(before.status, 200)
       const beforeBody = await before.json()
       assert(beforeBody.session && beforeBody.user)
       step = 'wait-for-real-clock-cookie-expiry'
@@ -278,12 +323,10 @@ const verifyExpiry = (other) =>
         setTimeout(resolve, Math.max(0, expires * 1000 - Date.now() + 200))
       )
       step = 'verify-terminal-session-after-cookie-expiry'
-      const after = await other.context.request.get(
-        `${app}/api/auth/get-session`
-      )
+      const after = await probe(other.context, '/api/auth/get-session')
       assert.equal(await after.json(), null)
-      const info = await other.context.request.get(`${app}/api/userinfo`)
-      assert.equal(info.status(), 401)
+      const info = await probe(other.context, '/api/userinfo')
+      assert.equal(info.status, 401)
       step = 'verify-private-ui-removed-after-expiry'
       await other.page.goto(`${app}/en/energy/saved-buildings`, {
         waitUntil: 'domcontentloaded',
@@ -317,11 +360,11 @@ const verifyExpiry = (other) =>
 
 let created = false
 let tag
-let writerPage
 let writerToken
 let sourceDocument
 let createdDocument
 try {
+  resources = await run.start()
   if (values.phase === 'expiry') {
     const other = await createPage()
     await login({ page: other.page, owner: 'populated' })
@@ -329,13 +372,25 @@ try {
   }
   if (['all', 'source'].includes(values.phase)) {
     const writer = await createPage()
-    writerPage = writer.page
     await record({
       id: 'REAL-EMPTY-OWNER-LOGIN',
       action: async () => {
         await login({ page: writer.page, owner: 'empty' })
         writerToken = await getToken(writer.page)
         assert(writerToken)
+        await qualifyBrowserV5({
+          page: writer.page,
+          browserApi,
+          app,
+          token: writerToken,
+          subject: users.empty.id,
+        })
+        ledger.served_frontend = await admit({
+          guard,
+          page: writer.page,
+          app,
+          token: writerToken,
+        })
         return { ordinarySandboxSubjectVerified: true }
       },
     })
@@ -366,7 +421,7 @@ try {
             'If-None-Match': '*',
           },
           body: {
-            schema_version: 1,
+            schema_version: 5,
             display_name: 'Sandbox source acceptance (temporary)',
             overrides: { floor_area: 0, total_area: null },
             scenario_inputs: {},
@@ -476,7 +531,7 @@ try {
             'Content-Type': 'application/json',
             'If-Match': tag,
           },
-          body: { schema_version: 1, set: { overrides: { floor_area: 42 } } },
+          body: { schema_version: 5, set: { overrides: { floor_area: 42 } } },
         })
         if (updated.status === 200) tag = updated.tag
         assert.equal(updated.status, 200)
@@ -487,23 +542,10 @@ try {
         assert.equal(updated.body.effective.details.floor_area, 42)
         savedIdentity = updated.body.saved_id
         savedRevision = updated.body.revision
-        const stale = await request({
-          page: writer.page,
-          token: writerToken,
-          path: ownerPath,
-          method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json',
-            'If-Match': original,
-          },
-          body: { schema_version: 1, set: { overrides: { floor_area: 99 } } },
-        })
-        assert.equal(stale.status, 412)
-        assert(stale.noStore)
         return {
           conditionalUpdate200: true,
+          staleTagCoverage: 'Deterministic guard suite',
           currentSourceAvailable: true,
-          staleUpdate412: true,
           noStore: true,
         }
       },
@@ -550,23 +592,33 @@ try {
           ].join('\n')
         )
         assert(operands.every((operand) => !storage.includes(operand)))
-        const response = await writer.context.request.get(app + '/en/energy')
+        const response = await probe(writer.context, '/en/energy')
         const html = await response.text()
         assert(operands.every((operand) => !html.includes(operand)))
+        const outgoing = await Promise.all(thirdPartyRequests)
         assert(
-          operands.every(
-            (operand) => !JSON.stringify(thirdPartyRequests).includes(operand)
-          )
+          outgoing.every(
+            (request) =>
+              request &&
+              request.every((part) =>
+                operands.every(
+                  (operand) =>
+                    !part.includes(operand) &&
+                    !part.includes(encodeURIComponent(operand))
+                )
+              )
+          ),
+          'Third-party disclosure check failed'
         )
         return {
           noPrivateWebStorage: true,
           noPrivateSSR: true,
           noThirdPartyDisclosure: true,
+          thirdPartyRequestsObserved: outgoing.length,
         }
       },
     })
-    // Retain this owned origin/cookies for conditional cleanup without keeping
-    // several full MapLibre documents alive during serial owner logins.
+    // Keep only a lightweight document while the independent sessions run.
     await writer.page.goto(app + '/api/auth/get-session')
     const reader = await createPage()
     await record({
@@ -620,6 +672,7 @@ try {
         action: async () => {
           expectedClosedPages.add(writer.page)
           await writer.page.close()
+          await resources.closeContext(writer.context)
           assert(writer.page.isClosed())
           assert(createdDocument.saved_id && tag)
           return {
@@ -657,6 +710,7 @@ try {
         let delivered
         const gate = new Promise((resolve) => {
           release = resolve
+          releaseRead = resolve
         })
         const held = new Promise((resolve) => {
           ready = resolve
@@ -676,37 +730,36 @@ try {
           ready(0)
           release()
         }, 90000)
-        const match = (url) => url.origin === api && url.pathname === collection
-        const handler = async (route) => {
-          if (!armed || route.request().method() === 'OPTIONS')
-            return route.continue()
+        guard.observeRead = async ({ context: incoming, url, upstream }) => {
+          if (
+            !armed ||
+            incoming !== context ||
+            url.origin !== browserApi ||
+            url.pathname !== collection
+          )
+            return upstream
           armed = false
           try {
-            const upstream = await route.fetch({ timeout: 45000 })
-            ready(upstream.status())
+            ready(upstream.status)
             await gate
-            await route.fulfill({
-              status: 503,
-              headers: {
-                'content-type': 'application/json',
-                'cache-control': 'no-store',
-                'access-control-allow-origin': app,
-              },
-              body: JSON.stringify({
-                detail: {
-                  code: 'personal_state_unavailable',
-                  message: 'Controlled test-owned delayed failure',
+            return Response.json(
+              { detail: { code: 'personal_state_unavailable' } },
+              {
+                status: 503,
+                headers: {
+                  'Cache-Control': 'no-store',
+                  'Access-Control-Allow-Origin': app,
                 },
-              }),
-            })
+              }
+            )
           } catch {
             rejected = true
             ready(0)
+            throw new Error('Controlled late delivery failed')
           } finally {
             delivered()
           }
         }
-        await context.route(match, handler)
         try {
           step = 'hold-outgoing-owner-collection'
           await page
@@ -762,78 +815,20 @@ try {
           clearTimeout(deadline)
           release()
           if (!armed) await delivery
-          await context.unroute(match, handler)
+          guard.observeRead = undefined
+          releaseRead = undefined
         }
       },
       kind: 'controlled delayed HTTP failure after actual owner transition',
     })
+} catch (error) {
+  run.fail(error.name)
 } finally {
-  if (created) {
-    await record({
-      id: 'CONTROLLED-SOURCE-RECORD-CLEANUP',
-      action: async () => {
-        // Keep the accepted identity/tag in this process even if Chrome loses
-        // the writer page. A fresh owned real session can clean up that SAME
-        // receipt; no label-based or unconditional deletion is allowed.
-        const needsRecovery = !browser.isConnected() || writerPage.isClosed()
-        if (!browser.isConnected()) {
-          step = 'cleanup-reconnect-development-browser'
-          browser = await connectDevChrome(chromium)
-          observeBrowser()
-        }
-        if (needsRecovery) {
-          const recovery = await createPage()
-          await login({ page: recovery.page, owner: 'empty' })
-          writerPage = recovery.page
-          writerToken = await getToken(recovery.page)
-        }
-        step = 'cleanup-read-exact-owned-receipt'
-        const latest = await request({
-          page: writerPage,
-          token: writerToken,
-          path: ownerPath,
-        })
-        step = `cleanup-read-http-${latest.status}`
-        assert.equal(latest.status, 200)
-        assert.equal(typeof createdDocument.saved_id, 'string')
-        assert.equal(latest.body.saved_id, createdDocument.saved_id)
-        assert.equal(latest.tag, tag)
-        step = 'cleanup-conditional-delete'
-        const response = await request({
-          page: writerPage,
-          token: writerToken,
-          path: ownerPath,
-          method: 'DELETE',
-          headers: { 'If-Match': tag },
-        })
-        step = `cleanup-delete-http-${response.status}`
-        assert.equal(response.status, 204)
-        const absent = await request({
-          page: writerPage,
-          token: writerToken,
-          path: ownerPath,
-        })
-        assert.equal(absent.status, 404)
-        created = false
-        return {
-          deleted204: true,
-          subsequent404: true,
-          freshSessionRecoveryNeeded: needsRecovery ? 'yes' : 'no',
-        }
-      },
-      kind: 'actual-local; conditional cleanup of this invocation’s test-owned row',
-    }).catch(() => {
+  try {
+    const { errors, failure } = await run.finish()
+    if (failure || errors.length || diagnostics.page_errors)
       process.exitCode = 1
-    })
+  } finally {
+    run.unregister()
   }
-  closingOwned = true
-  await Promise.allSettled(contexts.map((context) => context.close()))
-  await browser.close() // Disconnect this client; preserve the dedicated service.
-  ledger.diagnostics = diagnostics
-  await writeFile(
-    `${values['output-dir']}/results.json`,
-    JSON.stringify(ledger, null, 2) + '\n',
-    { mode: 0o600 }
-  )
-  if (diagnostics.page_errors > 0) process.exitCode = 1
 }

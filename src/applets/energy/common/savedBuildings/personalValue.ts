@@ -32,3 +32,9 @@ export const immutableValue = <T>(value: T): T => {
       )
   return Object.freeze(copy) as T
 }
+
+// JavaScript's shortest number spelling may hide the exact integer represented
+// by a binary64 value. Use the exact integer for display and JSON transport so
+// an accepted value cannot change when it crosses the provider boundary.
+export const formatPersonalNumber = (value: number) =>
+  Number.isInteger(value) ? BigInt(value).toString() : String(value)

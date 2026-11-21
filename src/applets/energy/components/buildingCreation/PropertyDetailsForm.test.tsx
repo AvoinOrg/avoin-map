@@ -14,6 +14,7 @@ jest.mock('applets/energy/common/savedBuildings/representation', () => {
     PERSONAL_SCHEMA_VERSION: 2,
   }
 })
+import { installOwnerTestRuntime } from 'applets/energy/common/savedBuildings/__fixtures__/ownerRuntime'
 import { SavedBuildingError } from 'applets/energy/common/savedBuildings/errors'
 import { fetchSavedBuilding } from 'applets/energy/common/savedBuildings/client'
 import '@testing-library/jest-dom'
@@ -45,7 +46,13 @@ jest.mock('#/common/auth/client', () => ({
   getAuthAccessTokenForSession: jest.fn(async () => ({
     ok: true,
     accessToken: 'synthetic',
-    expiresAt: null,
+    accessTokenExpiresAt: null,
+    scopes: [],
+  })),
+  verifyAuthProviderBinding: jest.fn(async () => ({
+    status: 200,
+    issuer: 'https://issuer.test',
+    subject: 'owner',
   })),
 }))
 jest.mock('applets/energy/common/buildingCreation/CreationProvider', () => ({
@@ -81,6 +88,20 @@ const setup = async ({ loadBaseline = true } = {}) => {
     identity: 'synthetic-component',
     isCurrent: () => true,
     invalidateAuth: () => {},
+  })
+  const observe = scope.observe
+  jest.spyOn(scope, 'observe').mockImplementation(async (options) => {
+    const read = await observe(options)
+    return scope.publishSettledObservation(
+      options.origin,
+      options.key,
+      read.result,
+      {
+        key: 'synthetic-property-operation',
+        stamp: '',
+        operation: null,
+      }
+    )
   })
   mockController = new CreationController(scope, 'http://fixture.test')
   mockController.purposeCatalog = catalogFixture()
@@ -122,12 +143,15 @@ const setup = async ({ loadBaseline = true } = {}) => {
   return { scope, form }
 }
 const originalFetch = global.fetch
+let restoreOwnerRuntime: () => void
 beforeEach(() => {
+  restoreOwnerRuntime = installOwnerTestRuntime()
   jest
     .mocked(fetchSavedBuilding)
     .mockRejectedValue(new SavedBuildingError('not-found'))
 })
 afterEach(() => {
+  restoreOwnerRuntime()
   global.fetch = originalFetch
   jest.restoreAllMocks()
 })
@@ -308,14 +332,18 @@ test('clearing a name during initial loading stays visibly unsaved and the expli
     status: 200,
     headers: {
       get: (key: string) =>
-        key === 'etag' ? `"ub1:${saved.saved_id}:${saved.revision}"` : null,
+        key.toLowerCase() === 'etag'
+          ? `"ub1:${saved.saved_id}:${saved.revision}"`
+          : key.toLowerCase() === 'cache-control'
+            ? 'no-store'
+            : null,
     },
     json: async () => saved,
   })
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }))
   })
-  expect(global.fetch).toHaveBeenCalledTimes(1)
+  await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1))
   const request = jest.mocked(fetch).mock.calls[0][1]!
   expect(request.method).toBe('PATCH')
   expect(JSON.parse(request.body as string)).toEqual({

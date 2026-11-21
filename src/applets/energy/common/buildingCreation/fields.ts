@@ -1,9 +1,11 @@
 import { z } from 'zod'
+import type { MutationRequest } from './client'
 import { UtilitiesSchema, RenovationsSchema } from '../savedBuildings/utilities'
 import { SystemsSchema } from '../savedBuildings/hvac'
 import {
   immutableValue,
   equalPersonalValue,
+  formatPersonalNumber,
 } from '../savedBuildings/personalValue'
 export { equalPersonalValue } from '../savedBuildings/personalValue'
 import {
@@ -158,8 +160,37 @@ export const nestValues = (values: PersonalValues) => {
   }
   return result
 }
-export const encodeWriteBody = (body: unknown) => {
-  const encoded = JSON.stringify(body)
+const encodeUtilitiesAt = (
+  value: unknown,
+  path: readonly string[]
+): string | undefined => {
+  const [next, ...rest] = path
+  if (next === undefined && typeof value === 'number' && Number.isFinite(value))
+    return formatPersonalNumber(value)
+  if (
+    value === null ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    (next !== undefined && !Object.hasOwn(value, next))
+  )
+    return JSON.stringify(value)
+  const members = Object.entries(value).flatMap(([key, child]) => {
+    const encoded =
+      next === undefined || key === next
+        ? encodeUtilitiesAt(child, rest)
+        : JSON.stringify(child)
+    return encoded === undefined ? [] : [`${JSON.stringify(key)}:${encoded}`]
+  })
+  return `{${members.join(',')}}`
+}
+export const encodeWriteBody = ({ method, body }: MutationRequest) => {
+  // Only the utilities contract needs the exact integer spelling on the wire.
+  const path = ['scenario_inputs', 'utilities']
+  const encoded = encodeUtilitiesAt(
+    body,
+    method === 'PATCH' ? ['set', ...path] : path
+  )
+  if (encoded === undefined) throw new Error('Unsupported JSON value')
   if (new TextEncoder().encode(encoded).length > 32 * 1024)
     throw new Error('Personal document exceeds 32 KiB')
   return encoded

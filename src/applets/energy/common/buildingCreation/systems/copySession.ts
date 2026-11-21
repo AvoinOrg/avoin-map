@@ -58,7 +58,8 @@ export class SystemsCopySession {
         !!entry &&
         ['absent', 'present'].includes(entry.baselineStatus) &&
         !['pending', 'conflict', 'outcome-unknown'].includes(entry.mutation) &&
-        !!this.controller.registration('systems')?.available
+        !!this.controller.registration('systems')?.available &&
+        !this.controller.representation.blocked
       )
     } catch {
       return false

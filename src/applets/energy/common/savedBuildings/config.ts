@@ -26,3 +26,14 @@ export const getBuildingApiOrigin = () => {
   }
   return resolveBuildingApiOrigin(origin)
 }
+
+export const buildingApiRowSpace = (origin: string) => {
+  const resolved = resolveBuildingApiOrigin(origin)
+  return [
+    'http://localhost:6903',
+    'http://127.0.0.1:6903',
+    'http://172.17.0.1:6903',
+  ].includes(resolved)
+    ? 'http://localhost:6903'
+    : resolved
+}

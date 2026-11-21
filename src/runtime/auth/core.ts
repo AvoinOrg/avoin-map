@@ -3,6 +3,7 @@ import { genericOAuth } from 'better-auth/plugins'
 
 import { buildZitadelOAuthProvider } from './zitadel'
 import type { StartAuthEnv } from './types'
+import { providerBinding } from './providerBinding'
 
 const START_AUTH_SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7
 
@@ -61,6 +62,7 @@ export const createStartAuthCore = ({
       genericOAuth({
         config: [buildZitadelOAuthProvider(env)],
       }),
+      providerBinding(env.zitadelIssuer.replace(/\/+$/, '')),
       ...plugins,
     ],
   })

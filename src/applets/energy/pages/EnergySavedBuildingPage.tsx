@@ -72,6 +72,19 @@ const EnergySavedBuildingPage = ({
             <Box role="status">
               <Copy name="session_loading" />
             </Box>
+          ) : read.retryOwnerSession ? (
+            <>
+              <Box component="p">
+                <Copy name="error.unavailable" />
+              </Box>
+              <Button
+                variant="contained"
+                onClick={() => void read.retryOwnerSession?.()}
+                disabled={read.retryingOwnerSession}
+              >
+                <Copy name="retry" />
+              </Button>
+            </>
           ) : read.status === 'unauthenticated' ? (
             <>
               <Box component="p">

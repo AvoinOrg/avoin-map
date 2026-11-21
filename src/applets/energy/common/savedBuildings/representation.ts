@@ -1,4 +1,8 @@
-import { fetchHvacCatalog, type HvacCatalog } from './hvacCatalog'
+import {
+  fetchHvacCatalog,
+  HvacCatalogContractError,
+  type HvacCatalog,
+} from './hvacCatalog'
 import type { SavedBuildingsScope } from './lifecycle'
 
 export const PERSONAL_SCHEMA_VERSION = 5 as const
@@ -7,7 +11,9 @@ export const PERSONAL_SCHEMA_VERSION = 5 as const
 // private session scope + API. Catalog discovery never selects the envelope.
 export class PersonalRepresentation {
   catalog: HvacCatalog | null = null
-  status: 'loading' | 'available' | 'legacy' | 'unavailable' = 'loading'
+  blocked = false
+  status: 'loading' | 'available' | 'legacy' | 'incompatible' | 'unavailable' =
+    'loading'
   private pending: Promise<void> | null = null
   private listeners = new Set<() => void>()
   private generation = 0
@@ -43,11 +49,13 @@ export class PersonalRepresentation {
         })
         lease.assertCurrent()
         this.catalog = catalog
+        this.blocked = catalog === null
         this.status = catalog ? 'available' : 'legacy'
-      } catch {
+      } catch (error) {
         lease.assertCurrent()
         this.catalog = null
-        this.status = 'unavailable'
+        if (error instanceof HvacCatalogContractError) this.blocked = true
+        this.status = this.blocked ? 'incompatible' : 'unavailable'
       } finally {
         clearTimeout(timer)
         off()

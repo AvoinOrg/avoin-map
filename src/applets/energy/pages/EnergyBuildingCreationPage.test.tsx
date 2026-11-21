@@ -16,6 +16,8 @@ jest.mock('applets/energy/common/savedBuildings/representation', () => {
 })
 import React, { useEffect } from 'react'
 import { TextEncoder } from 'node:util'
+import { installOwnerTestRuntime } from 'applets/energy/common/savedBuildings/__fixtures__/ownerRuntime'
+import { readOperation } from 'applets/energy/common/savedBuildings/operations'
 import '@testing-library/jest-dom'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Tolgee, TolgeeProvider } from '@tolgee/react'
@@ -116,6 +118,11 @@ jest.mock('applets/energy/common/savedBuildings/client', () => ({
 }))
 jest.mock('#/common/auth/client', () => ({
   getAuthAccessTokenForSession: jest.fn(),
+  verifyAuthProviderBinding: jest.fn(async () => ({
+    status: 200,
+    issuer: 'https://issuer.test',
+    subject: 'owner',
+  })),
 }))
 const canonical = sourceBackedSavedBuilding().base!
 const feature = (key: string) => ({
@@ -168,12 +175,28 @@ const Register = () => {
   )
   return null
 }
+const preparedScopes = new WeakSet()
 const CaptureController = () => {
   const controller = useCreationController()
-  const { status } = useSavedBuildings()
+  const { status, scope } = useSavedBuildings()
   useEffect(() => {
     mockController = controller
-  }, [controller])
+    if (scope && !preparedScopes.has(scope)) {
+      preparedScopes.add(scope)
+      const observe = scope.observe
+      scope.observe = async (options) => {
+        const read = await observe(options)
+        if (scope.detail(options.origin, options.key)?.observation !== read)
+          return read
+        return scope.publishSettledObservation(
+          options.origin,
+          options.key,
+          read.result,
+          readOperation('page-test-owner-operation')
+        )
+      }
+    }
+  }, [controller, scope])
   return <output data-testid="owner-status">{status}</output>
 }
 const session = (status = mockStatus): AuthSessionResult => ({
@@ -217,7 +240,9 @@ const Harness = ({
   </TolgeeProvider>
 )
 const originalTextEncoder = global.TextEncoder
+let restoreOwnerRuntime: () => void
 beforeEach(() => {
+  restoreOwnerRuntime = installOwnerTestRuntime()
   global.TextEncoder = TextEncoder as typeof global.TextEncoder
   mockStatus = 'authenticated'
   mockMap.selectedFeatures = []
@@ -236,6 +261,7 @@ beforeEach(() => {
   mockNavigate.mockClear()
 })
 afterEach(() => {
+  restoreOwnerRuntime()
   global.TextEncoder = originalTextEncoder
   jest.clearAllMocks()
 })
@@ -457,7 +483,12 @@ test.each(['absent', 'present'] as const)(
     global.TextEncoder = TextEncoder as typeof global.TextEncoder
     global.fetch = jest.fn().mockResolvedValue({
       status: baselineStatus === 'present' ? 200 : 201,
-      headers: { get: () => `"ub1:${saved.saved_id}:${saved.revision}"` },
+      headers: {
+        get: (name: string) =>
+          name.toLowerCase() === 'cache-control'
+            ? 'no-store'
+            : `"ub1:${saved.saved_id}:${saved.revision}"`,
+      },
       json: async () => saved,
     })
     jest.mocked(getAuthAccessTokenForSession).mockResolvedValue({
@@ -466,6 +497,11 @@ test.each(['absent', 'present'] as const)(
       accessTokenExpiresAt: null,
       scopes: [],
     })
+    if (baselineStatus === 'absent')
+      jest.mocked(fetchSavedBuilding).mockResolvedValueOnce({
+        document: saved,
+        etag: `"ub1:${saved.saved_id}:${saved.revision}"`,
+      })
     try {
       await act(async () => {
         await controller.saveSection({ key, section: 'property' })
@@ -596,13 +632,19 @@ test.each(['saved', 'discarded', 'reverted'] as const)(
     global.TextEncoder = TextEncoder as typeof global.TextEncoder
     global.fetch = jest.fn().mockResolvedValue({
       status: 201,
-      headers: { get: () => `"ub1:${document.saved_id}:1"` },
+      headers: {
+        get: (name: string) =>
+          name.toLowerCase() === 'cache-control'
+            ? 'no-store'
+            : `"ub1:${document.saved_id}:1"`,
+      },
       json: async () => document,
     })
     jest.mocked(getAuthAccessTokenForSession).mockResolvedValue({
       ok: true,
       accessToken: 'synthetic',
-      expiresAt: null,
+      accessTokenExpiresAt: null,
+      scopes: [],
     })
     try {
       await act(async () => {
@@ -617,6 +659,10 @@ test.each(['saved', 'discarded', 'reverted'] as const)(
           key,
           section: 'property',
           intent: { set: { 'overrides.floor_area': 25 } },
+        })
+        jest.mocked(fetchSavedBuilding).mockResolvedValueOnce({
+          document,
+          etag: `"ub1:${document.saved_id}:1"`,
         })
         await controller.saveSection({ key, section: 'property' })
         expect(controller.get(key)!.mutation).toBe('accepted')
@@ -644,7 +690,14 @@ test.each(['saved', 'discarded', 'reverted'] as const)(
         })
         jest.mocked(fetch).mockResolvedValueOnce({
           status: 412,
-          headers: { get: () => null },
+          headers: {
+            get: (name: string) =>
+              name.toLowerCase() === 'cache-control' ? 'no-store' : null,
+          },
+          clone() {
+            return this
+          },
+          json: async () => ({ detail: { code: 'precondition_failed' } }),
         } as never)
         await controller.saveSection({ key, section: 'systems' })
         const current = {
@@ -668,10 +721,12 @@ test.each(['saved', 'discarded', 'reverted'] as const)(
         key,
         keepEdits: ['overrides.ventilation_description'],
       })
-      expect(controller.get(key)!.values).toMatchObject({
-        'overrides.floor_area': 50,
-        'overrides.ventilation_description': 'keep this note',
-      })
+      await waitFor(() =>
+        expect(controller.get(key)!.values).toMatchObject({
+          'overrides.floor_area': 50,
+          'overrides.ventilation_description': 'keep this note',
+        })
+      )
       expect(
         sectionStatus(controller.get(key)!, controller.registration('property'))
           .dirty

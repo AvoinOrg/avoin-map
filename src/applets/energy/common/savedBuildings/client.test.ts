@@ -157,9 +157,15 @@ it.each([
   const o = options()
   o.fetch.mockImplementation(
     async () =>
-      new Response('private arbitrary upstream text', {
-        status: Number(status),
-      })
+      new Response(
+        status === 404
+          ? '{"detail":{"code":"saved_building_not_found"}}'
+          : 'private arbitrary upstream text',
+        {
+          status: Number(status),
+          headers: { 'Cache-Control': 'no-store' },
+        }
+      )
   )
   await expect(
     fetchSavedBuilding({ ...o, buildingKey: 'known' })
@@ -205,7 +211,7 @@ it('aborts during pending token acquisition, fetch and body parsing without visi
           if (stage === 'body') controller.abort()
           return document()
         },
-        headers: new Headers({ ETag: '"tag"' }),
+        headers: new Headers({ ETag: '"tag"', 'Cache-Control': 'no-store' }),
       }
     })
     await expect(
@@ -221,7 +227,7 @@ it('sanitizes provider/network errors and refuses invalid origins', async () => 
   o.getAccessToken.mockRejectedValue(new Error('secret-token'))
   await expect(
     fetchSavedBuilding({ ...o, buildingKey: 'key' })
-  ).rejects.toMatchObject({ message: 'Saved building read: unauthenticated' })
+  ).rejects.toMatchObject({ message: 'Saved building read: unavailable' })
   for (const origin of [
     undefined,
     'https://user:pass@example.test',
@@ -251,16 +257,40 @@ it('shares v5 whole-key URL and exact accepted-result validation with the writer
     ownerBuildingUrl({ origin: o.origin, buildingKey: value.building_key })
   )
   expect(ownerBuildingUrl({ origin: o.origin, buildingKey: '..' })).toBe(
-    '/api/energy/saved-building?building_key=..&personal_schema_version=5'
+    '/api/energy/saved-building?building_key=..&personal_schema_version=5&expected_origin=' +
+      encodeURIComponent(o.origin)
   )
   expect(
     ownerBuildingUrl({ origin: o.origin, buildingKey: 'a/b%?é' })
   ).toContain('/a%2Fb%25%3F%C3%A9?personal_schema_version=5')
-  expect(() =>
-    validateOwnerResult({
-      value,
-      etag: 'W/' + tag,
-      buildingKey: value.building_key,
+  for (const etag of [
+    null,
+    'W/' + tag,
+    '"other"',
+    `"ub1:${value.saved_id}:${value.revision + 1}"`,
+  ])
+    expect(() =>
+      validateOwnerResult({ value, etag, buildingKey: value.building_key })
+    ).toThrow()
+})
+
+it.each([
+  [404, '{}', 'no-store'],
+  [404, '{"detail":{"code":"saved_building_not_found"}}', null],
+  [200, '{}', null],
+])('rejects unqualified owner indication %s', async (status, body, cache) => {
+  const o = options()
+  o.fetch.mockResolvedValue(
+    new Response(body, {
+      status,
+      headers: cache ? { 'Cache-Control': cache } : undefined,
     })
-  ).toThrow()
+  )
+  await expect(
+    fetchSavedBuilding({
+      ...o,
+      buildingKey: 'known',
+      personalSchemaVersion: 5,
+    })
+  ).rejects.toMatchObject({ kind: 'contract' })
 })

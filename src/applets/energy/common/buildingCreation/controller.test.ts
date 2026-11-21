@@ -1,5 +1,10 @@
 /** @jest-environment node */
 import {
+  installOwnerTestRuntime,
+  ownerReply,
+  waitForDispatch,
+} from 'applets/energy/common/savedBuildings/__fixtures__/ownerRuntime'
+import {
   PROPERTY_PATHS,
   propertyCompletion,
   validateProperty,
@@ -28,6 +33,11 @@ import { getAuthAccessTokenForSession } from '#/common/auth/client'
 import { CreationError } from './client'
 jest.mock('#/common/auth/client', () => ({
   getAuthAccessTokenForSession: jest.fn(),
+  verifyAuthProviderBinding: jest.fn(async () => ({
+    status: 200,
+    issuer: 'https://issuer.test',
+    subject: 'owner',
+  })),
 }))
 // Keep this existing transport regression suite pinned to its frozen v2 service.
 // Production v5 selection/catalog independence is covered by representation/utilities tests.
@@ -81,10 +91,14 @@ const documentFor = (values: PersonalValues = {}, revision = 1) => {
   }
   return document
 }
-const accepted = (values: PersonalValues, revision = 1) => {
+const accepted = (
+  values: PersonalValues,
+  revision = 1,
+  status = revision === 1 ? 201 : 200
+) => {
   const document = documentFor(values, revision)
-  return new Response(JSON.stringify(document), {
-    status: revision === 1 ? 201 : 200,
+  return ownerReply(JSON.stringify(document), {
+    status,
     headers: { etag: `"ub1:${document.saved_id}:${revision}"` },
   })
 }
@@ -118,13 +132,15 @@ const setup = async () => {
     },
   }
 }
+let restoreOwnerRuntime: () => void
 beforeEach(() => {
+  restoreOwnerRuntime = installOwnerTestRuntime()
   jest.mocked(getAuthAccessTokenForSession).mockResolvedValue({
     ok: true,
     accessToken: 'synthetic',
     expiresAt: null,
   } as never)
-  global.fetch = jest.fn(async () => new Response('{}', { status: 404 }))
+  global.fetch = jest.fn(async () => ownerReply('{}', { status: 404 }))
 })
 afterEach(async () => {
   await new Promise((resolve) => setTimeout(resolve, 0))
@@ -241,7 +257,7 @@ test('initial section PUT excludes sibling dirty values; later PATCH/reset prese
       })
   )
   const saving = controller.saveSection({ key, section: 'property' })
-  await new Promise((resolve) => setTimeout(resolve, 0))
+  await waitForDispatch(() => finish)
   const [, request] = jest.mocked(fetch).mock.calls.at(-1)!
   expect(request?.method).toBe('PUT')
   expect(request?.headers).toMatchObject({ 'If-None-Match': '*' })
@@ -257,6 +273,9 @@ test('initial section PUT excludes sibling dirty values; later PATCH/reset prese
     section: 'property',
     intent: { set: { 'overrides.floor_area': 120 } },
   })
+  jest
+    .mocked(fetch)
+    .mockResolvedValueOnce(accepted({ 'overrides.floor_area': 0 }, 1, 200))
   finish(accepted({ 'overrides.floor_area': 0 }))
   await saving
   expect(controller.get(key)!.values).toMatchObject({
@@ -291,7 +310,7 @@ test('412 retains edits, requires a deliberate read/reconciliation and never ret
     section: 'property',
     intent: { set: { 'overrides.floor_area': 25 } },
   })
-  jest.mocked(fetch).mockResolvedValueOnce(new Response('{}', { status: 412 }))
+  jest.mocked(fetch).mockResolvedValueOnce(ownerReply('{}', { status: 412 }))
   await controller.saveSection({ key, section: 'property' })
   expect(controller.get(key)!.mutation).toBe('conflict')
   await expect(
@@ -301,7 +320,7 @@ test('412 retains edits, requires a deliberate read/reconciliation and never ret
   jest.mocked(fetch).mockResolvedValueOnce(response)
   // Owner GET uses 200; revision two fixture is a current existing document.
   await controller.reloadForReconciliation(key)
-  controller.reconcile({ key, keepEdits: ['overrides.floor_area'] })
+  await controller.reconcile({ key, keepEdits: ['overrides.floor_area'] })
   expect(controller.get(key)!.values['overrides.floor_area']).toBe(25)
   expect(controller.get(key)!.baseline!.document.revision).toBe(2)
 })
@@ -323,6 +342,7 @@ test.each([
     jest
       .mocked(fetch)
       .mockResolvedValueOnce(accepted({ 'overrides.floor_area': 25 }))
+      .mockResolvedValueOnce(accepted({ 'overrides.floor_area': 25 }, 1, 200))
     await controller.saveSection({ key, section: 'property' })
     expect(sectionStatus(controller.get(key)!, property)).toMatchObject({
       dirty: false,
@@ -340,11 +360,24 @@ test.each([
         section: 'property',
         intent: { set: { 'overrides.floor_area': 50 } },
       })
-    if (mode === 'refresh') await controller.loadBaseline(key)
-    else {
+    if (mode === 'refresh') {
+      await controller.loadBaseline(key)
+      expect(controller.get(key)!.mutation).toBe('conflict')
+      await controller.reloadForReconciliation(key)
+      const affected = controller.get(key)!.recoverySection
+      await controller.reconcile({
+        key,
+        keepEdits:
+          affected === 'systems'
+            ? ['overrides.ventilation_description']
+            : keepPropertyEdit
+              ? ['overrides.floor_area']
+              : [],
+      })
+    } else {
       jest
         .mocked(fetch)
-        .mockResolvedValueOnce(new Response('{}', { status: 412 }))
+        .mockResolvedValueOnce(ownerReply('{}', { status: 412 }))
       await controller.saveSection({ key, section: 'property' })
       expect(controller.get(key)!.mutation).toBe('conflict')
       await controller.reloadForReconciliation(key)
@@ -352,7 +385,7 @@ test.each([
       // Reading conflict state does not adopt it or discard either section.
       expect(controller.get(key)!.baselineStatus).toBe('present')
       expect(controller.get(key)!.values['overrides.floor_area']).toBe(50)
-      controller.reconcile({
+      await controller.reconcile({
         key,
         keepEdits: [
           'overrides.ventilation_description',
@@ -409,6 +442,7 @@ test('section persistence requires a present accepted baseline; unregistered sec
   jest
     .mocked(fetch)
     .mockResolvedValueOnce(accepted({ 'overrides.floor_area': 25 }))
+    .mockResolvedValueOnce(accepted({ 'overrides.floor_area': 25 }, 1, 200))
   await controller.saveSection({ key, section: 'property' })
   const entry = controller.get(key)!
   const property = controller.registration('property')
@@ -455,7 +489,7 @@ test('discard during a pending save retains its response fence and becomes dirty
       })
   )
   const saving = controller.saveSection({ key, section: 'property' })
-  await new Promise((resolve) => setTimeout(resolve, 0))
+  await waitForDispatch(() => finish)
   controller.discardSectionEdits({ key, section: 'property' })
   expect(dirtyPaths(controller.get(key)!)).toEqual([])
   finish(accepted({ 'overrides.floor_area': 20 }, 3))
@@ -476,6 +510,7 @@ test.each(['saved', 'discarded', 'reverted'] as const)(
     jest
       .mocked(fetch)
       .mockResolvedValueOnce(accepted({ 'overrides.floor_area': 25 }))
+      .mockResolvedValueOnce(accepted({ 'overrides.floor_area': 25 }, 1, 200))
     await controller.saveSection({ key, section: 'property' })
     if (previousEdit !== 'saved') {
       controller.editSection({
@@ -497,9 +532,7 @@ test.each(['saved', 'discarded', 'reverted'] as const)(
       section: 'systems',
       intent: { set: { 'overrides.ventilation_description': 'local note' } },
     })
-    jest
-      .mocked(fetch)
-      .mockResolvedValueOnce(new Response('{}', { status: 412 }))
+    jest.mocked(fetch).mockResolvedValueOnce(ownerReply('{}', { status: 412 }))
     await controller.saveSection({ key, section: 'systems' })
     jest
       .mocked(fetch)
@@ -509,7 +542,7 @@ test.each(['saved', 'discarded', 'reverted'] as const)(
       'overrides.ventilation_description',
     ])
     // Even a caller supplying obsolete generation keys cannot resurrect clean values.
-    controller.reconcile({
+    await controller.reconcile({
       key,
       keepEdits: Object.keys(controller.get(key)!.edits) as WritablePath[],
     })
@@ -556,7 +589,7 @@ test('recovery retains current zero/null/unset intent and post-dispatch edits, t
       })
   )
   const saving = controller.saveSection({ key, section: 'property' })
-  await new Promise((resolve) => setTimeout(resolve, 0))
+  await waitForDispatch(() => finish)
   controller.editSection({
     key,
     section: 'systems',
@@ -564,7 +597,7 @@ test('recovery retains current zero/null/unset intent and post-dispatch edits, t
       set: { 'overrides.ventilation_description': 'newer local note' },
     },
   })
-  finish(new Response('{}', { status: 412 }))
+  finish(ownerReply('{}', { status: 412 }))
   await saving
   const server = {
     display_name: 'Server name',
@@ -573,7 +606,10 @@ test('recovery retains current zero/null/unset intent and post-dispatch edits, t
   }
   jest.mocked(fetch).mockResolvedValueOnce(accepted(server, 3))
   await controller.reloadForReconciliation(key)
-  controller.reconcile({ key, keepEdits: dirtyPaths(controller.get(key)!) })
+  await controller.reconcile({
+    key,
+    keepEdits: dirtyPaths(controller.get(key)!),
+  })
   expect(controller.get(key)!.values).toEqual({
     display_name: null,
     'overrides.floor_area': 0,
@@ -618,14 +654,16 @@ test('lost response and 404 readback remain unknown and block creation retry; si
   await controller.saveSection({ key, section: 'property' })
   expect(controller.get(key)!.mutation).toBe('outcome-unknown')
   await controller.reloadForReconciliation(key)
-  expect(() => controller.reconcile({ key, keepEdits: [] })).toThrow('unknown')
+  await expect(controller.reconcile({ key, keepEdits: [] })).rejects.toThrow(
+    'unknown'
+  )
   await expect(
     controller.saveSection({ key, section: 'property' })
   ).rejects.toThrow()
   expire()
   expect(controller.get(key)).toBeUndefined()
 })
-test('matching persisted readback can be explicitly adopted after response loss', async () => {
+test('matching persisted readback leaves an unresolved create fenced', async () => {
   const { controller, key } = await setup()
   controller.editSection({
     key,
@@ -638,12 +676,13 @@ test('matching persisted readback can be explicitly adopted after response loss'
   jest
     .mocked(fetch)
     .mockResolvedValueOnce(
-      new Response(await value.text(), { status: 200, headers: value.headers })
+      ownerReply(await value.text(), { status: 200, headers: value.headers })
     )
   await controller.reloadForReconciliation(key)
-  controller.reconcile({ key, keepEdits: [] })
-  expect(controller.get(key)!.mutation).toBe('accepted')
-  expect(createPreview(controller.get(key)!).details.floor_area).toBeNull()
+  await expect(controller.reconcile({ key, keepEdits: [] })).rejects.toThrow(
+    'unknown'
+  )
+  expect(controller.get(key)!.mutation).toBe('outcome-unknown')
 })
 test('reset on an absent draft is local; a later explicit empty save is allowed', async () => {
   const { controller, key } = await setup()
@@ -669,7 +708,7 @@ test('reset on an absent draft is local; a later explicit empty save is allowed'
       )
   ).toBe(true)
 })
-test('a late owner GET cannot downgrade a successful save', async () => {
+test('an owner read in progress disables Save until the current result qualifies', async () => {
   const { controller, key } = await setup()
   let releaseRead!: (response: Response) => void
   jest.mocked(fetch).mockImplementationOnce(
@@ -679,20 +718,22 @@ test('a late owner GET cannot downgrade a successful save', async () => {
       })
   )
   const reading = controller.loadBaseline(key)
-  await new Promise((resolve) => setTimeout(resolve, 0))
+  while (!releaseRead)
+    await new Promise<void>((resolve) => setImmediate(resolve))
   controller.editSection({
     key,
     section: 'property',
     intent: { set: { 'overrides.floor_area': 25 } },
   })
-  jest
-    .mocked(fetch)
-    .mockResolvedValueOnce(accepted({ 'overrides.floor_area': 25 }))
-  await controller.saveSection({ key, section: 'property' })
-  releaseRead(new Response('{}', { status: 404 }))
+  await expect(
+    controller.saveSection({ key, section: 'property' })
+  ).rejects.toThrow('not saveable')
+  releaseRead(ownerReply('{}', { status: 404 }))
   await reading
-  expect(controller.get(key)!.baselineStatus).toBe('present')
-  expect(controller.get(key)!.baseline!.document.overrides.floor_area).toBe(25)
+  expect(
+    sectionStatus(controller.get(key)!, controller.registration('property'))
+      .canSave
+  ).toBe(true)
 })
 test('sign-out during dispatch purges values and fences a late accepted response', async () => {
   const { controller, key, expire } = await setup()
@@ -709,7 +750,7 @@ test('sign-out during dispatch purges values and fences a late accepted response
       })
   )
   const saving = controller.saveSection({ key, section: 'property' })
-  await new Promise((resolve) => setTimeout(resolve, 0))
+  await waitForDispatch(() => finish)
   expire()
   finish(accepted({ 'overrides.floor_area': 1 }))
   await saving
@@ -717,7 +758,7 @@ test('sign-out during dispatch purges values and fences a late accepted response
 })
 test('failed ordinary owner reads never establish absence or permit PUT', async () => {
   const { controller, key } = await setup()
-  jest.mocked(fetch).mockResolvedValueOnce(new Response('{}', { status: 503 }))
+  jest.mocked(fetch).mockResolvedValueOnce(ownerReply('{}', { status: 503 }))
   await controller.loadBaseline(key)
   expect(controller.get(key)!.baselineStatus).toBe('unavailable')
   controller.editSection({
@@ -736,7 +777,7 @@ test('an unchanged baseline after an unknown PATCH cannot authorize retry', asyn
   jest
     .mocked(fetch)
     .mockResolvedValueOnce(
-      new Response(originalBody, { status: 200, headers: existing.headers })
+      ownerReply(originalBody, { status: 200, headers: existing.headers })
     )
   await controller.loadBaseline(key)
   controller.editSection({
@@ -744,15 +785,22 @@ test('an unchanged baseline after an unknown PATCH cannot authorize retry', asyn
     section: 'property',
     intent: { set: { 'overrides.floor_area': 20 } },
   })
-  jest.mocked(fetch).mockRejectedValueOnce(new Error('lost'))
+  jest
+    .mocked(fetch)
+    .mockRejectedValueOnce(new Error('lost'))
+    .mockResolvedValueOnce(
+      ownerReply(originalBody, { status: 200, headers: existing.headers })
+    )
   await controller.saveSection({ key, section: 'property' })
   jest
     .mocked(fetch)
     .mockResolvedValueOnce(
-      new Response(originalBody, { status: 200, headers: existing.headers })
+      ownerReply(originalBody, { status: 200, headers: existing.headers })
     )
   await controller.reloadForReconciliation(key)
-  expect(() => controller.reconcile({ key, keepEdits: [] })).toThrow('unknown')
+  await expect(controller.reconcile({ key, keepEdits: [] })).rejects.toThrow(
+    'unknown'
+  )
   await expect(
     controller.saveSection({ key, section: 'property' })
   ).rejects.toThrow()
@@ -783,7 +831,7 @@ test('temporarily unverified write results are hidden and become unknown, withou
       })
   )
   const saving = controller.saveSection({ key, section: 'property' })
-  await new Promise((resolve) => setTimeout(resolve, 0))
+  await waitForDispatch(() => finish)
   trusted = false
   finish(accepted({ 'overrides.floor_area': 1 }))
   await saving
@@ -831,6 +879,7 @@ test('a delayed cache refresh from an older accepted mutation cannot publish ove
   jest
     .mocked(fetch)
     .mockResolvedValueOnce(accepted({ 'overrides.floor_area': 25 }))
+    .mockResolvedValueOnce(accepted({ 'overrides.floor_area': 25 }, 1, 200))
   await controller.saveSection({ key, section: 'property' })
   controller.editSection({
     key,
@@ -844,13 +893,10 @@ test('a delayed cache refresh from an older accepted mutation cannot publish ove
   release()
   await new Promise((done) => setTimeout(done, 0))
   expect(
-    scope.queryClient.getQueryData<{ document: { revision: number } }>([
-      'energy-owner-detail',
-      scope.identity,
-      'http://energy.test',
-      key,
-      2,
-    ])?.document.revision
+    scope.queryClient.getQueryData<{
+      result: { document: { revision: number } }
+    }>(['energy-owner-detail', scope.identity, 'http://energy.test', key, 2])
+      ?.result.document.revision
   ).toBe(2)
 })
 test('core NoSession during token acquisition destroys private values before a write can dispatch', async () => {
@@ -930,7 +976,7 @@ test('current source loss retains accepted personal history without using histor
     status: 'user_unknown',
   }
   jest.mocked(fetch).mockResolvedValueOnce(
-    new Response(JSON.stringify(document), {
+    ownerReply(JSON.stringify(document), {
       status: 200,
       headers: { etag: `"ub1:${document.saved_id}:${document.revision}"` },
     })
@@ -1064,7 +1110,7 @@ test('unchanged accepted resident provenance is retained until a local set or un
   }
   document.field_provenance['scenario_inputs.resident_count'] = provenance
   jest.mocked(fetch).mockResolvedValueOnce(
-    new Response(JSON.stringify(document), {
+    ownerReply(JSON.stringify(document), {
       status: 200,
       headers: { etag: `"ub1:${document.saved_id}:2"` },
     })
@@ -1086,7 +1132,7 @@ test('unchanged accepted resident provenance is retained until a local set or un
     status: 'missing',
   })
 })
-test('a differing positive current state requires deliberate reconciliation and the next explicit save uses PATCH', async () => {
+test('a competing saved row does not retire an uncertain initial create', async () => {
   const { controller, key } = await setup()
   controller.editSection({
     key,
@@ -1094,27 +1140,20 @@ test('a differing positive current state requires deliberate reconciliation and 
     intent: { set: { 'overrides.floor_area': 25 } },
   })
   jest.mocked(fetch).mockRejectedValueOnce(new Error('response lost'))
-  const current = accepted({ 'overrides.floor_area': 99 }, 2)
-  jest.mocked(fetch).mockResolvedValueOnce(current)
+  jest
+    .mocked(fetch)
+    .mockResolvedValueOnce(accepted({ 'overrides.floor_area': 99 }, 2))
   await controller.saveSection({ key, section: 'property' })
   expect(controller.get(key)!.mutation).toBe('outcome-unknown')
   expect(controller.reconciliationStatus(key)).toBe('different')
-  controller.reconcile({ key, keepEdits: ['overrides.floor_area'] })
-  expect(controller.get(key)!.baselineStatus).toBe('present')
-  expect(controller.get(key)!.mutation).toBe('idle')
-  expect(
-    sectionStatus(controller.get(key)!, controller.registration('property'))
-      .saved
-  ).toBe(false)
-  jest
-    .mocked(fetch)
-    .mockResolvedValueOnce(accepted({ 'overrides.floor_area': 25 }, 3))
-  await controller.saveSection({ key, section: 'property' })
-  expect(jest.mocked(fetch).mock.calls.at(-1)![1]).toMatchObject({
-    method: 'PATCH',
-    headers: { 'If-Match': `"ub1:${documentFor().saved_id}:2"` },
-  })
+  await expect(
+    controller.reconcile({ key, keepEdits: ['overrides.floor_area'] })
+  ).rejects.toThrow('unknown')
+  await expect(
+    controller.saveSection({ key, section: 'property' })
+  ).rejects.toThrow()
 })
+
 test('unexpected bodyless success cannot be treated as a failed write or retried', async () => {
   const { controller, key } = await setup()
   controller.editSection({
@@ -1122,7 +1161,7 @@ test('unexpected bodyless success cannot be treated as a failed write or retried
     section: 'property',
     intent: { set: { 'overrides.floor_area': 25 } },
   })
-  jest.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+  jest.mocked(fetch).mockResolvedValueOnce(ownerReply(null, { status: 204 }))
   await controller.saveSection({ key, section: 'property' })
   expect(controller.get(key)!.mutation).toBe('outcome-unknown')
   await expect(
@@ -1162,7 +1201,7 @@ test('typing then clearing before the initial owner read preserves explicit null
   jest.mocked(fetch).mockImplementation(async () => {
     await pending
     const document = documentFor({ display_name: 'Personal home' })
-    return new Response(JSON.stringify(document), {
+    return ownerReply(JSON.stringify(document), {
       headers: { etag: `"ub1:${document.saved_id}:1"` },
     })
   })
@@ -1227,7 +1266,7 @@ test('a clean raw buffer follows a refreshed owner baseline while invalid and di
   } as const
   const document = documentFor(values)
   jest.mocked(fetch).mockResolvedValueOnce(
-    new Response(JSON.stringify(document), {
+    ownerReply(JSON.stringify(document), {
       headers: { etag: `"ub1:${document.saved_id}:1"` },
     })
   )
@@ -1295,13 +1334,21 @@ test('explicit empty v2 save is permitted; saved partial is independent of compl
   expect(
     sectionStatus(controller.get(key)!, controller.registration('property'))
   ).toMatchObject({ dirty: false, canSave: true, saved: false })
-  jest.mocked(fetch).mockResolvedValueOnce(accepted({}))
+  jest
+    .mocked(fetch)
+    .mockResolvedValueOnce(accepted({}))
+    .mockResolvedValueOnce(accepted({}, 1, 200))
   await controller.saveSection({ key, section: 'property' })
   expect(jest.mocked(fetch).mock.calls.at(-1)![0]).toContain(
     '?personal_schema_version=2'
   )
   expect(
-    JSON.parse(jest.mocked(fetch).mock.calls.at(-1)![1]!.body as string)
+    JSON.parse(
+      jest
+        .mocked(fetch)
+        .mock.calls.find(([, request]) => request?.method === 'PUT')![1]!
+        .body as string
+    )
   ).toEqual({ schema_version: 2 })
   expect(
     sectionStatus(controller.get(key)!, controller.registration('property'))
@@ -1401,7 +1448,7 @@ test('atomic copies/equality and newer same-leaf buffers survive the accepted sa
       })
   )
   const saving = controller.saveSection({ key, section: 'property' })
-  await new Promise((resolve) => setTimeout(resolve, 0))
+  await waitForDispatch(() => finish)
   controller.editBuffer({
     key,
     section: 'property',
@@ -1409,6 +1456,7 @@ test('atomic copies/equality and newer same-leaf buffers survive the accepted sa
     raw: 'G|',
     value: undefined,
   })
+  jest.mocked(fetch).mockResolvedValueOnce(accepted({ [path]: value }, 1, 200))
   finish(accepted({ [path]: value }))
   await saving
   expect(controller.get(key)!.mutation).toBe('accepted')
@@ -1436,7 +1484,7 @@ test('historical future estimate/unknown purpose preserve unrelated PATCH; expli
   } as const
   const doc = documentFor(existing, 2)
   jest.mocked(fetch).mockResolvedValueOnce(
-    new Response(JSON.stringify(doc), {
+    ownerReply(JSON.stringify(doc), {
       headers: { etag: `"ub1:${doc.saved_id}:2"` },
     })
   )
@@ -1488,7 +1536,7 @@ test('nested class/year and indexed unset 422 errors map to atomic controls', as
     intent: { set: { [path]: { grade: 'C', scale: 2013 } } },
   })
   jest.mocked(fetch).mockResolvedValueOnce(
-    new Response(
+    ownerReply(
       JSON.stringify({
         detail: [
           {
@@ -1504,15 +1552,20 @@ test('nested class/year and indexed unset 422 errors map to atomic controls', as
   jest
     .mocked(fetch)
     .mockResolvedValueOnce(accepted({ [path]: { grade: 'C', scale: 2013 } }))
+    .mockResolvedValueOnce(
+      accepted({ [path]: { grade: 'C', scale: 2013 } }, 1, 200)
+    )
   await controller.saveSection({ key, section: 'property' })
   controller.resetSection({ key, section: 'property' })
   jest
     .mocked(fetch)
     .mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({ detail: [{ loc: ['body', 'unset', 0] }] }),
-        { status: 422 }
-      )
+      ownerReply(JSON.stringify({ detail: [{ loc: ['body', 'unset', 0] }] }), {
+        status: 422,
+      })
+    )
+    .mockResolvedValueOnce(
+      accepted({ [path]: { grade: 'C', scale: 2013 } }, 1, 200)
     )
   await controller.saveSection({ key, section: 'property' })
   expect(controller.get(key)!.error?.fields).toEqual([path])
@@ -1531,15 +1584,15 @@ test('uncertain atomic write matches a fresh object readback and retains later i
   const document = documentFor(values)
   jest
     .mocked(fetch)
-    .mockResolvedValueOnce(new Response('{}', { status: 201 }))
+    .mockResolvedValueOnce(ownerReply('{}', { status: 201 }))
     .mockResolvedValueOnce(
-      new Response(JSON.stringify(document), {
+      ownerReply(JSON.stringify(document), {
         headers: { etag: `"ub1:${document.saved_id}:1"` },
       })
     )
   await controller.saveSection({ key, section: 'property' })
   expect(controller.get(key)!.mutation).toBe('outcome-unknown')
-  expect(controller.reconciliationStatus(key)).toBe('matching')
+  expect(controller.reconciliationStatus(key)).toBe('different')
   controller.editBuffer({
     key,
     section: 'property',
@@ -1547,8 +1600,10 @@ test('uncertain atomic write matches a fresh object readback and retains later i
     raw: 'G|',
     value: undefined,
   })
-  controller.reconcile({ key, keepEdits: [path] })
-  expect(controller.get(key)!.mutation).toBe('accepted')
+  await expect(
+    controller.reconcile({ key, keepEdits: [path] })
+  ).rejects.toThrow('unknown')
+  expect(controller.get(key)!.mutation).toBe('outcome-unknown')
   expect(controller.get(key)!.buffers?.[path]?.raw).toBe('G|')
   expect(
     controller.get(key)!.values['scenario_inputs.personal_energy_class_date']

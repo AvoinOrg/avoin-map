@@ -209,9 +209,9 @@ export const getAuthAccessToken = async (): Promise<AuthAccessTokenResult> => {
 // Never decode the provider token or infer its issuer/subject from frontend IDs.
 export const getAuthAccessTokenForSession = async (
   expectedIdentity: string,
-  options: { refresh?: boolean } = {}
+  options: { refresh?: boolean; assertCurrent?: () => void } = {}
 ): Promise<AuthAccessTokenResult> => {
-  const noSession = (): AuthAccessTokenResult => ({
+  const noSession = (): Extract<AuthAccessTokenResult, { ok: false }> => ({
     ok: false,
     accessToken: null,
     accessTokenExpiresAt: null,
@@ -231,20 +231,28 @@ export const getAuthAccessTokenForSession = async (
     const result = await authClient.getSession({
       query: { disableCookieCache: true },
     })
-    const session = result.error ? null : normalizeAuthSessionData(result.data)
-    return session?.session.expiresAt &&
-      session.session.expiresAt.getTime() > Date.now()
-      ? getCoreSessionIdentity(session)
-      : null
+    if (result.error) throw new Error('Core session unavailable')
+    if (result.data === null) return null
+    const session = normalizeAuthSessionData(result.data)
+    const identity = getCoreSessionIdentity(session)
+    const expiresAt = session?.session.expiresAt?.getTime()
+    if (!identity || !expiresAt) throw new Error('Invalid core session')
+    return expiresAt > Date.now() ? identity : null
   }
   try {
-    if ((await readIdentity()) !== expectedIdentity) return noSession()
+    const checkIdentity = async () => {
+      const identity = await readIdentity()
+      options.assertCurrent?.()
+      return identity === expectedIdentity
+    }
+    if (!(await checkIdentity())) return noSession()
     if (options.refresh) {
       const config = resolveMockAuthConfig()
       const mockState = config.enabled
         ? resolveBrowserMockAuthState(config)
         : null
       if (!config.enabled || shouldUseRealAuthForMockState(mockState!)) {
+        options.assertCurrent?.()
         const refresh = await authClient.refreshToken({
           providerId: AUTH_PROVIDER_ID,
         })
@@ -257,13 +265,56 @@ export const getAuthAccessTokenForSession = async (
             error: AUTH_REFRESH_ERROR,
           }
       }
-      if ((await readIdentity()) !== expectedIdentity) return noSession()
+      if (!(await checkIdentity())) return noSession()
     }
+    options.assertCurrent?.()
     const result = await getAuthAccessToken()
-    if ((await readIdentity()) !== expectedIdentity) return noSession()
+    if (!(await checkIdentity())) return noSession()
     return result
   } catch {
-    return noSession()
+    options.assertCurrent?.()
+    return { ...noSession(), error: AUTH_REFRESH_ERROR }
+  }
+}
+
+export const verifyAuthProviderBinding = async ({
+  identity,
+  accessToken,
+}: {
+  identity: string
+  accessToken: string
+}) => {
+  const response = await fetch('/api/auth/verify-provider-binding', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: '{}',
+    credentials: 'same-origin',
+    redirect: 'error',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(12_000),
+  })
+  if (!response.ok) return { status: response.status } as const
+  const binding: unknown = await response.json()
+  if (
+    !binding ||
+    typeof binding !== 'object' ||
+    !('issuer' in binding) ||
+    typeof binding.issuer !== 'string' ||
+    !binding.issuer ||
+    !('subject' in binding) ||
+    typeof binding.subject !== 'string' ||
+    !binding.subject ||
+    !('session' in binding) ||
+    JSON.stringify(binding.session) !== identity
+  )
+    return { status: 409 } as const
+  return {
+    status: 200 as const,
+    issuer: binding.issuer,
+    subject: binding.subject,
   }
 }
 

@@ -114,7 +114,11 @@ export const fetchHvacCatalog = async ({
   )
   if (response.status === 404) return null // positively known older service
   if (response.status !== 200) throw new Error('HVAC discovery unavailable')
-  const value: unknown = await response.json()
+  const value: unknown = await response.json().catch((error) => {
+    if (error instanceof SyntaxError)
+      throw new HvacCatalogContractError('Malformed HVAC catalog')
+    throw error
+  })
   // Envelope 1 is the reviewed ventilation-only contract, not structured HVAC.
   // The former envelope is intentionally not activated as structured support.
   // 404 is the normal older-service signal; unknown envelopes fail closed.

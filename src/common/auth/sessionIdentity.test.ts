@@ -82,3 +82,39 @@ it('uses core forced provider refresh only when requested and rejects refresh fa
     await getAuthAccessTokenForSession(identity, { refresh: true })
   ).toMatchObject({ ok: false, error: 'RefreshAccessTokenError' })
 })
+
+it('distinguishes a core read fault from confirmed session loss', async () => {
+  jest
+    .mocked(authClient.getSession)
+    .mockResolvedValueOnce({
+      data: null,
+      error: { message: 'transient transport fault' },
+    } as never)
+    .mockResolvedValueOnce({ data: null, error: null } as never)
+  expect(await getAuthAccessTokenForSession(identity)).toMatchObject({
+    ok: false,
+    error: 'RefreshAccessTokenError',
+  })
+  expect(await getAuthAccessTokenForSession(identity)).toMatchObject({
+    ok: false,
+    error: 'NoSession',
+  })
+  expect(authClient.getAccessToken).not.toHaveBeenCalled()
+})
+
+it('checks the read guard again before starting provider refresh', async () => {
+  let current = true
+  jest.mocked(authClient.getSession).mockImplementationOnce(async () => {
+    current = false
+    return { data: a, error: null } as never
+  })
+  await expect(
+    getAuthAccessTokenForSession(identity, {
+      refresh: true,
+      assertCurrent: () => {
+        if (!current) throw new DOMException('Superseded', 'AbortError')
+      },
+    })
+  ).rejects.toMatchObject({ name: 'AbortError' })
+  expect(authClient.refreshToken).not.toHaveBeenCalled()
+})

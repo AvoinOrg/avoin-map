@@ -12,7 +12,8 @@ yarn test --runInBand --runTestsByPath \
   src/applets/energy/common/buildingCreation/utilities/model.test.ts \
   src/applets/energy/common/buildingCreation/utilities/controller.test.ts \
   src/applets/energy/components/buildingCreation/UtilitiesForm.test.tsx
-node --test utils/scripts/energy-utilities/resources.test.mjs
+node --test utils/scripts/energy-utilities/{admission,candidate-app,resources}.test.mjs
+CODEX_ORCH_IN_CONTAINER=1 node --test utils/scripts/energy-utilities/chrome-requests.test.mjs
 ```
 
 The reusable actual-app command uses existing private normal-runtime
@@ -29,19 +30,60 @@ CODEX_ORCH_IN_CONTAINER=1 node utils/scripts/energy-utilities-acceptance.mjs \
   --browser-client /workspace/codex-orch/browser/client.mjs
 ```
 
-The runner verifies branch `energiakartta` and this child's recorded base,
-private handoff permissions, normal origins, v5 readiness and the dedicated
-Chrome identity. All contexts are fresh and owned. Its temporary owner/key must
-be absent before selection/conditional creation through explicit UI Save.
-An occupied key refuses setup without writing. It tracks the accepted saved
+Shared development requires branch `energiakartta`. For authorized detached
+review, pass both `--candidate-commit` and `--candidate-tree` from the Corch
+review input. The runner matches both pins and checks for a clean checkout
+before acquiring resources. In each fresh detached checkout, link the installed
+dependencies, copy the existing private development inputs and generate the
+public assets from that candidate:
+
+```sh
+ln -s /workspace/project/node_modules node_modules
+install -m 600 /workspace/project/.env .env
+cp -R /workspace/project/i18n i18n
+node utils/scripts/prepareGeneratedPublicAssets.js
+```
+
+Both acceptance commands start a private candidate Vite server on an available
+loopback port in detached mode. The per-context proxy preserves the normal
+browser origin for pages, assets and auth callbacks. Session probes use the same
+server. The candidate server sets its public canonical API origin to the same
+local v5 backend at `http://localhost:6903`. On startup timeout or interruption,
+the runner waits for its candidate child to exit, removes the private dependency
+cache and disconnects from Chrome before exiting.
+Shared-branch runs use the normal development service. The runner records this child's historical base,
+then verifies private handoff permissions, the mounted reviewed backend source,
+served app origin, v5 readiness and dedicated Chrome identity. Before reserving
+the fixture, it checks the running Vite server's Git commit, tree and current
+Git-visible worktree digest against the runner's checkout, including server-side
+dependencies. It also checks and records the served Vite module hashes.
+A missing or mismatched identity blocks writes. Each fresh context uses an
+authenticated HTTP proxy owned by this runner. The proxy intercepts every local
+app and Energy hop, including redirect destinations, popups and worker requests.
+Only the pinned sandbox identity provider and the public geosearch endpoint use
+end-to-end HTTPS tunnels. Detached acceptance supplies a synthetic 256 px grid
+tile for exact public OpenStreetMap raster tile GETs, so the visible basemap can
+render through WebGL. Shared-branch runs install no raster substitute. Page
+errors fail the run.
+Private Energy forwarding strips cookies and disables
+redirects. The runner accepts only one exact, verified-owner write permit per
+intentional step. Both runners share a private durable reservation directory
+at `/workspace/project/.tmp/energy-owner-fixture-reservations`, including when
+invoked from another checkout. Its configured host counterpart at
+`/host/home/xbexbex/git/avoin-map/.tmp/energy-owner-fixture-reservations` must
+match the device and inode. Both must be owned by the runner user with mode
+`0700`. An occupied or unresolved claim
+blocks another run even if the owner read returns absence. It tracks the accepted saved
 incarnation, exact ETag and personal-state fingerprint. Cleanup requires all
-three still to match, conditionally deletes only that record, and proves 404.
+three still to match, conditionally deletes only that record, and proves a typed owner 404.
 Unexpected state, revision, incarnation or unknown create/delete outcome fails
 closed and stays visible in sanitized evidence. There is no force cleanup or
 collection-wide deletion. Do not run an older v2/v3 cleanup against v5 records.
 
-The helper closes every owned context (including popups) and disconnects its
-CDP client in `finally`, including on interaction/request timeout and failure.
+The shared finalizer fences further admission on exit or signal, awaits owned
+contexts and in-flight effects, and uses the retained, freshly verified bearer
+for conditional cleanup after confirmed context closure. Unconfirmed closure
+or effects preserve the reservation for manager reconciliation.
 Assertions and Playwright errors are sanitized before recording; tokens,
 cookies, owner/key values, passwords and private response bodies are not logged.
 Screenshots are cropped to the utilities form. Do not enable traces/HAR or raw
@@ -93,8 +135,8 @@ response-loss cases are frontend fault simulations; the withheld response's
 PATCH persisted once in the actual local API and was reconciled without replay.
 Guarded cleanup conditionally deleted only the owned temporary record, proved
 404, closed all owned development-Chrome contexts and disconnected the client.
-Do not add a proxy, spoof Origin, substitute endpoints or weaken browser
-security.
+The historical run used direct browser networking. The current context proxy
+guards the exact local targets and preserves browser Origin and TLS policy.
 
 Local acceptance does not establish deployment or report integration. F107.9
 still owns the real deployed persistence and complete personal-report journey.

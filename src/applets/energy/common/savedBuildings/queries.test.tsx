@@ -9,6 +9,10 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import { AuthSessionContext } from '#/common/auth/sessionContext'
 import type { AuthSessionResult } from '#/common/auth/types'
 import { notifyAuthSignOutStarted } from '#/common/auth/sessionIdentity'
+import {
+  getAuthAccessTokenForSession,
+  verifyAuthProviderBinding,
+} from '#/common/auth/client'
 import { SavedBuildingError } from './errors'
 import {
   SavedBuildingsProvider,
@@ -24,6 +28,12 @@ import { parseSavedBuilding, parseSavedBuildingPage } from './contract'
 import examples from './__fixtures__/owner-contract.json'
 import v5 from './__fixtures__/personal-v5.json'
 import { fetchHvacCatalog } from './hvacCatalog'
+import { installOwnerTestRuntime } from './__fixtures__/ownerRuntime'
+import { sectionStatus } from 'applets/energy/common/buildingCreation/controller'
+import {
+  CreationProvider,
+  useCreationDraft,
+} from 'applets/energy/common/buildingCreation/CreationProvider'
 
 const mockActions: Record<string, () => void> = {}
 jest.mock('#/common/store/userStore', () => ({
@@ -39,8 +49,13 @@ jest.mock('#/common/store/userStore', () => ({
   },
 }))
 jest.mock('./client', () => ({
+  ...jest.requireActual('./client'),
   fetchSavedBuilding: jest.fn(),
   fetchSavedBuildingsPage: jest.fn(),
+}))
+jest.mock('#/common/auth/client', () => ({
+  getAuthAccessTokenForSession: jest.fn(),
+  verifyAuthProviderBinding: jest.fn(),
 }))
 const base = parseSavedBuilding({
   value: examples.owner_saved,
@@ -286,8 +301,243 @@ it('retains a clearly stale last success on 503, then discards document and ETag
       .getAll()
       .filter((q) => q.queryKey[0] === 'energy-owner-detail')
       .map((q) => q.state.data)
-  ).toEqual([null])
+  ).toEqual([detail.observation])
+  expect(detail.observation).toMatchObject({
+    generation: expect.any(Number),
+    result: 'absent',
+  })
 })
+
+it.each([
+  'provider result',
+  'session data',
+  'Save acquisition',
+  'verifier network failure',
+  'verifier 503',
+  'verifier 401',
+] as const)(
+  'protects the editor draft and private detail after a fault in %s',
+  async (fault) => {
+    const restore = installOwnerTestRuntime()
+    const originalFetch = globalThis.fetch
+    const token = {
+      ok: true as const,
+      accessToken: 'test-token',
+      accessTokenExpiresAt: null,
+      scopes: [],
+    }
+    jest.mocked(getAuthAccessTokenForSession).mockResolvedValue(token)
+    jest.mocked(verifyAuthProviderBinding).mockResolvedValue({
+      status: 200,
+      issuer: 'https://oidc.example.test',
+      subject: 'same-owner',
+    })
+    jest
+      .mocked(fetchSavedBuilding)
+      .mockImplementation(async ({ getAccessToken }) => {
+        await getAccessToken()
+        return {
+          document: base,
+          etag: `"ub1:${base.saved_id}:${base.revision}"`,
+        }
+      })
+    const key = base.building_key
+    const DraftReader = () => {
+      const { controller, draft } = useCreationDraft(key)
+      const { retryOwnerSession, retryingOwnerSession } = useSavedBuildings()
+      useLayoutEffect(() => {
+        if (!controller) return
+        const unregister = controller.registerSection({
+          id: 'property',
+          paths: ['display_name'],
+          available: true,
+          validate: () => [],
+          render: () => null,
+        })
+        if (!controller.get(key)) controller.confirm(base.base!)
+        return unregister
+      }, [controller])
+      return retryOwnerSession ? (
+        <button
+          disabled={retryingOwnerSession}
+          onClick={() => void retryOwnerSession()}
+        >
+          Retry owner session
+        </button>
+      ) : (
+        draft && (
+          <>
+            <div data-testid="draft-name">{draft.values.display_name}</div>
+            <button
+              onClick={() =>
+                controller?.editSection({
+                  key,
+                  section: 'property',
+                  intent: { set: { display_name: 'private unsaved name' } },
+                })
+              }
+            >
+              Edit draft
+            </button>
+            <button
+              disabled={
+                !sectionStatus(draft, controller?.registration('property'))
+                  .canSave
+              }
+              onClick={() =>
+                void controller?.saveSection({ key, section: 'property' })
+              }
+            >
+              Save draft
+            </button>
+          </>
+        )
+      )
+    }
+    const renderTree = (session: AuthSessionResult) => (
+      <AuthSessionContext.Provider value={session}>
+        <SavedBuildingsProvider>
+          <CreationProvider>
+            <Reader buildingKey={key} limit={20} />
+            <DraftReader />
+          </CreationProvider>
+        </SavedBuildingsProvider>
+      </AuthSessionContext.Provider>
+    )
+    const session = { ...auth('same-owner'), refetch: jest.fn(async () => {}) }
+    const view = render(renderTree(session))
+    try {
+      await waitFor(() => expect(detail.data?.document).toEqual(base))
+      const retainedScope = scope
+      act(() => screen.getByRole('button', { name: 'Edit draft' }).click())
+      expect(screen.getByTestId('draft-name')).toHaveTextContent(
+        'private unsaved name'
+      )
+      const verifier = jest.mocked(verifyAuthProviderBinding)
+      const save = fault !== 'provider result' && fault !== 'session data'
+      const upstream = jest.fn()
+      if (save) {
+        global.fetch = upstream
+        await waitFor(() =>
+          expect(
+            screen.getByRole('button', { name: 'Save draft' })
+          ).toBeEnabled()
+        )
+        const acquire = jest.mocked(getAuthAccessTokenForSession)
+        if (fault === 'Save acquisition') {
+          acquire.mockResolvedValueOnce({
+            ok: false,
+            accessToken: null,
+            accessTokenExpiresAt: null,
+            scopes: [],
+            error: 'RefreshAccessTokenError',
+          })
+        } else {
+          acquire.mockResolvedValue({ ...token, accessToken: 'new-bearer' })
+          if (fault === 'verifier network failure')
+            verifier.mockRejectedValueOnce(new TypeError('network failure'))
+          else
+            verifier.mockResolvedValueOnce({
+              status: fault === 'verifier 401' ? 401 : 503,
+            })
+        }
+        await act(async () =>
+          screen.getByRole('button', { name: 'Save draft' }).click()
+        )
+        if (fault !== 'Save acquisition')
+          expect(verifier).toHaveBeenLastCalledWith({
+            identity: retainedScope!.identity,
+            accessToken: 'new-bearer',
+          })
+        expect(session.refetch).toHaveBeenCalledTimes(
+          fault === 'verifier 401' ? 0 : 1
+        )
+        expect(upstream).not.toHaveBeenCalled()
+      } else {
+        view.rerender(
+          renderTree(
+            fault === 'provider result'
+              ? {
+                  ...session,
+                  status: 'unauthenticated',
+                  data: null,
+                  error: Error('temporary'),
+                }
+              : {
+                  ...session,
+                  data: { ...session.data!, error: 'RefreshAccessTokenError' },
+                }
+          )
+        )
+      }
+      const expectPrivateStateHidden = () => {
+        expect(screen.queryByTestId('draft-name')).toBeNull()
+        expect(screen.queryByRole('button', { name: 'Save draft' })).toBeNull()
+        expect(detail.data).toBeUndefined()
+        expect(scope).toBeNull()
+      }
+      expectPrivateStateHidden()
+      if (fault === 'verifier 401') {
+        expect(
+          retainedScope!.queryClient.getQueryCache().findAll({
+            predicate: (query) => query.queryKey[1] === retainedScope!.identity,
+          })
+        ).toHaveLength(0)
+        view.rerender(renderTree({ ...session, data: { ...session.data! } }))
+        expect(scope).toBeNull()
+        expect(screen.queryByTestId('draft-name')).toBeNull()
+        expect(detail.data).toBeUndefined()
+        return
+      }
+      const previousVerifications = verifier.mock.calls.length
+      const retryAfterVerificationFailure =
+        fault === 'verifier 503' || fault === 'verifier network failure'
+      if (retryAfterVerificationFailure) {
+        const retry = screen.getByRole('button', {
+          name: 'Retry owner session',
+        })
+        verifier.mockResolvedValueOnce({ status: 503 })
+        await act(async () => retry.click())
+        expect(verifier).toHaveBeenCalledTimes(previousVerifications + 1)
+        expectPrivateStateHidden()
+        expect(retry).toBeEnabled()
+        expect(upstream).not.toHaveBeenCalled()
+        await act(async () => retry.click())
+      } else {
+        view.rerender(renderTree({ ...session, data: { ...session.data! } }))
+      }
+      await waitFor(() => expect(detail.data?.document).toEqual(base))
+      expect(verifier.mock.calls.length).toBeGreaterThan(previousVerifications)
+      expect(scope).toBe(retainedScope)
+      expect(screen.getByTestId('draft-name')).toHaveTextContent(
+        'private unsaved name'
+      )
+      if (save)
+        expect(screen.getByRole('button', { name: 'Save draft' })).toBeEnabled()
+      if (save) expect(upstream).not.toHaveBeenCalled()
+      if (retryAfterVerificationFailure) {
+        expect(verifier).toHaveBeenCalledTimes(previousVerifications + 2)
+        view.rerender(
+          renderTree({ ...session, status: 'unauthenticated', data: null })
+        )
+        expectPrivateStateHidden()
+        expect(
+          screen.queryByRole('button', { name: 'Retry owner session' })
+        ).toBeNull()
+        expect(
+          retainedScope!.queryClient.getQueryCache().findAll({
+            predicate: (query) => query.queryKey[1] === retainedScope!.identity,
+          })
+        ).toHaveLength(0)
+        expect(upstream).not.toHaveBeenCalled()
+      }
+    } finally {
+      view.unmount()
+      globalThis.fetch = originalFetch
+      restore()
+    }
+  }
+)
 
 it('terminal unauthorized removes document/pages/ETag and requires core reauthentication', async () => {
   jest

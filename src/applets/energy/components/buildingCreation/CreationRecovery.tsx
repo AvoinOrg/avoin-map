@@ -15,13 +15,18 @@ export const CreationRecovery = ({ buildingKey }: { buildingKey: string }) => {
     !['conflict', 'outcome-unknown'].includes(draft.mutation)
   )
     return null
-  const readback = controller.reconciliationStatus(buildingKey)
+  const canReconcile = controller.canReconcile(buildingKey)
+  const affected = draft.recoverySection
+    ? controller.registration(draft.recoverySection)?.paths
+    : undefined
+  const keepEdits = affected ?? dirtyPaths(draft)
   return (
     <Box component="section" sx={{ mt: 3 }}>
       <Box role="alert">
-        <Copy name={`error.${draft.mutation}`} />
+        <Copy name={`error.${draft.error?.kind ?? draft.mutation}`} />
       </Box>
       <Button
+        disabled={draft.ownerReadPending}
         onClick={() => void controller.reloadForReconciliation(buildingKey)}
       >
         <Copy name="read_current" />
@@ -42,7 +47,7 @@ export const CreationRecovery = ({ buildingKey }: { buildingKey: string }) => {
               />
             </Box>
           )}
-          {draft.mutation === 'conflict' || readback === 'different' ? (
+          {draft.mutation === 'conflict' ? (
             <>
               <Box component="p">
                 <Copy name="reconcile_notice" />
@@ -51,43 +56,33 @@ export const CreationRecovery = ({ buildingKey }: { buildingKey: string }) => {
                 )}
               </Box>
               <Button
+                disabled={!canReconcile}
                 onClick={() =>
-                  controller.reconcile({
-                    key: buildingKey,
-                    keepEdits: dirtyPaths(draft),
-                  })
+                  void controller
+                    .reconcile({
+                      key: buildingKey,
+                      keepEdits,
+                    })
+                    .catch(() => {})
                 }
               >
                 <Copy name="keep_edits" />
               </Button>
               <Button
+                disabled={!canReconcile}
                 onClick={() =>
-                  controller.reconcile({ key: buildingKey, keepEdits: [] })
+                  void controller
+                    .reconcile({ key: buildingKey, keepEdits: [] })
+                    .catch(() => {})
                 }
               >
                 <Copy name="use_current" />
               </Button>
             </>
           ) : (
-            <>
-              <Box component="p">
-                <Copy
-                  name={
-                    readback === 'matching'
-                      ? 'matching_outcome'
-                      : 'unknown_remains'
-                  }
-                />
-              </Box>
-              <Button
-                disabled={readback !== 'matching'}
-                onClick={() =>
-                  controller.reconcile({ key: buildingKey, keepEdits: [] })
-                }
-              >
-                <Copy name="adopt_outcome" />
-              </Button>
-            </>
+            <Box component="p">
+              <Copy name="unknown_remains" />
+            </Box>
           )}
         </>
       )}

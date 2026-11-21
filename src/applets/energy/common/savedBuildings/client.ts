@@ -10,6 +10,8 @@ import {
   checkSavedReadSignal,
   SavedBuildingError,
   personalServiceFailure,
+  hasUpstreamNoStore,
+  ownerErrorCode,
 } from './errors'
 
 const PREFIX = '/energy-data/user/buildings'
@@ -40,10 +42,15 @@ const read = async ({
       token = await options.getAccessToken(attempt === 1)
     } catch {
       check()
-      throw new SavedBuildingError('unauthenticated', 401)
+      throw new SavedBuildingError('unavailable')
     }
     check()
-    if (!token.ok) throw new SavedBuildingError('unauthenticated', 401)
+    if (!token.ok) {
+      if (attempt === 0 && token.error === 'NoAccessToken') continue
+      throw new SavedBuildingError(
+        token.error === 'NoSession' ? 'unauthenticated' : 'unavailable'
+      )
+    }
     let response: Response
     try {
       response = await (options.fetch ?? globalThis.fetch)(
@@ -74,6 +81,8 @@ const read = async ({
       throw new SavedBuildingError('network')
     }
     check()
+    if (!hasUpstreamNoStore(response.headers))
+      throw new SavedBuildingError('contract')
     // Core's getAccessToken performs provider refresh. One guarded retry only.
     if (response.status === 401 && attempt === 0) continue
     if (response.status !== 200) {
@@ -86,7 +95,12 @@ const read = async ({
           503: 'unavailable',
         } as const
       )[response.status as 401]
-      const specific = await personalServiceFailure(response)
+      const specific =
+        response.status === 404 && url
+          ? (await ownerErrorCode(response)) === 'saved_building_not_found'
+            ? 'not-found'
+            : 'contract'
+          : await personalServiceFailure(response)
       check()
       throw new SavedBuildingError(
         specific ?? kind ?? 'unavailable',
@@ -173,6 +187,7 @@ export const ownerBuildingUrl = ({
       new URLSearchParams({
         building_key: buildingKey,
         personal_schema_version: String(personalSchemaVersion),
+        expected_origin: resolveBuildingApiOrigin(origin),
       })
     )
   return (

@@ -1,5 +1,5 @@
 import type { ControlKey } from './systems/controls'
-import { isBuildingKey, parseSavedBuilding } from '../savedBuildings/contract'
+import { isBuildingKey } from '../savedBuildings/contract'
 import {
   CanonicalBuildingV1Schema,
   type SavedBuilding,
@@ -112,21 +112,6 @@ export const fetchCanonicalBuilding = async ({
   } catch {
     throw new CreationError('contract')
   }
-}
-export const validateMutationResult = ({
-  value,
-  etag,
-  buildingKey,
-}: {
-  value: unknown
-  etag: string | null
-  buildingKey: string
-}) => {
-  const document = parseSavedBuilding({ value, buildingKey })
-  if (![2, 3].includes(document.schema_version)) throw new CreationError('contract')
-  if (etag !== `"ub1:${document.saved_id}:${document.revision}"`)
-    throw new CreationError('contract')
-  return { document, etag }
 }
 export type AcceptedBuilding = { document: SavedBuilding; etag: string }
 export type MutationRequest = {

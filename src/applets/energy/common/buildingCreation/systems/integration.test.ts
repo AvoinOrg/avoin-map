@@ -6,6 +6,7 @@ import {
   fetchSavedBuildingsPage,
 } from '../../savedBuildings/client'
 import { SavedBuildingsScope } from '../../savedBuildings/lifecycle'
+import { installOwnerTestRuntime } from '../../savedBuildings/__fixtures__/ownerRuntime'
 import { HVAC_CAPABILITY, SYSTEMS_PATH } from '../../savedBuildings/hvac'
 import { CreationController, sectionStatus } from '../controller'
 import { fetchCanonicalBuilding, buildingUrl } from '../client'
@@ -14,6 +15,11 @@ import { shareControl } from './controls'
 import { getAuthAccessTokenForSession } from '#/common/auth/client'
 jest.mock('#/common/auth/client', () => ({
   getAuthAccessTokenForSession: jest.fn(),
+  verifyAuthProviderBinding: jest.fn(async () => ({
+    status: 200,
+    issuer: 'https://disposable-fixture.test',
+    subject: 'synthetic-hvac-owner-0',
+  })),
 }))
 // Keep the reviewed disposable HVAC probe internally on personal v3.
 jest.mock('../../savedBuildings/representation', () => {
@@ -141,6 +147,7 @@ run(
       await controller.loadBaseline(key)
       return controller
     }
+    const restoreRuntime = installOwnerTestRuntime()
     try {
       const controller = await setup()
       expect(controller.get(key)?.baselineStatus).toBe('absent')
@@ -291,6 +298,7 @@ run(
       expect(reset.document.display_name).toBe('HVAC synthetic sibling')
     } finally {
       scope.clear()
+      restoreRuntime()
       await cleanup()
     }
   },

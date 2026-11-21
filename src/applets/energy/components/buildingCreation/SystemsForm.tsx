@@ -744,7 +744,10 @@ export const SystemsForm = ({
             </Button>
           </Box>
         )}
-        <fieldset style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
+        <fieldset
+          disabled={capability.blocked}
+          style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}
+        >
           <Group name="heating" disclaimer>
             <Box sx={{ display: 'flex', alignItems: 'end' }}>
               <Box sx={{ flex: 1, minWidth: 0 }}>

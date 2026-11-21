@@ -5,6 +5,7 @@ import {
   utilityValue,
   type Utilities,
 } from 'applets/energy/common/savedBuildings/utilities'
+import { formatPersonalNumber } from 'applets/energy/common/savedBuildings/personalValue'
 import { UtilitiesCopy } from 'applets/energy/components/buildingCreation/UtilitiesCopy'
 
 export const SavedUtilitiesInputs = ({
@@ -33,7 +34,7 @@ export const SavedUtilitiesInputs = ({
               ) : value === null ? (
                 <UtilitiesCopy name="status.unknown" />
               ) : (
-                `${value}${field.unit ? ' ' + field.unit : ''}`
+                `${formatPersonalNumber(value)}${field.unit ? ' ' + field.unit : ''}`
               )}
             </Box>
           </Box>

@@ -21,13 +21,19 @@ CODEX_ORCH_IN_CONTAINER=1 node utils/scripts/energy-source-and-session-acceptanc
   --browser-client /workspace/codex-orch/browser/client.mjs
 ```
 
-Use `--phase source`, `--phase expiry` or `--phase late-errors` for isolated retries. The runner
-verifies development-only Chrome before attachment and creates only fresh owned
-contexts. It uses real core login and the two ordinary sandbox identities. Source
-save/update/delete operations affect one temporary saved row belonging only to
-the designated empty test owner; an existing row is never overwritten. Cleanup is
-conditional on the latest ETag. Source facts remain read-only. Outputs contain
-only sanitized status/boolean/count facts. Owned contexts close on failure too.
+Use `--phase source`, `--phase expiry` or `--phase late-errors` for isolated
+runs. The current command pins the normal v5 backend and uses the same guarded
+request path, per-context proxy, shared reservation and awaited finalizer as
+[utilities acceptance](energy-utilities-acceptance.md). Its positive writes use
+v5 and send exact conditionals under the designated ordinary sandbox bearer.
+Deterministic tests cover stale preconditions. Source reads remain anonymous.
+The runner uses one-use write permits and preserves unresolved reservations for
+manager reconciliation. Run the two writers serially when they use the same fixture.
+Both use `/workspace/project/.tmp/energy-owner-fixture-reservations` from any
+checkout. The runner verifies that its configured host counterpart at
+`/host/home/xbexbex/git/avoin-map/.tmp/energy-owner-fixture-reservations` has
+the same device and inode. Both must be owned by the runner user with mode
+`0700`.
 
 The browser expiry case shortens only its own credential-cookie lifetime, then
 uses real clock passage and actual server responses. An inactive document avoids
@@ -63,8 +69,18 @@ Cleanup first re-reads and checks the exact test-created identity and latest ETa
 then conditionally deletes and proves404. A conflict or uncertain receipt fails
 closed; no collection reset or unconditional delete is attempted.
 
-Each invocation refuses an existing output directory and records branch/HEAD,
-initial base, runner hash, viewport, origins/topology and source receipt. `source`
+Shared development requires branch `energiakartta`. For authorized detached
+review, pass both `--candidate-commit` and `--candidate-tree` from the Corch
+review input. The runner matches both pins and checks for a clean checkout
+before acquiring resources. Set up a fresh checkout as described in
+[utilities acceptance](energy-utilities-acceptance.md). Both commands route the
+normal app origin to their own detached candidate server. Each invocation refuses an existing output
+directory and records branch, commit, tree, the historical source/session base,
+runner hash, viewport, origins/topology and source receipt. Before reserving the
+fixture, it checks the running Vite server's Git commit, tree and current
+Git-visible worktree digest against the runner's checkout, including server-side
+dependencies. It also checks and records the served Vite module hashes.
+A missing or mismatched identity blocks writes. `source`
 runs only the temporary-row positive/readback/privacy/cleanup journey; it permits
 independent expiry/race retries without repeating writes. Earlier combined source
 runs with a failed expiry or late-error subcase stay failed in their original
@@ -73,10 +89,11 @@ continuation ledger links actual outcomes and harness corrections; this document
 never turns a mixed failed run into an entirely passing run.
 
 The source-only `--exercise-cleanup-recovery` variant deliberately closes only its
-own writer page after accepted create/update/read/privacy checks. Cleanup must
-acquire a fresh real core session, compare the exact accepted saved ID and latest
-ETag still held in process memory, then conditionally delete and prove404. It
-never identifies a row for deletion by its label. This is a controlled own-page
+own writer page after accepted create/update/read/privacy checks. Cleanup closes
+all owned contexts and verifies the retained bearer directly with the pinned
+issuer. It compares the exact saved identity, creation time, latest ETag and
+personal state, conditionally deletes that row and proves a typed 404.
+An expired bearer leaves the reservation for reconciliation. This is a controlled own-page
 failure, not a provider outage. Redundant map documents are replaced with light
 same-origin core documents between serial logins; the actual UI checks happen
 before that change. Unexpected page/connection loss remains diagnostic evidence.

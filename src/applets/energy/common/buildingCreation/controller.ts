@@ -1,4 +1,12 @@
-import { UTILITIES_PATH } from 'applets/energy/common/savedBuildings/utilities'
+import {
+  UTILITIES_PATH,
+  UTILITY_FIELDS,
+  changeUtility,
+  utilityControl,
+  utilityValue,
+  type Utilities,
+  type UtilitiesControl,
+} from 'applets/energy/common/savedBuildings/utilities'
 import {
   PERSONAL_SCHEMA_VERSION,
   personalRepresentation,
@@ -7,20 +15,28 @@ import { SYSTEMS_PATH } from '../savedBuildings/hvac'
 import {
   controlOwner,
   submittedControl,
-  submittedUtilityControl,
   type ControlKey,
 } from './systems/controls'
+import { submittedUtilityControl } from './utilities/model'
 import { fetchPurposeCatalog, type PurposeCatalog } from './property/catalog'
 import type { AuthAccessTokenResult } from '#/common/auth/types'
 import type { ComponentType } from 'react'
-import type { SavedBuildingsScope } from '../savedBuildings/lifecycle'
+import type {
+  OwnerObservation,
+  SavedBuildingsScope,
+} from '../savedBuildings/lifecycle'
 import {
-  fetchSavedBuilding,
-  ownerBuildingUrl,
-  validateOwnerResult,
-} from '../savedBuildings/client'
+  ownerDigest,
+  readOperation,
+  withOperationLock,
+  writeOperation,
+  type OperationFence,
+} from '../savedBuildings/operations'
+import { ownerBuildingUrl, validateOwnerResult } from '../savedBuildings/client'
 import {
   SavedBuildingError,
+  hasUpstreamNoStore,
+  ownerErrorCode,
   personalServiceFailure,
 } from '../savedBuildings/errors'
 import {
@@ -54,6 +70,7 @@ export type SectionRegistration = {
   id: SectionId
   paths: readonly WritablePath[]
   available: boolean
+  writeAllowed?: () => boolean
   validate: (
     values: Readonly<PersonalValues>,
     entry: DraftEntry
@@ -82,6 +99,16 @@ export type DraftEntry = {
   // Generation fences also identify explicit edits before the first owner read.
   // Once authoritative, dirty state follows value/presence and invalid buffers.
   edits: Partial<Record<WritablePath, number>>
+  utilityEdits?: Partial<Record<UtilitiesControl, number>>
+  utilityReset?: number
+  utilityErrors?: Partial<Record<UtilitiesControl, number | null>>
+  utilityAcknowledgment?: string
+  observation?: OwnerObservation
+  ownerReadPending?: boolean
+  recoverySection?: SectionId
+  recoveryObservation?: OwnerObservation
+  recoveryPrevious?: PersonalValues
+  recoveredAbsence?: boolean
   mutation:
     | 'idle'
     | 'pending'
@@ -97,7 +124,13 @@ type Operation = {
   request: MutationRequest
   intended: PersonalValues
   generations: DraftEntry['edits']
+  utilityEdits: DraftEntry['utilityEdits']
+  utilityReset: DraftEntry['utilityReset']
   dispatched: boolean
+  fence?: OperationFence
+  readGeneration?: number
+  credentialVersion?: number
+  receipt?: AcceptedBuilding
 }
 const personal = (document: SavedBuilding): PersonalValues =>
   snapshotValues({
@@ -117,6 +150,87 @@ const personal = (document: SavedBuilding): PersonalValues =>
   })
 const baselineValues = (entry: DraftEntry) =>
   entry.baseline ? personal(entry.baseline.document) : { display_name: null }
+const retainedUtilityErrors = (
+  errors: DraftEntry['utilityErrors'],
+  utilities: PersonalValues[typeof UTILITIES_PATH]
+): DraftEntry['utilityErrors'] =>
+  errors &&
+  Object.fromEntries(
+    UTILITY_FIELDS.flatMap((field) => {
+      const control = utilityControl(field)
+      const rejected = errors[control]
+      return rejected !== undefined &&
+        utilityValue(utilities, field) === rejected
+        ? [[control, rejected]]
+        : []
+    })
+  )
+const mergeUtilityControlEdits = ({
+  entry,
+  current,
+  buffers,
+  operation,
+  accepted = false,
+}: {
+  entry: DraftEntry
+  current: Utilities | null | undefined
+  buffers: NonNullable<DraftEntry['buffers']>
+  operation?: Operation | null
+  accepted?: boolean
+}) => {
+  const submitted = operation?.section === 'utilities' ? operation : null
+  const duringWrite = (control: UtilitiesControl) =>
+    !!submitted &&
+    entry.utilityEdits?.[control] !== submitted.utilityEdits?.[control]
+  const reset =
+    !!entry.utilityReset &&
+    (!accepted || entry.utilityReset !== submitted?.utilityReset)
+  let utilities = current
+  const draft = entry.values[UTILITIES_PATH]
+  const previous = (entry.recoveryPrevious ?? baselineValues(entry))[
+    UTILITIES_PATH
+  ]
+  if (reset) utilities = draft
+  else if (
+    !entry.utilityEdits &&
+    (!accepted ||
+      entry.edits[UTILITIES_PATH] !== submitted?.generations[UTILITIES_PATH])
+  )
+    utilities = draft
+  for (const field of UTILITY_FIELDS) {
+    const control = utilityControl(field)
+    const buffer = buffers[control]
+    if (!buffer || buffer.invalid) continue
+    const value = utilityValue(draft, field)
+    const reference =
+      accepted || duringWrite(control)
+        ? submitted?.intended[UTILITIES_PATH]
+        : previous
+    if (
+      !reset &&
+      ((accepted && !duringWrite(control)) ||
+        value === utilityValue(reference, field) ||
+        value === utilityValue(current, field))
+    ) {
+      delete buffers[control]
+    } else if (!reset && value !== undefined) {
+      utilities = changeUtility({ utilities, field, value })
+    }
+  }
+  return {
+    utilities,
+    utilityReset:
+      reset &&
+      (accepted ||
+        !sameValue({
+          a: { [UTILITIES_PATH]: utilities },
+          b: { [UTILITIES_PATH]: current },
+          path: UTILITIES_PATH,
+        }))
+        ? entry.utilityReset
+        : undefined,
+  }
+}
 export const dirtyPaths = (
   entry: DraftEntry,
   paths: readonly WritablePath[] = Object.keys({
@@ -131,6 +245,7 @@ export const dirtyPaths = (
     ...new Set(paths.map((path) => controlOwner(path as ControlKey))),
   ].filter(
     (path) =>
+      (path === UTILITIES_PATH && entry.utilityReset !== undefined) ||
       Object.entries(entry.buffers ?? {}).some(
         ([key, buffer]) =>
           controlOwner(key as ControlKey) === path && buffer?.invalid
@@ -169,6 +284,10 @@ export const sectionStatus = (
   ) as PersonalValues
   const errors = [
     ...validateValues(fields),
+    ...paths.filter(
+      (path) =>
+        path === UTILITIES_PATH && Object.keys(entry.utilityErrors ?? {}).length
+    ),
     ...paths.filter((path) =>
       Object.entries(entry.buffers ?? {}).some(
         ([key, buffer]) =>
@@ -181,14 +300,20 @@ export const sectionStatus = (
     entry.baselineStatus === 'present' &&
     !!entry.baseline &&
     !!registration &&
+    (registration.id !== 'utilities' ||
+      Object.hasOwn(baselineValues(entry), UTILITIES_PATH) ||
+      entry.utilityAcknowledgment === entry.baseline.etag) &&
     !['pending', 'conflict', 'outcome-unknown'].includes(entry.mutation) &&
     !dirty
   const completion = registration?.completion?.(entry)
   const valid = !!registration?.available && errors.length === 0
   const canSave =
     valid &&
-    (dirty || entry.baselineStatus === 'absent') &&
+    (registration?.writeAllowed?.() ?? true) &&
+    (dirty || (entry.baselineStatus === 'absent' && !entry.recoveredAbsence)) &&
+    !entry.ownerReadPending &&
     ['absent', 'present'].includes(entry.baselineStatus) &&
+    !!entry.observation?.fence &&
     !['pending', 'conflict', 'outcome-unknown'].includes(entry.mutation)
   return {
     canSave,
@@ -362,6 +487,7 @@ export class CreationController {
   private operations = new Map<string, Operation>()
   private reads = new Map<string, number>()
   private baselineReads = new Map<string, number>()
+  private recoveryReads = new Map<string, number>()
   private controllers = new Set<AbortController>()
   private registrations = new Map<SectionId, SectionRegistration>()
   private listeners = new Set<() => void>()
@@ -375,6 +501,69 @@ export class CreationController {
     this.representation.subscribe(() => {
       this.emit()
     })
+    this.scope.subscribeDetail(() => {
+      for (const [key, entry] of this.entries) {
+        const read = this.scope.detail(this.origin, key)
+        if (!read) continue
+        const result = read.observation?.result
+        if (
+          entry.utilityAcknowledgment &&
+          result &&
+          (result === 'absent' || result.etag !== entry.utilityAcknowledgment)
+        )
+          this.replace(key, { utilityAcknowledgment: undefined })
+        const operation = this.operations.get(key)
+        if (
+          operation?.receipt &&
+          entry.mutation !== 'outcome-unknown' &&
+          entry.mutation !== 'conflict'
+        ) {
+          if (read.observation && !read.observation.fence?.operation) {
+            this.adopt({
+              key,
+              result: read.observation.result,
+              observation: read.observation,
+              operation,
+              section: operation.section,
+            })
+          }
+          continue
+        }
+        if (['pending', 'outcome-unknown', 'conflict'].includes(entry.mutation))
+          continue
+        if (read.observation) {
+          this.rebaseBaseline(key, read.observation)
+        } else if (read.error) {
+          this.replace(key, {
+            baselineStatus: 'unavailable',
+            ownerReadPending: false,
+            observation: undefined,
+            error: this.baselineError(read.error),
+          })
+        } else if (!entry.ownerReadPending) {
+          this.replace(key, { ownerReadPending: true })
+        }
+      }
+    })
+    if (typeof window !== 'undefined') {
+      const onStorage = (event: StorageEvent) => {
+        for (const [key, entry] of this.entries) {
+          const fence =
+            this.scope.detail(this.origin, key)?.observation?.fence ??
+            entry.observation?.fence
+          if (fence && (event.key === fence.key || event.key === null)) {
+            if (
+              entry.mutation === 'outcome-unknown' ||
+              entry.mutation === 'conflict'
+            )
+              void this.reloadForReconciliation(key)
+            else if (entry.mutation !== 'pending') void this.loadBaseline(key)
+          }
+        }
+      }
+      window.addEventListener('storage', onStorage)
+      scope.onClear(() => window.removeEventListener('storage', onStorage))
+    }
     scope.onClear(() => {
       this.controllers.forEach((controller) => controller.abort())
       this.controllers.clear()
@@ -382,6 +571,7 @@ export class CreationController {
       this.operations.clear()
       this.reads.clear()
       this.baselineReads.clear()
+      this.recoveryReads.clear()
       this.emit()
     })
   }
@@ -415,11 +605,15 @@ export class CreationController {
       )
         throw new Error('Invalid field ownership')
     }
-    this.registrations.set(registration.id, registration)
+    const registered =
+      registration.id === 'systems'
+        ? { ...registration, writeAllowed: () => !this.representation.blocked }
+        : registration
+    this.registrations.set(registration.id, registered)
     this.emit()
     // Registration owns domain fields; removing a mounted renderer never discards values.
     return () => {
-      if (this.registrations.get(registration.id) === registration) {
+      if (this.registrations.get(registration.id) === registered) {
         this.registrations.delete(registration.id)
         this.emit()
       }
@@ -436,8 +630,9 @@ export class CreationController {
       // Core loading hides this controller without destroying its incarnation.
       // A read that finished while unverified was fenced, not proof of absence.
       if (
-        entry.baselineStatus === 'loading' &&
-        !this.baselineReads.has(base.building_key)
+        !this.scope.detail(this.origin, base.building_key) ||
+        (entry.baselineStatus === 'loading' &&
+          !this.baselineReads.has(base.building_key))
       )
         void this.loadBaseline(base.building_key)
       return entry
@@ -479,32 +674,35 @@ export class CreationController {
   private read = async (key: string) => {
     const controller = new AbortController()
     this.controllers.add(controller)
-    const timeout = setTimeout(() => controller.abort(), 15_000)
-    const lease = this.scope.lease()
     try {
-      const value = await fetchSavedBuilding({
+      return await this.scope.observe({
         origin: this.origin,
-        personalSchemaVersion: PERSONAL_SCHEMA_VERSION,
-        buildingKey: key,
+        key,
         signal: controller.signal,
-        ...lease,
       })
-      lease.assertCurrent()
-      return value
-    } catch (error) {
-      lease.assertCurrent()
-      if (error instanceof SavedBuildingError && error.kind === 'not-found')
-        return 'absent' as const
-      throw error
     } finally {
-      clearTimeout(timeout)
       this.controllers.delete(controller)
+    }
+  }
+  private baselineError = (error: unknown) => {
+    if (!(error instanceof SavedBuildingError))
+      return new CreationError('unavailable')
+    switch (error.kind) {
+      case 'forbidden':
+      case 'unauthenticated':
+      case 'personal-document-version-conflict':
+      case 'personal-schema-upgrade-required':
+      case 'purpose-catalog-unavailable':
+      case 'contract':
+        return new CreationError(error.kind)
+      default:
+        return new CreationError('unavailable')
     }
   }
   loadBaseline = async (key: string) => {
     const entry = this.requireEntry(key)
     if (
-      entry.mutation === 'pending' ||
+      (entry.mutation === 'pending' && !this.operations.get(key)?.receipt) ||
       entry.mutation === 'outcome-unknown' ||
       entry.mutation === 'conflict'
     )
@@ -516,30 +714,43 @@ export class CreationController {
       this.replace(key, { baselineStatus: 'loading', error: null })
     const lease = this.scope.lease()
     try {
-      const result = await this.read(key)
+      const observation = await this.read(key)
       lease.assertCurrent()
-      if (this.reads.get(key) !== generation) return
-      this.rebaseBaseline({ key, result })
+      if (this.scope.detail(this.origin, key)?.observation !== observation)
+        return
+      const operation = this.operations.get(key)
+      if (operation?.receipt && !observation.fence?.operation) {
+        this.adopt({
+          key,
+          result: observation.result,
+          observation,
+          operation,
+          section: operation.section,
+        })
+      } else if (operation?.receipt) {
+        this.replace(key, {
+          mutation: 'outcome-unknown',
+          error: new CreationError('outcome-unknown'),
+          recoverySection: observation.fence!.operation!.section,
+          reconciliation: observation.result,
+          recoveryObservation: observation,
+          ownerReadPending: false,
+        })
+      } else this.rebaseBaseline(key, observation)
     } catch (error) {
       try {
         lease.assertCurrent()
-        if (this.reads.get(key) === generation)
+        if (
+          this.reads.get(key) === generation &&
+          !(error instanceof DOMException && error.name === 'AbortError')
+        )
           this.replace(key, {
             baselineStatus: 'unavailable',
-            error: new CreationError(
-              error instanceof SavedBuildingError
-                ? error.kind === 'forbidden'
-                  ? 'forbidden'
-                  : error.kind === 'unauthenticated'
-                    ? 'unauthenticated'
-                    : error.kind === 'personal-document-version-conflict' ||
-                        error.kind === 'personal-schema-upgrade-required' ||
-                        error.kind === 'purpose-catalog-unavailable' ||
-                        error.kind === 'contract'
-                      ? error.kind
-                      : 'unavailable'
-                : 'unavailable'
-            ),
+            ownerReadPending: false,
+            ...(this.operations.get(key)?.receipt
+              ? { mutation: 'failed' as const }
+              : {}),
+            error: this.baselineError(error),
           })
       } catch {
         /* hidden during core loading, or outgoing identity */
@@ -552,27 +763,36 @@ export class CreationController {
   // Adopt a validated owner-query observation through the same baseline rebase
   // as editor reads. Opening another route must not make a retained draft the
   // authority over a newer saved document or a definitive absence.
-  rebaseBaseline = ({
-    key,
-    result,
-  }: {
-    key: string
-    result: AcceptedBuilding | 'absent'
-  }) => {
+  private rebaseBaseline = (key: string, observation: OwnerObservation) => {
+    const { result } = observation
     const current = this.requireEntry(key)
     if (
       ['pending', 'outcome-unknown', 'conflict'].includes(current.mutation) ||
+      this.scope.detail(this.origin, key)?.observation !== observation ||
       (result !== 'absent' && result.document.building_key !== key) ||
-      (result === 'absent'
-        ? current.baselineStatus === 'absent'
-        : current.baselineStatus === 'present' && current.baseline === result)
+      (current.observation === observation &&
+        (result === 'absent'
+          ? current.baselineStatus === 'absent'
+          : current.baselineStatus === 'present' &&
+            current.baseline === result))
     )
       return
+    if (observation.fence?.operation) {
+      this.replace(key, {
+        mutation: 'outcome-unknown',
+        recoverySection: observation.fence.operation.section,
+        error: new CreationError('outcome-unknown'),
+        recoveryObservation: observation,
+        reconciliation: result,
+        ownerReadPending: false,
+      })
+      return
+    }
     if (
       result !== 'absent' &&
       current.baseline &&
-      (result.document.saved_id !== current.baseline.document.saved_id ||
-        result.document.revision < current.baseline.document.revision)
+      result.document.saved_id === current.baseline.document.saved_id &&
+      result.document.revision < current.baseline.document.revision
     )
       return
     // Fence an older in-flight editor read before publishing this observation.
@@ -587,23 +807,34 @@ export class CreationController {
     const changed = dirtyPaths(current)
     // An atomic section replacement cannot silently rebase across another
     // writer's different subtree. Use the same deliberate recovery lane as 412.
-    if (
-      result !== 'absent' &&
-      ([SYSTEMS_PATH, UTILITIES_PATH] as const).some(
-        (path) =>
-          changed.includes(path) &&
-          !sameValue({ a: previous, b: next, path }) &&
-          (!sameValue({ a: current.values, b: next, path }) ||
-            Object.entries(current.buffers ?? {}).some(
-              ([control, buffer]) =>
-                controlOwner(control as ControlKey) === path && buffer?.invalid
-            ))
+    const replacement =
+      !!current.baseline &&
+      (result === 'absent' ||
+        result.document.saved_id !== current.baseline.document.saved_id)
+    const overlap = ([UTILITIES_PATH, SYSTEMS_PATH] as const).find(
+      (path) =>
+        changed.includes(path) &&
+        !sameValue({ a: previous, b: next, path }) &&
+        (!sameValue({ a: current.values, b: next, path }) ||
+          (path === UTILITIES_PATH && current.utilityReset) ||
+          Object.entries(current.buffers ?? {}).some(
+            ([control, buffer]) =>
+              controlOwner(control as ControlKey) === path && buffer?.invalid
+          ))
+    )
+    if (overlap || (replacement && changed.length)) {
+      const registration = [...this.registrations.values()].find((section) =>
+        section.paths.some((path) =>
+          overlap ? overlap === path : changed.includes(path)
+        )
       )
-    ) {
       this.replace(key, {
         mutation: 'conflict',
         error: new CreationError('conflict'),
-        reconciliation: result,
+        recoverySection: registration?.id,
+        reconciliation: null,
+        recoveryObservation: undefined,
+        ownerReadPending: false,
       })
       return
     }
@@ -627,9 +858,19 @@ export class CreationController {
     this.replace(key, {
       baselineStatus: result === 'absent' ? 'absent' : 'present',
       baseline: result === 'absent' ? null : result,
+      observation,
+      ownerReadPending: false,
       values,
       buffers,
-      error: null,
+      utilityErrors: retainedUtilityErrors(
+        current.utilityErrors,
+        values[UTILITIES_PATH]
+      ),
+      error: !observation.fence
+        ? new CreationError('unavailable')
+        : current.mutation === 'failed'
+          ? current.error
+          : null,
       ...(result === 'absent'
         ? { acceptedSections: {} }
         : { canonical: result.document.base }),
@@ -683,6 +924,9 @@ export class CreationController {
       values,
       buffers,
       edits,
+      ...(paths.includes(UTILITIES_PATH) && !preserveControls
+        ? { utilityEdits: undefined, utilityErrors: undefined }
+        : {}),
       touched: { ...entry.touched, [section]: true },
       ...(entry.mutation === 'failed'
         ? { mutation: 'idle' as const, error: null }
@@ -710,7 +954,35 @@ export class CreationController {
       !this.requireSection(section).paths.includes(path)
     )
       throw new Error('Cross-section buffer')
-    if (value !== undefined)
+    const utilityField = UTILITY_FIELDS.find(
+      (field) => utilityControl(field) === control
+    )
+    const prior = this.requireEntry(key)
+    if (utilityField && value !== undefined) {
+      const input = value as Utilities
+      const base = prior.utilityReset
+        ? undefined
+        : baselineValues(prior)[UTILITIES_PATH]
+      let normalized = base
+      for (const field of UTILITY_FIELDS) {
+        const leaf = utilityValue(input, field)
+        if (leaf !== undefined && leaf !== utilityValue(base, field))
+          normalized = changeUtility({
+            utilities: normalized,
+            field,
+            value: leaf,
+          })
+      }
+      this.editSection({
+        key,
+        section,
+        intent:
+          normalized === undefined
+            ? { unset: [UTILITIES_PATH] }
+            : { set: { [UTILITIES_PATH]: normalized } },
+        preserveControls: true,
+      })
+    } else if (value !== undefined)
       this.editSection({
         key,
         section,
@@ -718,12 +990,29 @@ export class CreationController {
         preserveControls: control !== path,
       })
     const entry = this.requireEntry(key)
+    const utilityErrors = { ...entry.utilityErrors }
+    if (
+      utilityField &&
+      value !== undefined &&
+      utilityValue(entry.values[UTILITIES_PATH], utilityField) !==
+        utilityErrors[utilityControl(utilityField)]
+    )
+      delete utilityErrors[utilityControl(utilityField)]
     this.replace(key, {
       buffers: {
         ...entry.buffers,
         [control]: { raw, invalid: value === undefined },
       },
       edits: { ...entry.edits, [path]: ++this.sequence },
+      ...(utilityField
+        ? {
+            utilityEdits: {
+              ...entry.utilityEdits,
+              [utilityControl(utilityField)]: this.sequence,
+            },
+            utilityErrors,
+          }
+        : {}),
       touched: { ...entry.touched, [section]: true },
     })
   }
@@ -771,13 +1060,18 @@ export class CreationController {
         ),
       },
     })
+    if (section === 'utilities') this.replace(key, { utilityReset: undefined })
   }
-  resetSection = ({ key, section }: { key: string; section: SectionId }) =>
+  resetSection = ({ key, section }: { key: string; section: SectionId }) => {
+    const paths = this.requireSection(section).paths
     this.editSection({
       key,
       section,
-      intent: { unset: [...this.requireSection(section).paths] },
+      intent: { unset: [...paths] },
     })
+    if (paths.includes(UTILITIES_PATH))
+      this.replace(key, { utilityReset: ++this.sequence })
+  }
   discardDraftEdits = (key: string) => {
     const entry = this.requireEntry(key)
     if (['pending', 'outcome-unknown', 'conflict'].includes(entry.mutation))
@@ -786,6 +1080,9 @@ export class CreationController {
       values: baselineValues(entry),
       edits: {},
       buffers: {},
+      utilityReset: undefined,
+      utilityEdits: undefined,
+      utilityErrors: undefined,
       touched: {},
       error: null,
     })
@@ -799,9 +1096,12 @@ export class CreationController {
   }) => {
     const entry = this.requireEntry(key)
     const registration = this.requireSection(section)
+    const observed = entry.observation
     const status = sectionStatus(entry, registration)
     if (
       !status.canSave ||
+      !observed?.fence ||
+      this.scope.detail(this.origin, key)?.observation !== observed ||
       !['absent', 'present'].includes(entry.baselineStatus) ||
       ['pending', 'conflict', 'outcome-unknown'].includes(entry.mutation) ||
       (!entry.baseline && !entry.canonical)
@@ -816,6 +1116,10 @@ export class CreationController {
         .map((path) => [path, entry.values[path]])
     ) as PersonalValues
     const nested = nestValues(supplied)
+    const pureUtilityReset =
+      section === 'utilities' &&
+      changed.includes(UTILITIES_PATH) &&
+      !Object.hasOwn(supplied, UTILITIES_PATH)
     const request: MutationRequest = {
       method: initial ? 'PUT' : 'PATCH',
       etag: entry.baseline?.etag ?? null,
@@ -826,25 +1130,30 @@ export class CreationController {
             ...(Object.hasOwn(nested, 'display_name')
               ? { display_name: nested.display_name }
               : {}),
-            set: {
-              ...(nested.overrides ? { overrides: nested.overrides } : {}),
-              ...(nested.scenario_inputs
-                ? { scenario_inputs: nested.scenario_inputs }
-                : {}),
-            },
+            ...(!pureUtilityReset && {
+              set: {
+                ...(nested.overrides ? { overrides: nested.overrides } : {}),
+                ...(nested.scenario_inputs
+                  ? { scenario_inputs: nested.scenario_inputs }
+                  : {}),
+              },
+            }),
             unset: changed.filter(
               (path) =>
                 path !== 'display_name' && !Object.hasOwn(entry.values, path)
             ),
           },
     }
-    encodeWriteBody(request.body)
+    const body = encodeWriteBody(request)
     const operation: Operation = {
       section,
       request,
       intended: snapshotValues(baselineValues(entry)),
       generations: { ...entry.edits },
+      utilityEdits: entry.utilityEdits,
+      utilityReset: entry.utilityReset,
       dispatched: false,
+      readGeneration: observed.generation,
     }
     for (const path of changed) {
       delete operation.intended[path]
@@ -862,34 +1171,131 @@ export class CreationController {
     const controller = new AbortController()
     this.controllers.add(controller)
     const timeout = setTimeout(() => controller.abort(), 15_000)
+    const recoverSuperseded = () => {
+      this.scope.invalidateDetail(this.origin, key)
+      this.replace(key, {
+        mutation: 'outcome-unknown',
+        error: new CreationError('outcome-unknown'),
+        recoverySection: section,
+        observation: undefined,
+        ownerReadPending: true,
+      })
+    }
     try {
       const result = await sendCreationMutation({
         origin: this.origin,
         buildingKey: key,
         request,
+        body,
         signal: controller.signal,
         ...lease,
-        onDispatch: () => {
-          operation.dispatched = true
+        dispatch: async ({ send, accessToken }) => {
+          const fence = observed.fence!
+          const saved =
+            entry.baseline &&
+            (await ownerDigest(entry.baseline.document.saved_id))
+          const tag = entry.baseline && (await ownerDigest(entry.baseline.etag))
+          return withOperationLock(fence.key, () => {
+            lease.assertCurrent()
+            const latest = this.requireEntry(key)
+            const stored = readOperation(fence.key)
+            const credentialVersion = this.scope.credentialVersion(accessToken)
+            if (
+              credentialVersion === undefined ||
+              controller.signal.aborted ||
+              this.operations.get(key) !== operation ||
+              this.registration(section) !== registration ||
+              latest.baseline !== entry.baseline ||
+              latest.observation !== observed ||
+              this.scope.detail(this.origin, key)?.observation !== observed ||
+              stored.stamp !== fence.stamp ||
+              stored.operation ||
+              registration.paths.some(
+                (path) => latest.edits[path] !== entry.edits[path]
+              ) ||
+              !sectionStatus({ ...latest, mutation: 'idle' }, registration)
+                .canSave
+            )
+              throw new CreationError('unavailable')
+            const id = crypto.randomUUID()
+            operation.fence = writeOperation(
+              fence.key,
+              entry.baseline && saved && tag
+                ? {
+                    id,
+                    section,
+                    method: 'PATCH',
+                    saved,
+                    tag,
+                    revision: entry.baseline.document.revision,
+                  }
+                : { id, section, method: 'PUT' }
+            )
+            operation.dispatched = true
+            operation.credentialVersion = credentialVersion
+            const response = send()
+            void response.catch(() => {})
+            return { response }
+          })
         },
       })
       lease.assertCurrent()
       if (
         entry.baseline &&
         (result.document.saved_id !== entry.baseline.document.saved_id ||
+          result.document.created_at !== entry.baseline.document.created_at ||
+          result.document.share_enabled !==
+            entry.baseline.document.share_enabled ||
           result.document.revision !== entry.baseline.document.revision + 1)
       )
         throw new CreationError('outcome-unknown')
       const expected = { display_name: null, ...operation.intended }
-      const observed = personal(result.document)
+      const savedValues = personal(result.document)
       if (
         (!entry.baseline && result.document.revision !== 1) ||
-        (Object.keys({ ...expected, ...observed }) as WritablePath[]).some(
-          (path) => !sameValue({ a: expected, b: observed, path: path })
+        (Object.keys({ ...expected, ...savedValues }) as WritablePath[]).some(
+          (path) => !sameValue({ a: expected, b: savedValues, path })
         )
       )
         throw new CreationError('outcome-unknown')
-      this.adopt({ key, result, operation, section })
+      const settled = await withOperationLock(operation.fence!.key, () => {
+        lease.assertCurrent()
+        const fence = readOperation(operation.fence!.key)
+        const read = this.scope.detail(this.origin, key)
+        const matching =
+          fence.stamp === operation.fence!.stamp &&
+          fence.operation?.id === operation.fence!.operation?.id
+        if (!matching) {
+          recoverSuperseded()
+          return 'reconcile'
+        }
+        const latestReceipt = this.scope.revisionFloor(this.origin, key, result)
+        const settled = writeOperation(fence.key, null)
+        if (
+          initial ||
+          !latestReceipt ||
+          read?.generation !== operation.readGeneration
+        ) {
+          operation.receipt = result
+          this.scope.invalidateDetail(this.origin, key)
+          this.replace(key, { observation: undefined, ownerReadPending: true })
+          return 'reread'
+        }
+        const observation = this.scope.publishSettledObservation(
+          this.origin,
+          key,
+          result,
+          settled
+        )
+        this.adopt({ key, result, observation, operation, section })
+        return 'accepted'
+      })
+      if (settled === 'reconcile') {
+        await this.reloadForReconciliation(key, false)
+        return
+      }
+      if (settled === 'reread') await this.loadBaseline(key)
+      void this.refreshOwner().catch(() => {})
     } catch (error) {
       try {
         lease.assertCurrent()
@@ -899,6 +1305,31 @@ export class CreationController {
             : new CreationError(
                 operation.dispatched ? 'outcome-unknown' : 'unavailable'
               )
+        const fence = operation.fence
+        if (fence) {
+          const matched = await withOperationLock(fence.key, () => {
+            lease.assertCurrent()
+            const active = readOperation(fence.key)
+            if (
+              active.stamp !== fence.stamp ||
+              active.operation?.id !== fence.operation?.id
+            ) {
+              recoverSuperseded()
+              return false
+            }
+            if (failure.kind !== 'outcome-unknown') {
+              writeOperation(fence.key, null)
+              this.scope.invalidateDetail(this.origin, key)
+            }
+            return true
+          })
+          if (!matched) {
+            await this.reloadForReconciliation(key, false)
+            return
+          }
+        }
+        lease.assertCurrent()
+        const current = this.requireEntry(key)
         this.replace(key, {
           mutation:
             failure.kind === 'conflict'
@@ -906,6 +1337,11 @@ export class CreationController {
               : failure.kind === 'outcome-unknown'
                 ? 'outcome-unknown'
                 : 'failed',
+          recoverySection: section,
+          recoveryObservation: undefined,
+          ...(fence && failure.kind !== 'outcome-unknown'
+            ? { observation: undefined }
+            : {}),
           error: new CreationError(
             failure.kind,
             failure.status,
@@ -921,19 +1357,39 @@ export class CreationController {
                 operation.generations[controlOwner(control)]
             )
           ),
+          ...(failure.status === 422 && section === 'utilities'
+            ? {
+                utilityErrors: Object.fromEntries(
+                  UTILITY_FIELDS.flatMap((field) => {
+                    const control = utilityControl(field)
+                    const submitted = utilityValue(
+                      operation.intended[UTILITIES_PATH],
+                      field
+                    )
+                    return submitted !== undefined &&
+                      failure.controls.includes(control) &&
+                      current.utilityReset === operation.utilityReset &&
+                      utilityValue(current.values[UTILITIES_PATH], field) ===
+                        submitted
+                      ? [[control, submitted]]
+                      : []
+                  })
+                ),
+              }
+            : {}),
         })
-        if (failure.kind === 'outcome-unknown') {
+        if (failure.kind === 'outcome-unknown' || failure.kind === 'conflict') {
           // One bounded observation helps resolve a committed-but-lost response.
           // It never adopts state or retries the write automatically.
           await this.reloadForReconciliation(key)
+        } else if (fence && failure.kind !== 'unauthenticated') {
+          await this.loadBaseline(key)
         }
-        if (failure.kind === 'unauthenticated') {
-          try {
-            await lease.getAccessToken(true)
-          } catch {
-            /* explicit next intent required */
-          }
-        }
+        if (
+          failure.kind === 'unauthenticated' &&
+          operation.credentialVersion !== undefined
+        )
+          this.scope.rejectCredential(operation.credentialVersion)
       } catch {
         // A temporarily unverified core session hides results but does not prove
         // a dispatched write failed. Destruction has already removed the entry.
@@ -957,20 +1413,31 @@ export class CreationController {
   private adopt = ({
     key,
     result,
+    observation,
     operation,
     section,
   }: {
     key: string
-    result: AcceptedBuilding
+    result: AcceptedBuilding | 'absent'
+    observation: OwnerObservation
     operation: Operation | null
     section?: SectionId
   }) => {
     const entry = this.requireEntry(key)
-    const next = personal(result.document)
+    const next =
+      result === 'absent' ? { display_name: null } : personal(result.document)
     const values = snapshotValues(next)
     const buffers = { ...entry.buffers }
+    const previous = baselineValues(entry)
+    const changed = dirtyPaths(entry)
+    const overlap = ([UTILITIES_PATH, SYSTEMS_PATH] as const).find((path) =>
+      !operation || !this.requireSection(operation.section).paths.includes(path)
+        ? changed.includes(path) && !sameValue({ a: previous, b: next, path })
+        : false
+    )
     for (const control of Object.keys(buffers) as ControlKey[])
       if (
+        controlOwner(control) !== UTILITIES_PATH &&
         operation &&
         entry.edits[controlOwner(control)] ===
           operation.generations[controlOwner(control)] &&
@@ -984,6 +1451,8 @@ export class CreationController {
       ...entry.values,
       ...baselineValues(entry),
     }) as WritablePath[]) {
+      if (path === UTILITIES_PATH && operation?.section === 'utilities')
+        continue
       const preserve = operation
         ? entry.edits[path] !== operation.generations[path] ||
           !sameValue({ a: entry.values, b: operation.intended, path: path })
@@ -994,40 +1463,102 @@ export class CreationController {
           Object.assign(values, { [path]: entry.values[path] })
       }
     }
+    let utilityReset = entry.utilityReset
+    if (operation?.section === 'utilities') {
+      const merged = mergeUtilityControlEdits({
+        entry,
+        current: next[UTILITIES_PATH],
+        buffers,
+        operation,
+        accepted: true,
+      })
+      utilityReset = merged.utilityReset
+      if (merged.utilities === undefined) delete values[UTILITIES_PATH]
+      else values[UTILITIES_PATH] = merged.utilities
+    }
+    const baseline = result === 'absent' ? null : result
+    const baselineStatus = result === 'absent' ? 'absent' : 'present'
+    const adopted = {
+      ...entry,
+      baseline,
+      baselineStatus,
+      values,
+      buffers,
+      utilityReset,
+    } satisfies DraftEntry
+    const replacement =
+      operation?.receipt &&
+      (result === 'absent' ||
+        result.document.saved_id !== operation.receipt.document.saved_id)
+    // A receipt confirms the dispatched values on its own incarnation. Later
+    // edits still need a choice before they can be applied to a different row.
+    const submitted = operation && this.requireSection(operation.section)
+    const submittedConflict =
+      replacement &&
+      submitted &&
+      dirtyPaths(adopted, submitted.paths).length > 0
+    const recoverySection = submittedConflict
+      ? submitted.id
+      : overlap === UTILITIES_PATH
+        ? 'utilities'
+        : overlap === SYSTEMS_PATH
+          ? 'systems'
+          : undefined
+    const recoveryPrevious = submittedConflict ? { ...previous } : previous
+    if (submittedConflict) {
+      for (const path of submitted.paths) {
+        delete recoveryPrevious[path]
+        if (Object.hasOwn(next, path))
+          Object.assign(recoveryPrevious, { [path]: next[path] })
+      }
+    }
     this.reads.set(key, ++this.sequence)
     this.replace(key, {
       buffers,
-      baseline: result,
-      baselineStatus: 'present',
-      canonical: result.document.base,
+      baseline,
+      baselineStatus,
+      ...(result === 'absent'
+        ? { recoveredAbsence: true }
+        : { canonical: result.document.base }),
+      observation,
+      ownerReadPending: false,
       values,
+      utilityReset,
+      utilityErrors: retainedUtilityErrors(
+        entry.utilityErrors,
+        values[UTILITIES_PATH]
+      ),
+      utilityAcknowledgment:
+        result !== 'absent' &&
+        (!operation?.receipt || result.etag === operation.receipt.etag) &&
+        section === 'utilities' &&
+        operation?.utilityReset &&
+        !Object.hasOwn(next, UTILITIES_PATH)
+          ? result.etag
+          : result !== 'absent' && entry.utilityAcknowledgment === result.etag
+            ? entry.utilityAcknowledgment
+            : undefined,
       // The operation is terminal; only current dirty generations remain useful.
-      edits: dirtyGenerations({ ...entry, baseline: result, values }),
-      mutation: 'accepted',
-      error: null,
-      reconciliation: null,
-      acceptedSections: {
-        ...entry.acceptedSections,
-        ...(section ? { [section]: true } : {}),
-      },
+      edits: dirtyGenerations(adopted),
+      mutation: recoverySection ? 'conflict' : 'accepted',
+      error: recoverySection ? new CreationError('conflict') : null,
+      reconciliation: recoverySection ? result : null,
+      recoverySection,
+      recoveryObservation: recoverySection ? observation : undefined,
+      recoveryPrevious: recoverySection ? recoveryPrevious : undefined,
+      acceptedSections:
+        result === 'absent' || replacement
+          ? {}
+          : {
+              ...entry.acceptedSections,
+              ...(section ? { [section]: true } : {}),
+            },
     })
     this.operations.delete(key)
-    void this.refreshOwner(key, result).catch(() => {})
   }
-  private refreshOwner = async (key: string, result: AcceptedBuilding) => {
+  private refreshOwner = async () => {
     const lease = this.scope.lease()
     const client = this.scope.queryClient
-    const queryKey = [
-      'energy-owner-detail',
-      this.scope.identity,
-      this.origin,
-      key,
-      result.document.schema_version,
-    ]
-    await client.cancelQueries({ queryKey, exact: true })
-    lease.assertCurrent()
-    if (this.entries.get(key)?.baseline !== result) return
-    client.setQueryData(queryKey, result)
     // Drop loaded cursors; the next observation is server-ordered page one, never an optimistic count.
     const predicate = (query: { queryKey: readonly unknown[] }) =>
       query.queryKey[0] === 'energy-owner-list' &&
@@ -1035,24 +1566,99 @@ export class CreationController {
       query.queryKey[2] === this.origin
     await client.cancelQueries({ predicate })
     lease.assertCurrent()
-    if (this.entries.get(key)?.baseline !== result) return
     client.resetQueries({ predicate }).catch(() => {})
   }
-  reloadForReconciliation = async (key: string) => {
+  reloadForReconciliation = async (key: string, retireMarker = true) => {
     const lease = this.scope.lease()
     const generation = ++this.sequence
     this.reads.set(key, generation)
+    this.recoveryReads.set(key, generation)
+    this.replace(key, {
+      recoveryObservation: undefined,
+      reconciliation: null,
+      ownerReadPending: true,
+    })
+    const isCurrentObservation = (observation: OwnerObservation) =>
+      this.reads.get(key) === generation &&
+      this.scope.detail(this.origin, key)?.observation === observation
     try {
-      const result = await this.read(key)
+      const observation = await this.read(key)
       lease.assertCurrent()
-      if (this.reads.get(key) !== generation) return
-      this.replace(key, { reconciliation: result })
+      if (!isCurrentObservation(observation)) return
+      const { result, fence } = observation
+      const marker = fence?.operation
+      if (retireMarker && fence && marker?.method === 'PATCH') {
+        const saved =
+          result === 'absent'
+            ? null
+            : await ownerDigest(result.document.saved_id)
+        lease.assertCurrent()
+        if (!isCurrentObservation(observation)) return
+        if (
+          result === 'absent' ||
+          saved !== marker.saved ||
+          result.document.revision > marker.revision
+        ) {
+          await withOperationLock(fence.key, () => {
+            lease.assertCurrent()
+            const active = readOperation(fence.key)
+            if (
+              !isCurrentObservation(observation) ||
+              active.stamp !== fence.stamp ||
+              active.operation?.id !== marker.id
+            )
+              return
+            const settled = writeOperation(fence.key, null)
+            const adopted = this.scope.publishSettledObservation(
+              this.origin,
+              key,
+              result,
+              settled
+            )
+            this.replace(key, {
+              mutation: 'conflict',
+              error: new CreationError('conflict'),
+              recoverySection: marker.section,
+              reconciliation: result,
+              recoveryObservation: adopted,
+            })
+          })
+          return
+        }
+      }
+      this.replace(key, {
+        reconciliation: result,
+        recoveryObservation: observation,
+        ...(marker
+          ? {
+              mutation: 'outcome-unknown' as const,
+              error: new CreationError('outcome-unknown'),
+              recoverySection: marker.section,
+            }
+          : {
+              mutation: 'conflict' as const,
+              error: new CreationError('conflict'),
+            }),
+      })
     } catch {
       try {
         lease.assertCurrent()
-        this.replace(key, { error: new CreationError('unavailable') })
+        if (this.reads.get(key) === generation)
+          this.replace(key, {
+            error: new CreationError('unavailable'),
+          })
       } catch {
         /* scope lost */
+      }
+    } finally {
+      if (this.recoveryReads.get(key) === generation) {
+        this.recoveryReads.delete(key)
+        // Release only this attempt's pending state, including during suspension.
+        const entry = this.entries.get(key)
+        if (entry?.ownerReadPending) {
+          this.entries.set(key, { ...entry, ownerReadPending: false })
+          this.emit()
+        }
       }
     }
   }
@@ -1070,7 +1676,18 @@ export class CreationController {
         return 'different'
       if (observation.document.revision <= entry.baseline.document.revision)
         return 'unchanged'
+      if (
+        observation.document.revision !==
+        entry.baseline.document.revision + 1
+      )
+        return 'different'
     }
+    if (
+      operation.request.method === 'PUT' ||
+      observation.document.schema_version !== PERSONAL_SCHEMA_VERSION ||
+      observation.document.document_schema_version !== PERSONAL_SCHEMA_VERSION
+    )
+      return 'different'
     const observed = personal(observation.document)
     const intended = { display_name: null, ...operation.intended }
     return (Object.keys({ ...observed, ...intended }) as WritablePath[]).every(
@@ -1079,7 +1696,18 @@ export class CreationController {
       ? 'matching'
       : 'different'
   }
-  reconcile = ({
+  canReconcile = (key: string) => {
+    const entry = this.get(key)
+    const observation = entry?.recoveryObservation
+    return (
+      entry?.mutation === 'conflict' &&
+      !entry.ownerReadPending &&
+      observation?.fence &&
+      !observation.fence.operation &&
+      this.scope.detail(this.origin, key)?.observation === observation
+    )
+  }
+  reconcile = async ({
     key,
     keepEdits,
   }: {
@@ -1088,66 +1716,133 @@ export class CreationController {
   }) => {
     const entry = this.requireEntry(key)
     const observation = entry.reconciliation
+    const qualified = entry.recoveryObservation
+    const fence = qualified?.fence
     if (!observation || keepEdits.some((path) => !isWritablePath(path)))
       throw new Error('Read authoritative state first')
-    const operation = this.operations.get(key)
-    if (entry.mutation === 'outcome-unknown') {
-      const status = this.reconciliationStatus(key)
-      // A 404 or unchanged revision cannot exclude a still-pending commit.
-      if (
-        observation === 'absent' ||
-        !operation ||
-        ['unread', 'unchanged'].includes(status)
-      )
-        throw new Error('Write outcome remains unknown')
-      if (status === 'matching') {
-        this.adopt({
-          key,
-          result: observation,
-          operation,
-          section: operation.section,
-        })
+    if (!fence || !this.canReconcile(key))
+      throw new Error('Write outcome remains unknown')
+    const lease = this.scope.lease()
+    await withOperationLock(fence.key, () => {
+      try {
+        lease.assertCurrent()
+      } catch {
         return
       }
-      // A newer revision/incarnation fences the original conditional request.
-      // Deliberate reconciliation adopts the current baseline, without claiming
-      // that the original submitted content was accepted or replaying the write.
-    }
-    if (!['conflict', 'outcome-unknown'].includes(entry.mutation))
-      throw new Error('No conflict to reconcile')
+      const stored = readOperation(fence.key)
+      if (
+        this.get(key) !== entry ||
+        !this.canReconcile(key) ||
+        stored.stamp !== fence.stamp ||
+        stored.operation
+      )
+        return
+      this.reads.set(key, ++this.sequence)
+      this.applyReconciliation({ key, keepEdits, entry, qualified })
+    })
+  }
+  private applyReconciliation = ({
+    key,
+    keepEdits,
+    entry,
+    qualified,
+  }: {
+    key: string
+    keepEdits: readonly WritablePath[]
+    entry: DraftEntry
+    qualified: OwnerObservation
+  }) => {
+    const observation = qualified.result
+    const operation = this.operations.get(key)
+    const affected = entry.recoverySection
+      ? (this.registration(entry.recoverySection)?.paths ?? [])
+      : keepEdits
+    const dirty = dirtyPaths(entry)
+    const retained = [
+      ...new Set([
+        ...dirty.filter((path) => !affected.includes(path)),
+        ...keepEdits.filter((path) => affected.includes(path)),
+      ]),
+    ]
     const next =
       observation === 'absent'
         ? { display_name: null }
         : personal(observation.document)
     const values = { ...next }
-    for (const path of dirtyPaths(entry).filter((path) =>
-      keepEdits.includes(path)
-    )) {
+    const buffers = Object.fromEntries(
+      Object.entries(entry.buffers ?? {}).filter(([path]) =>
+        retained.includes(controlOwner(path as ControlKey))
+      )
+    )
+    let utilityReset: number | undefined
+    const previous = entry.recoveryPrevious ?? baselineValues(entry)
+    const overlaps = ([UTILITIES_PATH, SYSTEMS_PATH] as const).find(
+      (path) =>
+        dirty.includes(path) &&
+        !affected.includes(path) &&
+        !sameValue({ a: previous, b: next, path })
+    )
+    for (const path of retained) {
+      if (
+        !dirty.includes(path) &&
+        !(path === UTILITIES_PATH && operation?.section === 'utilities')
+      )
+        continue
       delete values[path]
-      if (Object.hasOwn(entry.values, path))
+      if (path === UTILITIES_PATH && overlaps !== path) {
+        const merged = mergeUtilityControlEdits({
+          entry,
+          current: next[UTILITIES_PATH],
+          buffers,
+          operation,
+        })
+        utilityReset = merged.utilityReset
+        if (merged.utilities !== undefined)
+          values[UTILITIES_PATH] = merged.utilities
+      } else if (Object.hasOwn(entry.values, path))
         Object.assign(values, { [path]: entry.values[path] })
     }
+    if (overlaps === UTILITIES_PATH) utilityReset = entry.utilityReset
+    const nextSection =
+      overlaps === UTILITIES_PATH
+        ? 'utilities'
+        : overlaps === SYSTEMS_PATH
+          ? 'systems'
+          : undefined
     this.operations.delete(key)
     this.replace(key, {
       baseline: observation === 'absent' ? null : observation,
       baselineStatus: observation === 'absent' ? 'absent' : 'present',
+      observation: qualified,
+      recoveredAbsence: observation === 'absent',
       ...(observation === 'absent'
         ? { acceptedSections: {} }
         : { canonical: observation.document.base }),
       values,
+      utilityReset,
+      utilityAcknowledgment:
+        observation !== 'absent' &&
+        observation.etag === entry.utilityAcknowledgment
+          ? entry.utilityAcknowledgment
+          : undefined,
+      utilityErrors: retainedUtilityErrors(
+        entry.utilityErrors,
+        values[UTILITIES_PATH]
+      ),
       edits: dirtyGenerations({
         ...entry,
         baseline: observation === 'absent' ? null : observation,
         values,
+        buffers,
+        utilityReset,
       }),
-      buffers: Object.fromEntries(
-        Object.entries(entry.buffers ?? {}).filter(([path]) =>
-          keepEdits.includes(controlOwner(path as ControlKey))
-        )
-      ),
-      mutation: 'idle',
-      error: null,
-      reconciliation: null,
+      buffers,
+      mutation: nextSection ? 'conflict' : 'idle',
+      error: nextSection ? new CreationError('conflict') : null,
+      recoverySection: nextSection,
+      recoveryPrevious: nextSection ? previous : undefined,
+      reconciliation: nextSection ? observation : null,
+      recoveryObservation: nextSection ? qualified : undefined,
     })
   }
 }
@@ -1157,20 +1852,24 @@ const sendCreationMutation = async ({
   origin,
   buildingKey,
   request,
+  body,
   signal,
   getAccessToken,
   assertCurrent,
-  onDispatch,
+  dispatch,
 }: {
   origin: string
   buildingKey: string
   request: MutationRequest
+  body: string
   signal: AbortSignal
   getAccessToken: (refresh?: boolean) => Promise<AuthAccessTokenResult>
   assertCurrent: () => void
-  onDispatch: () => void
+  dispatch: (options: {
+    send: () => Promise<Response>
+    accessToken: string
+  }) => Promise<{ response: Promise<Response> }>
 }): Promise<AcceptedBuilding> => {
-  const body = encodeWriteBody(request.body)
   const url = ownerBuildingUrl({
     origin,
     buildingKey,
@@ -1188,87 +1887,114 @@ const sendCreationMutation = async ({
   assertCurrent()
   if (!token.ok) throw new CreationError('unauthenticated')
   if (signal.aborted) throw new CreationError('network')
+  const sent = await dispatch({
+    accessToken: token.accessToken,
+    send: () =>
+      fetch(url, {
+        method: request.method,
+        body,
+        signal,
+        cache: 'no-store',
+        credentials: 'omit',
+        redirect: 'error',
+        referrerPolicy: 'no-referrer',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token.accessToken}`,
+          ...(request.etag
+            ? { 'If-Match': request.etag }
+            : { 'If-None-Match': '*' }),
+        },
+      }),
+  })
   let response: Response
   try {
-    onDispatch()
-    response = await fetch(url, {
-      method: request.method,
-      body,
-      signal,
-      cache: 'no-store',
-      credentials: 'omit',
-      redirect: 'error',
-      referrerPolicy: 'no-referrer',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token.accessToken}`,
-        ...(request.etag
-          ? { 'If-Match': request.etag }
-          : { 'If-None-Match': '*' }),
-      },
-    })
+    response = await sent.response
   } catch {
     throw new CreationError('outcome-unknown')
   }
   assertCurrent()
-  if (response.headers.get('X-Energy-Write-Outcome') === 'unknown')
+  if (
+    response.headers.get('X-Energy-Write-Outcome') === 'unknown' ||
+    !hasUpstreamNoStore(response.headers)
+  )
     throw new CreationError('outcome-unknown')
   if (response.status !== (request.etag ? 200 : 201)) {
     if (response.status >= 200 && response.status < 400)
       throw new CreationError('outcome-unknown', response.status)
-    if (response.status >= 500 && response.status !== 503)
+    if (response.status >= 500)
       throw new CreationError('outcome-unknown', response.status)
-    const kind =
-      (await personalServiceFailure(response)) ?? statusKind(response.status)
+    const code = response.status === 422 ? null : await ownerErrorCode(response)
+    const conflict =
+      (response.status === 412 && code === 'precondition_failed') ||
+      (response.status === 404 &&
+        request.method === 'PATCH' &&
+        code === 'saved_building_not_found')
+    if (
+      (response.status === 412 ||
+        (response.status === 404 && request.method === 'PATCH')) &&
+      !conflict
+    )
+      throw new CreationError('outcome-unknown', response.status)
+    if (
+      ![400, 401, 403, 404, 409, 412, 413, 422, 428].includes(response.status)
+    )
+      throw new CreationError('outcome-unknown', response.status)
+    const kind = conflict
+      ? 'conflict'
+      : ((await personalServiceFailure(response)) ??
+        statusKind(response.status))
     const fields: WritablePath[] = []
     const controls: ControlKey[] = []
     if (response.status === 422) {
       try {
         const value = await response.json()
-        if (Array.isArray(value?.detail))
-          for (const item of value.detail) {
-            if (!Array.isArray(item?.loc)) continue
-            const utilityControl = submittedUtilityControl(item.loc)
-            if (utilityControl) controls.push(utilityControl)
-            if (item.loc.includes('systems')) {
-              const submitted = request.body as {
+        if (!Array.isArray(value?.detail))
+          throw new Error('Invalid validation response')
+        for (const item of value.detail) {
+          if (!Array.isArray(item?.loc)) continue
+          if (item.loc.includes('systems')) {
+            const submitted = request.body as {
+              scenario_inputs?: {
+                systems?: PersonalValues[typeof SYSTEMS_PATH]
+              }
+              set?: {
                 scenario_inputs?: {
                   systems?: PersonalValues[typeof SYSTEMS_PATH]
                 }
-                set?: {
-                  scenario_inputs?: {
-                    systems?: PersonalValues[typeof SYSTEMS_PATH]
-                  }
-                }
               }
-              const control = submittedControl({
-                location: item.loc,
-                systems: (request.method === 'PUT'
-                  ? submitted.scenario_inputs
-                  : submitted.set?.scenario_inputs
-                )?.systems,
-              })
-              if (control) controls.push(control)
             }
-            const path = item.loc
-              .filter(
-                (part: unknown) =>
-                  typeof part === 'string' && part !== 'body' && part !== 'set'
-              )
-              .join('.')
-            const owner = Object.keys(writeFieldsForErrors).find(
-              (leaf) => path === leaf || path.startsWith(leaf + '.')
-            )
-            if (owner && isWritablePath(owner)) fields.push(owner)
-            if (item.loc[1] === 'unset' && Number.isInteger(item.loc[2])) {
-              const unset = (request.body as { unset?: WritablePath[] })
-                .unset?.[item.loc[2]]
-              if (unset && isWritablePath(unset)) fields.push(unset)
-            }
+            const control = submittedControl({
+              location: item.loc,
+              systems: (request.method === 'PUT'
+                ? submitted.scenario_inputs
+                : submitted.set?.scenario_inputs
+              )?.systems,
+            })
+            if (control) controls.push(control)
           }
+          const path = item.loc
+            .filter(
+              (part: unknown) =>
+                typeof part === 'string' && part !== 'body' && part !== 'set'
+            )
+            .join('.')
+          const utilityControl = submittedUtilityControl(path)
+          if (utilityControl) controls.push(utilityControl)
+          const owner = Object.keys(writeFieldsForErrors).find(
+            (leaf) => path === leaf || path.startsWith(leaf + '.')
+          )
+          if (owner && isWritablePath(owner)) fields.push(owner)
+          if (item.loc[1] === 'unset' && Number.isInteger(item.loc[2])) {
+            const unset = (request.body as { unset?: WritablePath[] }).unset?.[
+              item.loc[2]
+            ]
+            if (unset && isWritablePath(unset)) fields.push(unset)
+          }
+        }
       } catch {
-        /* status remains authoritative; never reflect backend prose */
+        throw new CreationError('outcome-unknown', response.status)
       }
     }
     throw new CreationError(kind, response.status, fields, controls)
@@ -1281,8 +2007,8 @@ const sendCreationMutation = async ({
     })
     assertCurrent()
     if (
-      result.document.schema_version !==
-      (request.body as { schema_version: number }).schema_version
+      result.document.schema_version !== PERSONAL_SCHEMA_VERSION ||
+      result.document.document_schema_version !== PERSONAL_SCHEMA_VERSION
     )
       throw new CreationError('contract')
     return result
