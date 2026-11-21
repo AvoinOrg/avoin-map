@@ -3096,9 +3096,6 @@ const createEnergyConsumptionPanel = ({
     sections: [
       {
         id: 'estimatedConsumption',
-        title: translationText(
-          key('panels.energy.sections.estimated_consumption')
-        ),
         metrics: [totalMetric, heatingMetric, electricityMetric],
         consumptionControls,
         notes: [

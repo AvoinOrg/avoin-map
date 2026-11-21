@@ -154,9 +154,14 @@ const expectRows = (
     [whole, annual, 'all'],
     [normalized, area, 'm²'],
   ] as const) {
-    expect(within(row).getByText(amount)).toBeInTheDocument()
-    expect(within(row).getByText(symbol)).toBeInTheDocument()
-    expect(within(row).getByText(`${symbol} / ${basis}`)).toBeInTheDocument()
+    const [, quantity, basisCell] = row.children
+    expect(
+      within(quantity as HTMLElement).getByText(amount)
+    ).toBeInTheDocument()
+    expect(
+      within(quantity as HTMLElement).getByText(symbol)
+    ).toBeInTheDocument()
+    expect(basisCell).toHaveTextContent(`${symbol} / ${basis}`)
   }
 }
 const expectWaterRow = (side: HTMLElement, amount: string | RegExp) => {
@@ -196,6 +201,39 @@ const select = async (side: 'A' | 'B', names: string[]) => {
     { timeout: 5000 }
   )
 }
+
+it.each([
+  ['en', 'Energy consumption', 'Energy use', 'Annual calculation details'],
+  ['fi', 'Energiankulutus', 'Energiankäyttö', 'Vuosilaskennan tiedot'],
+] as const)(
+  'localizes the current-use title, controls, and annual help (%s)',
+  async (locale, title, label, helpLabel) => {
+    render(
+      <Provider locale={locale}>
+        <Harness locale={locale} />
+      </Provider>
+    )
+    expect(
+      await screen.findByRole('heading', { name: title, exact: true })
+    ).toBeVisible()
+    for (const [panel, group] of [
+      [top(), 'top'],
+      [bottom(), 'bottom'],
+    ] as const) {
+      const context = (locale === 'en' ? en : fi).sidebar.building_info
+        .renovation_model.controls[group]
+      const button = within(panel).getByRole('button', {
+        name: `${context}: ${label}`,
+        exact: true,
+      })
+      expect(button).toHaveAttribute('aria-pressed', 'true')
+      expect(button).toHaveTextContent(label)
+    }
+    expect(
+      within(upperTable(top())).getByRole('button', { name: helpLabel })
+    ).toHaveAttribute('tabindex', '0')
+  }
+)
 
 it('uses real model values, independent metrics/components and complete scenario selections', async () => {
   render(

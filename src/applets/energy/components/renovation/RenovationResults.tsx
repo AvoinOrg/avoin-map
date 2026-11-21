@@ -1,4 +1,6 @@
 import {
+  ENERGY_CONSUMPTION_ANNUAL_HELP_KEY,
+  EnergyConsumptionBasis,
   EnergyConsumptionQuantity,
   EnergyConsumptionValueTable,
 } from 'applets/energy/components/EnergyConsumptionSection'
@@ -198,15 +200,7 @@ const modeledRow = ({
         unit={symbol}
       />
     ),
-    basis: (
-      <TText
-        ns="energiakartta"
-        keyName={key(
-          annual ? 'table.whole_building' : 'table.per_square_meter'
-        )}
-        params={{ unit: symbol }}
-      />
-    ),
+    basis: <EnergyConsumptionBasis annual={annual} unit={symbol} />,
     help: annual ? (
       <RenovationBasis basis={basis} locale={locale} tooltip />
     ) : undefined,
@@ -323,6 +317,11 @@ export const RenovationConsumptionResult = ({
   children?: ReactNode
 }) => {
   const { t } = useTranslate('energiakartta')
+  const annualHelpLabel =
+    helpLabel ??
+    (variant === 'current'
+      ? t(ENERGY_CONSUMPTION_ANNUAL_HELP_KEY)
+      : t(key('table.area_help'), { section: t(key('recommendation.title')) }))
   const rows = []
   const reasons = []
   for (const result of [annual, normalized]) {
@@ -331,11 +330,7 @@ export const RenovationConsumptionResult = ({
         modeledRow({
           value: result.value,
           locale,
-          helpLabel:
-            helpLabel ??
-            t(key('table.area_help'), {
-              section: t(key(`${variant}.title`)),
-            }),
+          helpLabel: annualHelpLabel,
         })
       )
     } else if (result?.status === 'unavailable') {

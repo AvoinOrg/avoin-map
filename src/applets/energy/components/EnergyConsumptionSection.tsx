@@ -2,6 +2,28 @@ import type { ReactNode } from 'react'
 import { Box, toSxArray, type AppSxProps } from '#/common/style/theme'
 import { ButtonBase } from '#/components/common/Button'
 import AppTooltip from '#/components/common/AppTooltip'
+import TText from '#/components/common/TText'
+
+export const ENERGY_CONSUMPTION_ANNUAL_HELP_KEY =
+  'sidebar.building_info.renovation_model.table.annual_calculation_details'
+
+export const EnergyConsumptionBasis = ({
+  annual,
+  unit,
+}: {
+  annual: boolean
+  unit: string
+}) => (
+  <TText
+    ns="energiakartta"
+    keyName={
+      annual
+        ? 'sidebar.building_info.renovation_model.table.whole_building'
+        : 'sidebar.building_info.renovation_model.table.per_square_meter'
+    }
+    params={{ unit }}
+  />
+)
 
 // Exact Figma exports; source nodes and intrinsic bounds are recorded in F111's report.
 const assetRoot = '/files/img/energiakartta/sidebar/'

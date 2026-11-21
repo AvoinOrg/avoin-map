@@ -1,4 +1,6 @@
 import {
+  ENERGY_CONSUMPTION_ANNUAL_HELP_KEY,
+  EnergyConsumptionBasis,
   EnergyConsumptionSection,
   EnergyConsumptionQuantity,
   EnergyConsumptionValueTable,
@@ -65,7 +67,9 @@ import {
   normalizeEnergySubmetricSelection,
 } from '../common/buildingInfo'
 import {
+  ENERGYMAP_BUILDING_INFO_PROVENANCE_CALCULATIONS,
   getEnergymapEffectiveWaterProjection,
+  resolveEnergymapBuildingInfoProvenance,
   type EnergymapEffectiveWaterProjection,
 } from '../common/buildingInfoProvenance'
 import {
@@ -601,12 +605,17 @@ const BuildingInfoValueText = ({
   value,
   align = 'right',
   variant = 'default',
+  unit,
 }: {
   value: EnergymapBuildingInfoValue
   align?: 'left' | 'right'
   variant?: 'default' | 'energyClassBadge' | 'consumption'
+  unit?: string
 }) => {
   const isUnavailable = isUnavailableValueStatus(value.status)
+  const unitLabel = value.unitKey != null && (
+    <TText keyName={value.unitKey} ns="energiakartta" />
+  )
   const shouldRenderEnergyClassBadge =
     variant === 'energyClassBadge' &&
     value.status === 'real' &&
@@ -705,16 +714,12 @@ const BuildingInfoValueText = ({
       ) : variant === 'consumption' ? (
         <EnergyConsumptionQuantity
           amount={<BuildingInfoText text={value.text} />}
-          unit={
-            value.unitKey != null && (
-              <TText keyName={value.unitKey} ns="energiakartta" />
-            )
-          }
+          unit={unit ?? unitLabel}
         />
       ) : (
         <BuildingInfoText text={value.text} />
       )}
-      {value.unitKey != null && (isUnavailable || variant !== 'consumption') && (
+      {unitLabel && (isUnavailable || variant !== 'consumption') && (
         <Box
           component="span"
           sx={{
@@ -724,7 +729,7 @@ const BuildingInfoValueText = ({
             ...(variant === 'consumption' && { letterSpacing: '0.1em' }),
           }}
         >
-          <TText keyName={value.unitKey} ns="energiakartta" />
+          {unitLabel}
         </Box>
       )}
     </Box>
@@ -1477,31 +1482,119 @@ const BuildingInfoMetricValueRow = ({
   </Box>
 )
 
+const consumptionUnitSymbols = new Map([
+  ['sidebar.building_info.units.kwh_per_year', 'kWh'],
+  ['sidebar.building_info.units.kwh_per_square_meter_year', 'kWh'],
+  ['sidebar.building_info.units.eur_per_year', '€'],
+  ['sidebar.building_info.units.kg_co2_per_year', 'kg CO₂'],
+])
+
+const BuildingInfoAnnualConsumptionHelp = ({
+  value,
+  metric,
+}: {
+  value: EnergymapBuildingInfoMetricValue
+  metric: Exclude<EnergymapBuildingInfoPrimaryMetricId, 'water'>
+}) => {
+  if (metric !== 'energy') {
+    const calculation =
+      ENERGYMAP_BUILDING_INFO_PROVENANCE_CALCULATIONS[
+        metric === 'cost' ? 'currentReferenceCost' : 'currentReferenceCo2'
+      ]
+    return <TText ns="energiakartta" keyName={calculation.key} />
+  }
+
+  const provenance = resolveEnergymapBuildingInfoProvenance({
+    provenance: value.provenance,
+    sourceProperties: value.sourceProperties,
+    sourceLanguage: value.sourceLanguage,
+  })
+  if (provenance.status === 'resolved') {
+    if (provenance.valueCalculations.length > 0) {
+      return provenance.valueCalculations.map(({ id, key }) => (
+        <Box key={id}>
+          <TText ns="energiakartta" keyName={key} />
+        </Box>
+      ))
+    }
+    if (provenance.definition.certificateEvidence) {
+      return (
+        <TText
+          ns="energiakartta"
+          keyName="sidebar.building_info.panels.energy.certificate.note.standardized_calculation"
+        />
+      )
+    }
+  }
+  return <BuildingInfoText text={value.note ?? value.label} />
+}
+
 const getBuildingInfoConsumptionRowProps = ({
   value,
   metric = 'energy',
+  annualHelpLabel,
 }: {
   value: EnergymapBuildingInfoMetricValue
   metric?: EnergymapBuildingInfoPrimaryMetricId
-}) => ({
-  'data-metric-value-id': value.id,
-  'data-provenance-id': value.provenance?.id,
-  'data-provenance-input-ids': value.provenance?.inputIds?.join(' '),
-  'data-source-properties': value.sourceProperties?.join(' '),
-  metric,
-  value: (
-    <BuildingInfoValueText value={value} align="left" variant="consumption" />
-  ),
-  basis: <BuildingInfoText text={value.label} />,
-  help:
-    value.id === 'annualTotal' ? (
-      <BuildingInfoText text={value.note ?? value.label} />
+  annualHelpLabel: string
+}) => {
+  const annual = value.id === 'annualTotal'
+  const unit =
+    metric !== 'water' &&
+    (annual || value.id === 'perSquareMeter') &&
+    !isUnavailableValueStatus(value.status) &&
+    value.unitKey != null
+      ? consumptionUnitSymbols.get(value.unitKey)
+      : undefined
+  return {
+    'data-metric-value-id': value.id,
+    'data-provenance-id': value.provenance?.id,
+    'data-provenance-input-ids': value.provenance?.inputIds?.join(' '),
+    'data-source-properties': value.sourceProperties?.join(' '),
+    metric,
+    value: (
+      <BuildingInfoValueText
+        value={value}
+        align="left"
+        variant="consumption"
+        unit={unit}
+      />
+    ),
+    basis: unit ? (
+      <EnergyConsumptionBasis annual={annual} unit={unit} />
+    ) : (
+      <BuildingInfoText text={value.label} />
+    ),
+    help: annual ? (
+      metric === 'water' ? (
+        <BuildingInfoText text={value.note ?? value.label} />
+      ) : (
+        unit && (
+          <BuildingInfoAnnualConsumptionHelp metric={metric} value={value} />
+        )
+      )
     ) : undefined,
-})
+    helpLabel: unit ? annualHelpLabel : undefined,
+  }
+}
 
 const BuildingInfoConsumptionValueRow = (
-  props: Parameters<typeof getBuildingInfoConsumptionRowProps>[0]
-) => <EnergyConsumptionValueRow {...getBuildingInfoConsumptionRowProps(props)} />
+  props: Omit<
+    Parameters<typeof getBuildingInfoConsumptionRowProps>[0],
+    'annualHelpLabel'
+  >
+) => {
+  const { t } = useTranslate('energiakartta')
+  return (
+    <EnergyConsumptionValueRow
+      {...getBuildingInfoConsumptionRowProps({
+        ...props,
+        annualHelpLabel: t(ENERGY_CONSUMPTION_ANNUAL_HELP_KEY),
+      })}
+      variant={props.metric === 'water' ? undefined : 'current'}
+    />
+  )
+}
 
 const getAnnualPrimaryMetricValue = (
   value: EnergymapBuildingInfoValue
@@ -2028,9 +2121,14 @@ const BuildingInfoEnergyConsumptionSectionContent = ({
             {selectedEnergyConsumption.values.length > 0 && (
               <EnergyConsumptionValueTable
                 data-testid="building-info-energy-consumption-values"
+                variant="current"
+                sx={{ mt: 'var(--energy-consumption-results-gap)' }}
                 rows={selectedEnergyConsumption.values.map((value) => ({
                   id: value.id,
-                  ...getBuildingInfoConsumptionRowProps({ value }),
+                  ...getBuildingInfoConsumptionRowProps({
+                    value,
+                    annualHelpLabel: t(ENERGY_CONSUMPTION_ANNUAL_HELP_KEY),
+                  }),
                 }))}
               />
             )}

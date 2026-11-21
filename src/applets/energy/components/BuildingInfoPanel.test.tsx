@@ -80,7 +80,11 @@ jest.mock('@tolgee/react', () => {
       ReactRuntime.createElement(
         'span',
         null,
-        params?.code == null ? keyName : `${keyName}:${params.code}`
+        params?.unit != null
+          ? `${keyName}:${params.unit}`
+          : params?.code == null
+            ? keyName
+            : `${keyName}:${params.code}`
       ),
     useTranslate: () => ({
       t: (keyName: string) => keyName,
@@ -2812,6 +2816,115 @@ describe('BuildingInfoPanel', () => {
     ).not.toBeInTheDocument()
   })
 
+  it.each([
+    [100.25, 100, '10,025', '100.3'],
+    [100.25, null, undefined, '100.3'],
+    [0, 100, '0', '0'],
+  ] as const)(
+    'presents reference-model intensity %s with registry floor area %s',
+    async (intensity, floorArea, annual, normalized) => {
+      renderBuildingInfoTabs({
+        panels: createCatalogValidPanels({
+          properties: {
+            ...COMPLETE_REFERENCE_PROPERTIES,
+            building_key: 'aligned-consumption',
+            main_purpose: '05',
+            floor_area: floorArea,
+            distr_default_total: intensity,
+          },
+        }),
+      })
+      const panel = within(
+        await screen.findByTestId('building-info-panel-energyConsumption')
+      )
+      expect(
+        panel.getByText('sidebar.building_info.panels.energy.title')
+      ).toBeVisible()
+      expect(
+        panel.queryByText(
+          'sidebar.building_info.panels.energy.sections.estimated_consumption'
+        )
+      ).not.toBeInTheDocument()
+      expect(
+        panel.getByTestId('building-info-energy-consumption-section')
+      ).toHaveAttribute('data-section-id', 'estimatedConsumption')
+      const button = panel.getByRole('button', {
+        name: 'sidebar.building_info.panels.energy.primary.energy',
+      })
+      expect(button).toHaveAttribute('aria-pressed', 'true')
+      expect(button).toHaveTextContent(
+        'sidebar.building_info.panels.energy.primary.energy'
+      )
+      const table = panel.getByTestId('building-info-energy-consumption-values')
+      const rows = [
+        ...table.querySelectorAll<HTMLElement>('[data-metric-value-id]'),
+      ]
+      expect(rows.map((row) => row.dataset.metricValueId)).toEqual(
+        annual == null ? ['perSquareMeter'] : ['annualTotal', 'perSquareMeter']
+      )
+      for (const row of rows) {
+        const whole = row.dataset.metricValueId === 'annualTotal'
+        const [, quantity, basis] = row.children
+        expect(
+          within(quantity as HTMLElement).getByText(
+            whole ? annual! : normalized,
+            { exact: true }
+          )
+        ).toBeVisible()
+        expect(
+          within(quantity as HTMLElement).getByText('kWh', { exact: true })
+        ).toBeVisible()
+        expect(basis).toHaveTextContent(
+          `sidebar.building_info.renovation_model.table.${whole ? 'whole_building' : 'per_square_meter'}:kWh`
+        )
+      }
+      const help = within(table).queryByRole('button', {
+        name: 'sidebar.building_info.renovation_model.table.annual_calculation_details',
+      })
+      if (annual == null) {
+        expect(help).not.toBeInTheDocument()
+      } else {
+        act(() => help!.focus())
+        expect(help).toHaveFocus()
+        expect(await screen.findByRole('tooltip')).toHaveTextContent(
+          'sidebar.building_info.provenance.calculations.intensity_times_area'
+        )
+      }
+    }
+  )
+
+  it('keeps certificate figures on their heated-net-area basis with dated calculation help', async () => {
+    renderBuildingInfoTabs({
+      panels: createCatalogValidPanels({
+        properties: createCertificateProperties({
+          buildingKey: 'aligned-certificate',
+          properties: { main_purpose: '02', floor_area: 100 },
+        }),
+      }),
+    })
+    const values = await screen.findByTestId(
+      'building-info-energy-consumption-values'
+    )
+    const [annual, normalized] = values.querySelectorAll<HTMLElement>(
+      '[data-metric-value-id]'
+    )
+    expect(annual).toHaveTextContent('4,388,248 kWh')
+    expect(normalized).toHaveTextContent('193.3 kWh') // 4,388,248 / 22,707.2, the recorded heated net area.
+    expect(normalized.lastElementChild).toHaveTextContent(
+      'sidebar.building_info.renovation_model.table.per_square_meter:kWh'
+    )
+    act(() =>
+      within(annual)
+        .getByRole('button', {
+          name: 'sidebar.building_info.renovation_model.table.annual_calculation_details',
+        })
+        .focus()
+    )
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'sidebar.building_info.panels.energy.certificate.note.standardized_calculation'
+    )
+  })
+
   it('allows deselecting every supported energy submetric without a fallback placeholder', async () => {
     renderBuildingInfoTabs()
 
@@ -3306,12 +3419,9 @@ describe('BuildingInfoPanel', () => {
     ) as HTMLElement
     expect(costPanel).toHaveAttribute('data-primary-metric-id', 'cost')
     expect(costPanel).toHaveAttribute('data-primary-metric-supported', 'true')
+    expect(costAnnualRow).toHaveTextContent('19,613 €')
     expect(costAnnualRow).toHaveTextContent(
-      'sidebar.building_info.panels.energy.metric.annual_total'
-    )
-    expect(costPanel).toHaveTextContent('19,613')
-    expect(costPanel).toHaveTextContent(
-      'sidebar.building_info.units.eur_per_year'
+      'sidebar.building_info.renovation_model.table.whole_building:€'
     )
     expect(
       within(costPanel).queryByTestId('building-info-unavailable-value-icon')
@@ -3330,12 +3440,9 @@ describe('BuildingInfoPanel', () => {
     ) as HTMLElement
     expect(co2Panel).toHaveAttribute('data-primary-metric-id', 'co2')
     expect(co2Panel).toHaveAttribute('data-primary-metric-supported', 'true')
+    expect(co2AnnualRow).toHaveTextContent('18,436 kg CO₂')
     expect(co2AnnualRow).toHaveTextContent(
-      'sidebar.building_info.panels.energy.metric.annual_total'
-    )
-    expect(co2Panel).toHaveTextContent('18,436')
-    expect(co2Panel).toHaveTextContent(
-      'sidebar.building_info.units.kg_co2_per_year'
+      'sidebar.building_info.renovation_model.table.whole_building:kg CO₂'
     )
 
     fireEvent.click(

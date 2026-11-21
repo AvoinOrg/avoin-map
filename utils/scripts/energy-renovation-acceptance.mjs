@@ -151,24 +151,25 @@ const selectFixture = async (page, properties = {}) => {
   }, properties)
   await openRenovation(page)
 }
-const checkAmount = async (panel, basis, { amount, unit }) => {
+const checkQuantity = async (target, basis, { amount, unit }) => {
   const annual = basis === 'annualTotal'
   const displayAmount = new Intl.NumberFormat(values.locale, {
     maximumFractionDigits: annual ? 0 : 1,
   }).format(amount)
-  const target = row(panel, basis)
-  await expect(target.getByText(displayAmount, { exact: true })).toBeVisible()
-  await expect(target.getByText(unit, { exact: true })).toBeVisible()
-  await expect(
-    target.getByText(
-      copy(annual ? 'table.whole_building' : 'table.per_square_meter').replace(
-        '{unit}',
-        unit
-      ),
-      { exact: true }
+  const quantity = target.locator(':scope > :nth-child(2)')
+  const basisCell = target.locator(':scope > :nth-child(3)')
+  await expect(quantity.getByText(displayAmount, { exact: true })).toBeVisible()
+  await expect(quantity.getByText(unit, { exact: true })).toBeVisible()
+  await expect(basisCell).toHaveText(
+    copy(annual ? 'table.whole_building' : 'table.per_square_meter').replace(
+      '{unit}',
+      unit
     )
-  ).toBeVisible()
+  )
 }
+const checkAmount = (panel, basis, quantity) =>
+  checkQuantity(row(panel, basis), basis, quantity)
+
 const checkWaterAmount = async (panel, amount) => {
   const target = row(panel, 'annualTotal')
   const displayAmount = new Intl.NumberFormat(
@@ -404,13 +405,17 @@ const realBuilding = async (page) => {
 }
 
 const checkHelpOrder = async (page) => {
-  const help = (panel, section) =>
-    row(panel, 'annualTotal').getByRole('button', {
-      name: copy('table.area_help').replace('{section}', copy(section)),
-      exact: true,
-    })
-  const blue = help(current(page), 'current.title')
-  const purple = help(recommended(page), 'recommendation.title')
+  const blue = row(current(page), 'annualTotal').getByRole('button', {
+    name: copy('table.annual_calculation_details'),
+    exact: true,
+  })
+  const purple = row(recommended(page), 'annualTotal').getByRole('button', {
+    name: copy('table.area_help').replace(
+      '{section}',
+      copy('recommendation.title')
+    ),
+    exact: true,
+  })
   await current(page)
     .getByRole('button', { name: copy('component.waterHeating'), exact: true })
     .focus()
@@ -420,6 +425,8 @@ const checkHelpOrder = async (page) => {
     copy('basis.annual').replace('{area}', '100')
   )
   await page.keyboard.press('Escape')
+  await expect(page.getByRole('tooltip')).toBeHidden()
+  await expect(blue).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(purple).toBeFocused()
   await expect(page.getByRole('tooltip')).toContainText(
@@ -428,8 +435,120 @@ const checkHelpOrder = async (page) => {
   await page.keyboard.press('Escape')
 }
 
+const checkOverviewAlignment = async (page, project) => {
+  // Building Info reads published tile intensities. Renovation reads its model.
+  await selectFixture(page, {
+    wood_default_total: 123.4,
+    wood_default_heat: 100,
+    wood_default_elec: 23.4,
+  })
+  const [title, label, helpLabel] =
+    values.locale === 'en'
+      ? ['Energy consumption', 'Energy use', 'Annual calculation details']
+      : ['Energiankulutus', 'Energiankäyttö', 'Vuosilaskennan tiedot']
+  await expect(
+    current(page).getByRole('heading', { name: title, exact: true })
+  ).toBeVisible()
+  await page
+    .getByRole('tab', { name: aria('open_overview'), exact: true })
+    .press('Enter')
+  const overview = page.getByTestId('building-info-panel-energyConsumption')
+  await expect(overview.getByText(title, { exact: true })).toBeVisible()
+  await expect(
+    overview.getByText(
+      buildingCopy('panels.energy.sections.estimated_consumption'),
+      { exact: true }
+    )
+  ).toHaveCount(0)
+  const energy = overview.getByRole('button', { name: label, exact: true })
+  await expect(energy).toHaveText(label)
+  await overview
+    .getByRole('button', {
+      name: buildingCopy('panels.energy.primary.water'),
+      exact: true,
+    })
+    .click()
+  await expect(energy).toHaveAttribute('aria-pressed', 'false')
+  await energy.hover()
+  await expect(page.getByRole('tooltip')).toHaveText(label)
+  await page.mouse.move(0, 0)
+  await energy.press('Enter')
+  await expect(energy).toHaveAttribute('aria-pressed', 'true')
+  const overviewTable = overview.getByTestId(
+    'building-info-energy-consumption-values'
+  )
+  const rows = overviewTable.locator('[data-metric-value-id]')
+  await expect(rows).toHaveCount(2)
+  for (const [index, basis, amount] of [
+    [0, 'annualTotal', 12340],
+    [1, 'perSquareMeter', 123.4],
+  ]) {
+    const target = rows.nth(index)
+    await expect(target).toHaveAttribute('data-metric-value-id', basis)
+    await checkQuantity(target, basis, { amount, unit: 'kWh' })
+    const icon = target.locator(':scope > [aria-hidden="true"] > img')
+    await expect(icon).toHaveAttribute(
+      'src',
+      /\/consumption-table-energy\.svg$/
+    )
+    const layout = await target.evaluate((element) => {
+      const [icon, value, basis] = element.children
+      const row = element.getBoundingClientRect()
+      const middle = (node) => {
+        const { top, bottom } = node.getBoundingClientRect()
+        return (top + bottom) / 2
+      }
+      return {
+        iconOffset: Math.abs(middle(icon) - middle(value)),
+        basisOffset: Math.abs(middle(basis) - middle(value)),
+        fits:
+          element.scrollWidth <= element.clientWidth &&
+          row.left >= 0 &&
+          row.right <= innerWidth,
+      }
+    })
+    expect(layout.iconOffset).toBeLessThanOrEqual(1)
+    expect(layout.basisOffset).toBeLessThanOrEqual(1)
+    expect(layout.fits).toBe(true)
+  }
+  const help = rows
+    .first()
+    .getByRole('button', { name: helpLabel, exact: true })
+  await overview
+    .getByTestId('building-info-energy-submetric-row')
+    .getByRole('button')
+    .last()
+    .focus()
+  await page.keyboard.press('Tab')
+  await expect(help).toBeFocused()
+  await expect(page.getByRole('tooltip')).toHaveText(
+    buildingCopy('provenance.calculations.intensity_times_area')
+  )
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('tooltip')).toBeHidden()
+  await expect(help).toBeFocused()
+  await screenshot(page, `${project}-overview`, overviewTable)
+  await openRenovation(page)
+  for (const group of ['top', 'bottom']) {
+    const button = metric(page, group, 'energy')
+    await expect(button).toHaveAccessibleName(
+      `${copy(`controls.${group}`)}: ${label}`
+    )
+    await expect(button).toHaveText(label)
+    await metric(page, group, 'water').click()
+    await button.hover()
+    await expect(page.getByRole('tooltip')).toHaveText(label)
+    await page.mouse.move(0, 0)
+    await button.press('Enter')
+    await expect(button).toHaveAttribute('aria-pressed', 'true')
+  }
+  record(
+    `${project} Overview and Renovation titles, buttons, source values, row layout and keyboard help`
+  )
+}
+
 const desktop = async (page) => {
-  await selectFixture(page)
+  await checkOverviewAlignment(page, 'desktop')
   await checkUpper(page, {
     unit: 'kWh',
     baseline: 45500,
@@ -440,6 +559,7 @@ const desktop = async (page) => {
   await expect(recommended(page)).not.toContainText(copy('baseline_x0'))
   await expect(recommended(page)).not.toContainText(copy('candidate_xs'))
   await expect(recommended(page)).not.toContainText(copy('authored_advice'))
+  await current(page).evaluate((panel) => panel.scrollIntoView({ block: 'start' }))
   await screenshot(page, 'desktop-upper-pair')
 
   await checkHelpOrder(page)
@@ -681,7 +801,7 @@ const narrowDesktop = async (page) => {
 }
 
 const mobile = async (page) => {
-  await selectFixture(page)
+  await checkOverviewAlignment(page, 'mobile')
   await checkUpper(page, {
     unit: 'kWh',
     baseline: 45500,
