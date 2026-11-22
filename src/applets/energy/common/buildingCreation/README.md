@@ -206,27 +206,14 @@ report calculations is made. The technical pin supplies no scientific defaults.
 `scenario_inputs.systems` is a whole-subtree PATCH replacement; descendant unsets
 are forbidden. Changes start from the current private draft. Numeric-only,
 equipment-only, clearing and retained-source edits remain possible during a
-catalog outage after v3 was established. New choices require selectable discovery
+catalog outage. New choices require selectable discovery
 entries. Reorder/primary switches preserve UUIDs; replacements and re-additions
 allocate new identities and discard the removed source's answers.
 
-A separate guarded v3 persistence probe pins its controller representation to
-v3, explicitly loads the reviewed HVAC catalog, uses
-`.dev/energy-hvac-v3-runtime.json`, and refuses normal port 6903, an unreviewed
-commit or a non-disposable target:
+The systems model, controller, copy session and form tests run with ordinary Jest
+discovery. The [v5 utilities acceptance guide](../../../../../docs/energy-utilities-acceptance.md)
+covers the local saved-building runtime used by the current form.
 
-```sh
-yarn test --runInBand --runTestsByPath src/applets/energy/common/buildingCreation/systems/integration.test.ts
-CODEX_ORCH_IN_CONTAINER=1 node utils/scripts/energy-hvac-acceptance.mjs .tmp/F107.6.1-app
-```
-
-Runtime doctor provisions this temporary fixture. The browser harness uses
-verified development Chrome and fresh contexts, synthetic auth and public-selection
-seams, real private-state API writes/read/reopen, conditional cleanup and no
-personal browser state. These local proofs do not establish deployed/provider or
-report acceptance. Existing v2 probes above remain version-specific.
-
-F107.6.2 may copy accepted personal systems/scalar inputs later. It must regenerate
-source UUIDs/remap primary, preserve sparse meanings and omit coefficients,
-effective/canonical values, owner/saved identities, revisions and completion/save
-history. This leaf supplies no enabled placeholder copy action.
+Copying a saved building’s personal systems and scalar inputs creates a local
+draft. Heating sources receive fresh IDs and the primary source follows its new
+ID. Utilities stay with the original building.
