@@ -1873,7 +1873,7 @@ const sendCreationMutation = async ({
   const url = ownerBuildingUrl({
     origin,
     buildingKey,
-    personalSchemaVersion: (request.body as { schema_version: 1 | 2 | 3 | 5 })
+    personalSchemaVersion: (request.body as { schema_version: 5 })
       .schema_version,
   })
   if (request.method === 'PATCH' && !request.etag)

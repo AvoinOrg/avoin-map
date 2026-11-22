@@ -39,6 +39,7 @@ const ventilation = z.strictObject({
 export const HvacCatalogSchema = z
   .strictObject({
     schema_version: z.literal(2),
+    // The catalog records when HVAC inputs were introduced. Owner requests use v5.
     personal_schema_version: z.literal(3),
     capability_version: z.literal(HVAC_CAPABILITY),
     catalog_id: z.literal('energy-personal-hvac'),

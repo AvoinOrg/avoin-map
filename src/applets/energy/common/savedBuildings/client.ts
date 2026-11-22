@@ -16,7 +16,7 @@ import {
 
 const PREFIX = '/energy-data/user/buildings'
 type ReadOptions = {
-  personalSchemaVersion?: 1 | 2 | 3 | 5
+  personalSchemaVersion?: 5
   origin: string
   signal: AbortSignal
   // The identity lifecycle supplies core's session-bound acquisition, never a stored token.
@@ -58,11 +58,8 @@ const read = async ({
           origin +
             PREFIX +
             path +
-            (options.personalSchemaVersion
-              ? (path.includes('?') ? '&' : '?') +
-                'personal_schema_version=' +
-                options.personalSchemaVersion
-              : ''),
+            (path.includes('?') ? '&' : '?') +
+            'personal_schema_version=5',
         {
           method: 'GET',
           headers: {
@@ -132,7 +129,7 @@ export const fetchSavedBuilding = async ({
     url: ownerBuildingUrl({
       origin: options.origin,
       buildingKey,
-      personalSchemaVersion: options.personalSchemaVersion ?? 1,
+      personalSchemaVersion: 5,
     }),
   })
   const accepted = validateOwnerResult({
@@ -140,8 +137,6 @@ export const fetchSavedBuilding = async ({
     etag: result.etag,
     buildingKey,
   })
-  if (accepted.document.schema_version !== (options.personalSchemaVersion ?? 1))
-    throw new SavedBuildingError('contract')
   options.assertCurrent()
   checkSavedReadSignal(options.signal)
   return accepted
@@ -163,8 +158,6 @@ export const fetchSavedBuildingsPage = async ({
   if (cursor != null) search.set('cursor', cursor)
   const result = await read({ ...options, path: '?' + search.toString() })
   const page = parseSavedBuildingPage(result.value)
-  if (page.schema_version !== (options.personalSchemaVersion ?? 1))
-    throw new SavedBuildingError('contract')
   options.assertCurrent()
   checkSavedReadSignal(options.signal)
   return page
@@ -177,7 +170,7 @@ export const ownerBuildingUrl = ({
 }: {
   origin: string
   buildingKey: string
-  personalSchemaVersion?: 1 | 2 | 3 | 5
+  personalSchemaVersion?: 5
 }) => {
   if (!isBuildingKey(buildingKey))
     throw new SavedBuildingError('invalid-request', 422)
@@ -195,9 +188,8 @@ export const ownerBuildingUrl = ({
     PREFIX +
     '/' +
     encodeURIComponent(buildingKey) +
-    (personalSchemaVersion === 1
-      ? ''
-      : '?personal_schema_version=' + personalSchemaVersion)
+    '?personal_schema_version=' +
+    personalSchemaVersion
   )
 }
 export const validateOwnerResult = ({
@@ -211,10 +203,7 @@ export const validateOwnerResult = ({
 }) => {
   const document = parseSavedBuilding({ value, buildingKey })
   const tag = requireSavedBuildingETag(etag)
-  if (
-    document.schema_version !== 1 &&
-    tag !== `"ub1:${document.saved_id}:${document.revision}"`
-  )
+  if (tag !== `"ub1:${document.saved_id}:${document.revision}"`)
     throw new SavedBuildingError('contract')
   return { document, etag: tag }
 }

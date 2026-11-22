@@ -21,7 +21,10 @@ const options = () => ({
   fetch: jest.fn(),
 })
 const document = () => JSON.parse(JSON.stringify(examples.owner_saved))
-const reply = (body: unknown, etag = '"state:revision-2"') =>
+const reply = (
+  body: unknown,
+  etag = `"ub1:${examples.owner_saved.saved_id}:${examples.owner_saved.revision}"`
+) =>
   new Response(JSON.stringify(body), {
     status: 200,
     headers: { ETag: etag, 'Cache-Control': 'no-store' },
@@ -34,7 +37,9 @@ it('reads the committed owner document/page, preserving sparse absent/null/zero 
     ...o,
     buildingKey: examples.owner_saved.building_key,
   })
-  expect(result.etag).toBe('"state:revision-2"')
+  expect(result.etag).toBe(
+    `"ub1:${examples.owner_saved.saved_id}:${examples.owner_saved.revision}"`
+  )
   expect(result.document.overrides).toEqual({ floor_area: 0, total_area: null })
   expect(result.document.overrides).not.toHaveProperty('heated_net_area')
   expect(parseSavedBuildingPage(examples.owner_list)).toEqual(
@@ -62,7 +67,10 @@ it.each(['a/b', 'a/share', '%2F', 'a?b#c+ d"', 'Ää 🏠'])(
     o.fetch.mockResolvedValue(reply(value))
     await fetchSavedBuilding({ ...o, buildingKey: key })
     expect(o.fetch.mock.calls[0][0]).toBe(
-      o.origin + '/energy-data/user/buildings/' + encodeURIComponent(key)
+      o.origin +
+        '/energy-data/user/buildings/' +
+        encodeURIComponent(key) +
+        '?personal_schema_version=5'
     )
   }
 )
@@ -172,15 +180,18 @@ it.each([
   ).rejects.toMatchObject({ kind, status })
   expect(o.fetch).toHaveBeenCalledTimes(status === 401 ? 2 : 1)
 })
-it('sends only limit/cursor and preserves an opaque cursor', async () => {
+it('sends the v5 selector and limit/cursor and preserves an opaque cursor', async () => {
   const o = options()
   o.fetch.mockImplementation(async () => reply(examples.owner_list))
   await fetchSavedBuildingsPage(o)
-  expect(new URL(o.fetch.mock.calls[0][0]).search).toBe('?limit=20')
+  expect(new URL(o.fetch.mock.calls[0][0]).search).toBe(
+    '?limit=20&personal_schema_version=5'
+  )
   await fetchSavedBuildingsPage({ ...o, limit: 2, cursor: 'opaque%2F+/=?' })
   expect([...new URL(o.fetch.mock.calls[1][0]).searchParams]).toEqual([
     ['limit', '2'],
     ['cursor', 'opaque%2F+/=?'],
+    ['personal_schema_version', '5'],
   ])
   for (const limit of [0, 101, 1.5])
     await expect(

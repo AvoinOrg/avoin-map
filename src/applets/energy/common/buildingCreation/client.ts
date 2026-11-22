@@ -37,12 +37,12 @@ export const buildingUrl = ({
   origin,
   buildingKey,
   canonical = false,
-  personalSchemaVersion = 2,
+  personalSchemaVersion = 5,
 }: {
   origin: string
   buildingKey: string
   canonical?: boolean
-  personalSchemaVersion?: 2 | 3
+  personalSchemaVersion?: 5
 }) => {
   if (!isBuildingKey(buildingKey)) throw new CreationError('invalid')
   const resolved = resolveBuildingApiOrigin(origin)

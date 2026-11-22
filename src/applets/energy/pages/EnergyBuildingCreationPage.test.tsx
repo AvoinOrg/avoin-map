@@ -1,19 +1,7 @@
-// These suites intentionally exercise the frozen older-service representation.
 jest.mock('applets/energy/common/savedBuildings/hvacCatalog', () => ({
   ...jest.requireActual('applets/energy/common/savedBuildings/hvacCatalog'),
   fetchHvacCatalog: jest.fn(async () => null),
 }))
-// Preserve the v2 request/response contract of these historical regressions.
-// Production v5 selection is covered by representation/utilities tests.
-jest.mock('applets/energy/common/savedBuildings/representation', () => {
-  const actual = jest.requireActual(
-    'applets/energy/common/savedBuildings/representation'
-  )
-  return {
-    ...actual,
-    PERSONAL_SCHEMA_VERSION: 2,
-  }
-})
 import React, { useEffect } from 'react'
 import { TextEncoder } from 'node:util'
 import { installOwnerTestRuntime } from 'applets/energy/common/savedBuildings/__fixtures__/ownerRuntime'
@@ -43,7 +31,7 @@ import {
   sectionStatus,
   type CreationController,
 } from 'applets/energy/common/buildingCreation/controller'
-import { personalV2SavedBuilding as sourceBackedSavedBuilding } from 'applets/energy/common/savedBuildings/__fixtures__/documents'
+import { sourceBackedSavedBuilding } from 'applets/energy/common/savedBuildings/__fixtures__/documents'
 import { searchBuildings } from '#/common/search/unifiedSearch/client'
 import { searchFixture } from '../../../../utils/test/energyCreation/searchFixture'
 import { SearchError } from '#/common/search/unifiedSearch/contract'

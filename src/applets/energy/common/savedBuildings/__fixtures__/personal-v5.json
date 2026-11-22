@@ -161,9 +161,6 @@
       "scenario_inputs.utilities"
     ]
   },
-  "explicit_promotion": {
-    "schema_version": 5
-  },
   "owner_read": {
     "schema_version": 5,
     "building_key": "000-fixture-opaque-key",

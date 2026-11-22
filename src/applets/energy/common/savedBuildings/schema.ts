@@ -4,8 +4,8 @@ import {
   UTILITIES_PROVENANCE_PATHS,
   RENOVATIONS_PROVENANCE_PATHS,
 } from './utilities'
-// Read DTOs from avoin-energy-map-service d0b3451b6c47cb34578411b754a1274af4cf0471
-// src/api/building-contract-v1.schema.json. No defaults/coercion: sparse personal
+// Canonical building fields and personal v5 from avoin-energy-map-service.
+// No defaults/coercion: sparse personal
 // presence is preserved. Read quantities are finite, without new-input bounds.
 import { z } from 'zod'
 import {
@@ -397,34 +397,6 @@ export type LastKnownBuildingSummaryV1 = z.infer<
   typeof LastKnownBuildingSummaryV1Schema
 >
 
-export const SavedBuildingV1Schema = z.strictObject({
-  schema_version: z.literal(1),
-  building_key: z.string(),
-  base_status: z.enum(['available', 'unavailable']),
-  base_unavailable_reason: z
-    .union([z.enum(['missing', 'ambiguous', 'source_unavailable']), z.null()])
-    .optional(),
-  base: z.union([CanonicalBuildingV1Schema, z.null()]),
-  overrides: BuildingOverridesV1Schema,
-  scenario_inputs: ScenarioInputsV1Schema,
-  effective: EffectiveV1Schema,
-  field_provenance: z.record(z.string(), FieldProvenanceV1Schema),
-  source_availability: z.record(z.string(), AvailabilityV1Schema),
-  source_observed_at: z.union([z.iso.datetime({ offset: true }), z.null()]),
-  last_known_summary: LastKnownBuildingSummaryV1Schema,
-  saved_id: z
-    .string()
-    .regex(
-      /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
-    ),
-  display_name: z.union([z.string(), z.null()]),
-  revision: z.number().int(),
-  created_at: z.iso.datetime({ offset: true }),
-  updated_at: z.iso.datetime({ offset: true }),
-  share_enabled: z.boolean().optional(),
-})
-export type SavedBuildingV1 = z.infer<typeof SavedBuildingV1Schema>
-
 export const BuildingSummaryV1Schema = z.strictObject({
   schema_version: z.literal(1),
   building_key: z.string(),
@@ -440,39 +412,6 @@ export const BuildingSummaryV1Schema = z.strictObject({
 })
 export type BuildingSummaryV1 = z.infer<typeof BuildingSummaryV1Schema>
 
-export const SavedBuildingSummaryV1Schema = z.strictObject({
-  schema_version: z.literal(1),
-  saved_id: z
-    .string()
-    .regex(
-      /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
-    ),
-  building_key: z.string(),
-  display_name: z.union([z.string(), z.null()]),
-  revision: z.number().int(),
-  created_at: z.iso.datetime({ offset: true }),
-  updated_at: z.iso.datetime({ offset: true }),
-  share_enabled: z.boolean().optional(),
-  base_status: z.enum(['available', 'unavailable']),
-  base_unavailable_reason: z.union([
-    z.enum(['missing', 'ambiguous', 'source_unavailable']),
-    z.null(),
-  ]),
-  current_summary: z.union([BuildingSummaryV1Schema, z.null()]),
-  last_known_summary: LastKnownBuildingSummaryV1Schema,
-})
-export type SavedBuildingSummaryV1 = z.infer<
-  typeof SavedBuildingSummaryV1Schema
->
-
-export const SavedBuildingPageV1Schema = z.strictObject({
-  schema_version: z.literal(1),
-  items: z.array(SavedBuildingSummaryV1Schema),
-  next_cursor: z.union([z.string(), z.null()]),
-})
-export type SavedBuildingPageV1 = z.infer<typeof SavedBuildingPageV1Schema>
-
-// Reviewed F004.2 b5999d4 personal representation. Canonical/base remains v1.
 export const PersonalEnergyClassV2Schema = z.strictObject({
   grade: z.enum(['A', 'B', 'C', 'D', 'E', 'F', 'G']),
   scale: z.union([z.literal(2013), z.literal(2018)]),
@@ -488,7 +427,10 @@ const apartmentCount = z
   .max(1_000_000)
   .nullable()
   .optional()
-export const ScenarioInputsV2Schema = ScenarioInputsV1Schema.extend({
+export const ScenarioInputsV5Schema = z.strictObject({
+  systems: SystemsSchema.nullable().optional(),
+  renovations: RenovationsSchema.nullable().optional(),
+  utilities: UtilitiesSchema.nullable().optional(),
   personal_energy_class: PersonalEnergyClassV2Schema.nullable().optional(),
   personal_energy_class_date:
     PersonalEstimateYearV2Schema.nullable().optional(),
@@ -531,58 +473,21 @@ export const PropertyInputStatusV2Schema = z
             : 'complete')
     )
   })
-const personalProvenanceKeys = new Set([
+const v5Keys = new Set([
   ...Object.keys(DetailsV1Schema.shape).map((key) => `details.${key}`),
   ...Object.keys(IdentityV1Schema.shape).map((key) => `identity.${key}`),
-  ...Object.keys(ScenarioInputsV2Schema.shape).map(
+  ...Object.keys(ScenarioInputsV5Schema.shape).map(
     (key) => `scenario_inputs.${key}`
   ),
+  ...SYSTEMS_PROVENANCE_PATHS,
+  ...RENOVATIONS_PROVENANCE_PATHS,
+  ...UTILITIES_PROVENANCE_PATHS,
   'display_name',
 ])
-const privateLabelV2Schema = z
+const privateLabelSchema = z
   .string()
   .refine((value) => [...value].length <= 120)
   .nullable()
-export const SavedBuildingV2Schema = SavedBuildingV1Schema.extend({
-  schema_version: z.literal(2),
-  document_schema_version: z.union([z.literal(1), z.literal(2)]),
-  display_name: privateLabelV2Schema,
-  scenario_inputs: ScenarioInputsV2Schema,
-  field_provenance: z.record(
-    z.string().refine((key) => personalProvenanceKeys.has(key)),
-    FieldProvenanceV1Schema
-  ),
-  source_availability: z.record(
-    z
-      .string()
-      .refine(
-        (key) =>
-          personalProvenanceKeys.has(key) ||
-          ['geometry', 'source_observed_at'].includes(key)
-      ),
-    AvailabilityV1Schema
-  ),
-  effective: EffectiveV1Schema.extend({
-    scenario_inputs: ScenarioInputsV2Schema,
-  }),
-  input_status: z.strictObject({ property: PropertyInputStatusV2Schema }),
-})
-export type SavedBuildingV2 = z.infer<typeof SavedBuildingV2Schema>
-export const SavedBuildingSummaryV2Schema = SavedBuildingSummaryV1Schema.extend(
-  {
-    schema_version: z.literal(2),
-    document_schema_version: z.union([z.literal(1), z.literal(2)]),
-    display_name: privateLabelV2Schema,
-  }
-)
-export const SavedBuildingPageV2Schema = SavedBuildingPageV1Schema.extend({
-  schema_version: z.literal(2),
-  items: z.array(SavedBuildingSummaryV2Schema),
-})
-export const ScenarioInputsV3Schema = ScenarioInputsV2Schema.extend({
-  systems: SystemsSchema.nullable().optional(),
-})
-const v3Keys = new Set([...personalProvenanceKeys, ...SYSTEMS_PROVENANCE_PATHS])
 export const SystemsInputStatusV3Schema = z
   .strictObject({
     policy_version: z.literal('property-required-inputs-2026-10-29'),
@@ -606,76 +511,16 @@ export const SystemsInputStatusV3Schema = z
             ? 'incomplete'
             : 'complete')
   )
-export const SavedBuildingV3Schema = SavedBuildingV2Schema.extend({
-  schema_version: z.literal(3),
-  document_schema_version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
-  scenario_inputs: ScenarioInputsV3Schema,
-  effective: EffectiveV1Schema.extend({
-    scenario_inputs: ScenarioInputsV3Schema,
-  }),
-  field_provenance: z.record(
-    z.string().refine((key) => v3Keys.has(key)),
-    FieldProvenanceV1Schema
-  ),
-  source_availability: z.record(
-    z
-      .string()
-      .refine(
-        (key) =>
-          v3Keys.has(key) || ['geometry', 'source_observed_at'].includes(key)
-      ),
-    AvailabilityV1Schema
-  ),
-  input_status: z.strictObject({
-    property: PropertyInputStatusV2Schema,
-    systems: SystemsInputStatusV3Schema,
-  }),
-  systems_defaults: DefaultResolutionSchema,
-  systems_source_provenance: z
-    .array(
-      z.strictObject({
-        source_id: SourceIdSchema,
-        source_code: FieldProvenanceV1Schema,
-        share_percent: FieldProvenanceV1Schema,
-      })
-    )
-    .max(16),
-})
-export const SavedBuildingSummaryV3Schema = SavedBuildingSummaryV2Schema.extend(
-  {
-    schema_version: z.literal(3),
-    document_schema_version: z.union([
-      z.literal(1),
-      z.literal(2),
-      z.literal(3),
-    ]),
-  }
-)
-export const SavedBuildingPageV3Schema = SavedBuildingPageV2Schema.extend({
-  schema_version: z.literal(3),
-  items: z.array(SavedBuildingSummaryV3Schema),
-})
-export type SavedBuildingV3 = z.infer<typeof SavedBuildingV3Schema>
-// Reviewed personal-v5 envelope; canonical source DTOs remain v1.
-export const ScenarioInputsV5Schema = ScenarioInputsV3Schema.extend({
-  renovations: RenovationsSchema.nullable().optional(),
-  utilities: UtilitiesSchema.nullable().optional(),
-})
-const v5Keys = new Set([
-  ...v3Keys,
-  ...RENOVATIONS_PROVENANCE_PATHS,
-  ...UTILITIES_PROVENANCE_PATHS,
-])
-const documentVersion = z.union([
-  z.literal(1),
-  z.literal(2),
-  z.literal(3),
-  z.literal(4),
-  z.literal(5),
-])
-export const SavedBuildingV5Schema = SavedBuildingV3Schema.extend({
+export const SavedBuildingV5Schema = z.strictObject({
   schema_version: z.literal(5),
-  document_schema_version: documentVersion,
+  document_schema_version: z.literal(5),
+  building_key: z.string(),
+  base_status: z.enum(['available', 'unavailable']),
+  base_unavailable_reason: z
+    .union([z.enum(['missing', 'ambiguous', 'source_unavailable']), z.null()])
+    .optional(),
+  base: z.union([CanonicalBuildingV1Schema, z.null()]),
+  overrides: BuildingOverridesV1Schema,
   scenario_inputs: ScenarioInputsV5Schema,
   effective: EffectiveV1Schema.extend({
     scenario_inputs: ScenarioInputsV5Schema,
@@ -693,30 +538,61 @@ export const SavedBuildingV5Schema = SavedBuildingV3Schema.extend({
       ),
     AvailabilityV1Schema
   ),
+  source_observed_at: z.union([z.iso.datetime({ offset: true }), z.null()]),
+  last_known_summary: LastKnownBuildingSummaryV1Schema,
+  saved_id: z
+    .string()
+    .regex(
+      /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
+    ),
+  display_name: privateLabelSchema,
+  revision: z.number().int(),
+  created_at: z.iso.datetime({ offset: true }),
+  updated_at: z.iso.datetime({ offset: true }),
+  input_status: z.strictObject({
+    property: PropertyInputStatusV2Schema,
+    systems: SystemsInputStatusV3Schema,
+  }),
+  systems_defaults: DefaultResolutionSchema,
+  systems_source_provenance: z
+    .array(
+      z.strictObject({
+        source_id: SourceIdSchema,
+        source_code: FieldProvenanceV1Schema,
+        share_percent: FieldProvenanceV1Schema,
+      })
+    )
+    .max(16),
+  share_enabled: z.boolean().optional(),
 })
-export type SavedBuildingV5 = z.infer<typeof SavedBuildingV5Schema>
-export const SavedBuildingSummaryV5Schema = SavedBuildingSummaryV3Schema.extend(
-  {
-    schema_version: z.literal(5),
-    document_schema_version: documentVersion,
-  }
-)
-export const SavedBuildingPageV5Schema = SavedBuildingPageV3Schema.extend({
+export const SavedBuildingSummaryV5Schema = z.strictObject({
+  schema_version: z.literal(5),
+  document_schema_version: z.literal(5),
+  saved_id: z
+    .string()
+    .regex(
+      /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
+    ),
+  building_key: z.string(),
+  display_name: privateLabelSchema,
+  revision: z.number().int(),
+  created_at: z.iso.datetime({ offset: true }),
+  updated_at: z.iso.datetime({ offset: true }),
+  share_enabled: z.boolean().optional(),
+  base_status: z.enum(['available', 'unavailable']),
+  base_unavailable_reason: z.union([
+    z.enum(['missing', 'ambiguous', 'source_unavailable']),
+    z.null(),
+  ]),
+  current_summary: z.union([BuildingSummaryV1Schema, z.null()]),
+  last_known_summary: LastKnownBuildingSummaryV1Schema,
+})
+export const SavedBuildingPageV5Schema = z.strictObject({
   schema_version: z.literal(5),
   items: z.array(SavedBuildingSummaryV5Schema),
+  next_cursor: z.union([z.string(), z.null()]),
 })
-export type SavedBuilding =
-  | SavedBuildingV1
-  | SavedBuildingV2
-  | SavedBuildingV3
-  | SavedBuildingV5
-export type SavedBuildingSummary =
-  | SavedBuildingSummaryV1
-  | z.infer<typeof SavedBuildingSummaryV2Schema>
-  | z.infer<typeof SavedBuildingSummaryV3Schema>
-  | z.infer<typeof SavedBuildingSummaryV5Schema>
-export type SavedBuildingPage =
-  | SavedBuildingPageV1
-  | z.infer<typeof SavedBuildingPageV2Schema>
-  | z.infer<typeof SavedBuildingPageV3Schema>
-  | z.infer<typeof SavedBuildingPageV5Schema>
+export type SavedBuilding = z.infer<typeof SavedBuildingV5Schema>
+export type SavedBuildingV5 = SavedBuilding
+export type SavedBuildingSummary = z.infer<typeof SavedBuildingSummaryV5Schema>
+export type SavedBuildingPage = z.infer<typeof SavedBuildingPageV5Schema>

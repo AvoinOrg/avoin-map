@@ -19,7 +19,8 @@ import { fetchSavedBuilding } from 'applets/energy/common/savedBuildings/client'
 import { SavedBuildingError } from 'applets/energy/common/savedBuildings/errors'
 import { HvacCatalogSchema } from 'applets/energy/common/savedBuildings/hvacCatalog'
 import type { SavedBuildingSummary } from 'applets/energy/common/savedBuildings/schema'
-import examples from 'applets/energy/common/savedBuildings/__fixtures__/personal-v3.json'
+import examples from 'applets/energy/common/savedBuildings/__fixtures__/personal-v5.json'
+import hvacCatalog from 'applets/energy/common/savedBuildings/__fixtures__/hvac-catalog.json'
 import type { useSavedBuildingsList } from 'applets/energy/common/savedBuildings/queries'
 let mockController: CreationController
 let mockList: ReturnType<typeof useSavedBuildingsList>
@@ -40,11 +41,15 @@ jest.mock('applets/energy/common/savedBuildings/client', () => ({
 }))
 jest.mock('#/common/auth/client', () => ({
   getAuthAccessTokenForSession: jest.fn(),
-  verifyAuthProviderBinding: jest.fn(async () => ({ status: 200, issuer: 'https://issuer.test', subject: 'owner' })),
+  verifyAuthProviderBinding: jest.fn(async () => ({
+    status: 200,
+    issuer: 'https://issuer.test',
+    subject: 'owner',
+  })),
 }))
 const summary = (key: string, id: string): SavedBuildingSummary =>
   ({
-    ...examples.owner_page.items[0],
+    ...examples.summary_page.items[0],
     building_key: key,
     saved_id: id,
     display_name: key,
@@ -72,9 +77,7 @@ const setup = async () => {
     validate: () => [],
     render: () => null,
   })
-  mockController.representation.catalog = HvacCatalogSchema.parse(
-    examples.catalog
-  )
+  mockController.representation.catalog = HvacCatalogSchema.parse(hvacCatalog)
   mockController.representation.status = 'available'
   jest.mocked(fetchSavedBuilding).mockResolvedValue({
     document: examples.owner_read as never,
@@ -225,7 +228,9 @@ test.each(['source UUID drift', 'detail contract error'])(
     ).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: copy.refresh }))
     expect(mockList.refresh).toHaveBeenCalledTimes(1)
-    expect(screen.getByRole('status')).not.toHaveTextContent(copy.error.contract)
+    expect(screen.getByRole('status')).not.toHaveTextContent(
+      copy.error.contract
+    )
     expect(mockController.get(key)).toBe(initial)
 
     mockList = {

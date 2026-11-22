@@ -15,7 +15,7 @@ import {
   utilityDocument,
 } from '../../savedBuildings/__fixtures__/utilities'
 import examples from '../../savedBuildings/__fixtures__/personal-v5.json'
-import systemsExamples from '../../savedBuildings/__fixtures__/personal-v3.json'
+import hvacCatalog from '../../savedBuildings/__fixtures__/hvac-catalog.json'
 import { waitForDispatch } from '../../savedBuildings/__fixtures__/ownerRuntime'
 import { SYSTEMS_PROVENANCE_PATHS } from '../../savedBuildings/hvac'
 import { getAuthAccessTokenForSession } from '#/common/auth/client'
@@ -575,15 +575,16 @@ it('sends exact utility integers in the initial conditional PUT', async () => {
   const { controller, key } = await setup()
   const utilities = edit(controller, key, Number('1000000000000000128'))
   stored = freshRow(utilities, 1)
-  jest.mocked(fetch)
+  jest
+    .mocked(fetch)
     .mockImplementation(async () => response())
     .mockResolvedValueOnce(response(201))
 
   await controller.saveSection({ key, section: 'utilities' })
 
-  const [, request] = jest.mocked(fetch).mock.calls.find(
-    ([, request]) => request?.method === 'PUT'
-  )!
+  const [, request] = jest
+    .mocked(fetch)
+    .mock.calls.find(([, request]) => request?.method === 'PUT')!
   expect(request?.headers).toMatchObject({ 'If-None-Match': '*' })
   expect(request?.body).toBe(
     '{"schema_version":5,"scenario_inputs":{"utilities":{"electricity":{"grid_import_kwh":1000000000000000128}}}}'
@@ -593,7 +594,7 @@ it('sends exact utility integers in the initial conditional PUT', async () => {
 it('keeps the parent JSON.stringify bytes for an HVAC PATCH', async () => {
   const { controller, key } = await setup()
   const systems = {
-    defaults_version: systemsExamples.catalog.defaults_version,
+    defaults_version: hvacCatalog.defaults_version,
     heated_quantities: { total_area_m2: Number('1000000000000000128') },
   }
   controller.editSection({
@@ -605,9 +606,9 @@ it('keeps the parent JSON.stringify bytes for an HVAC PATCH', async () => {
 
   await controller.saveSection({ key, section: 'systems' })
 
-  const [, request] = jest.mocked(fetch).mock.calls.find(
-    ([, request]) => request?.method === 'PATCH'
-  )!
+  const [, request] = jest
+    .mocked(fetch)
+    .mock.calls.find(([, request]) => request?.method === 'PATCH')!
   expect(request?.body).toBe(
     JSON.stringify({
       schema_version: 5,
@@ -928,7 +929,7 @@ it.each(['incompatible', 'unavailable'] as const)(
       jest.mocked(fetch).mockResolvedValueOnce(
         catalogStatus === 'incompatible'
           ? Response.json({
-              ...systemsExamples.catalog,
+              ...hvacCatalog,
               capability_version: 'incompatible-fixture',
             })
           : errorResponse(503, 'personal_state_unavailable')

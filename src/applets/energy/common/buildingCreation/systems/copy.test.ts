@@ -2,15 +2,15 @@
 import { webcrypto } from 'node:crypto'
 import { projectSystemsCopy, copyReplacesAnswers } from './copy'
 import { SYSTEMS_PATH, HVAC_CAPABILITY } from '../../savedBuildings/hvac'
-import { SavedBuildingV3Schema } from '../../savedBuildings/schema'
-import examples from '../../savedBuildings/__fixtures__/personal-v3.json'
+import { SavedBuildingV5Schema } from '../../savedBuildings/schema'
+import examples from '../../savedBuildings/__fixtures__/personal-v5.json'
 import type { DraftEntry } from '../controller'
 Object.defineProperty(globalThis, 'crypto', {
   value: webcrypto,
   configurable: true,
 })
 const source = () =>
-  SavedBuildingV3Schema.parse(structuredClone(examples.owner_read))
+  SavedBuildingV5Schema.parse(structuredClone(examples.owner_read))
 const destination = (values: DraftEntry['values'] = {}): DraftEntry => ({
   buildingKey: 'destination',
   canonical: null,
@@ -31,6 +31,7 @@ test('only the six personal paths enter intent; fresh UUIDs and primary preserve
     floor_area: 0,
     heating_method: null,
     ventilation_type_id: '0',
+    ventilation_description: 'Manually recorded ventilation',
     address_fin: 'Never import',
     total_area: 999,
   })
@@ -109,7 +110,7 @@ test.each([
     overrides: {},
     scenario_inputs: systems === undefined ? {} : { systems },
   })
-  const document = SavedBuildingV3Schema.parse(raw)
+  const document = SavedBuildingV5Schema.parse(raw)
   const set = projectSystemsCopy({ document, destination: destination() })
   expect(Object.hasOwn(set, SYSTEMS_PATH)).toBe(eligible)
   if (eligible) expect(set[SYSTEMS_PATH]).toEqual(systems)

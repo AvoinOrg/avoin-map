@@ -11,11 +11,12 @@ Object.defineProperty(globalThis, 'crypto', {
 })
 import { CreationController, dirtyPaths, sectionStatus } from '../controller'
 import { SavedBuildingsScope } from '../../savedBuildings/lifecycle'
-import examples from '../../savedBuildings/__fixtures__/personal-v3.json'
+import examples from '../../savedBuildings/__fixtures__/personal-v5.json'
+import hvacCatalog from '../../savedBuildings/__fixtures__/hvac-catalog.json'
 import { SYSTEMS_PATH, type Systems } from '../../savedBuildings/hvac'
 import { SYSTEMS_PATHS, invalidSystemsControls, validateSystems } from './model'
 import { projectSystemsCopy } from './copy'
-import { SavedBuildingV3Schema } from '../../savedBuildings/schema'
+import { SavedBuildingV5Schema } from '../../savedBuildings/schema'
 import { shareControl } from './controls'
 import { getAuthAccessTokenForSession } from '#/common/auth/client'
 import { SystemsCopySession } from './copySession'
@@ -28,15 +29,6 @@ jest.mock('#/common/auth/client', () => ({
   })),
 }))
 let stored = structuredClone(examples.owner_read)
-// Keep this existing transport regression suite pinned to its frozen v3 service.
-// Production v5 selection/catalog independence is covered by representation/utilities tests.
-jest.mock('../../savedBuildings/representation', () => {
-  const actual = jest.requireActual('../../savedBuildings/representation')
-  return {
-    ...actual,
-    PERSONAL_SCHEMA_VERSION: 3,
-  }
-})
 const scopes: SavedBuildingsScope[] = []
 const response = () =>
   ownerReply(JSON.stringify(stored), {
@@ -44,7 +36,7 @@ const response = () =>
   })
 const native = async (input: RequestInfo | URL) =>
   String(input).endsWith('/building-hvac-choices')
-    ? ownerReply(JSON.stringify(examples.catalog))
+    ? ownerReply(JSON.stringify(hvacCatalog))
     : response()
 const setup = async () => {
   const scope = new SavedBuildingsScope({
@@ -168,7 +160,7 @@ test.each(['numeric', 'unknown', 'reset'])(
       jest.mocked(fetch).mockResolvedValueOnce(
         ownerReply(
           JSON.stringify({
-            ...examples.catalog,
+            ...hvacCatalog,
             capability_version: 'incompatible-fixture',
           })
         )
@@ -269,7 +261,7 @@ test('atomic PATCH preserves newer nested buffers and sibling edits after accept
   deliver(response())
   await pending
   expect(body).toEqual({
-    schema_version: 3,
+    schema_version: 5,
     set: { scenario_inputs: { systems: updated } },
     unset: [],
   })
@@ -429,7 +421,7 @@ test('retained historical destination choices remain valid; copied heating UUIDs
     })
   ).toEqual([])
   const copied = projectSystemsCopy({
-    document: SavedBuildingV3Schema.parse(stored),
+    document: SavedBuildingV5Schema.parse(stored),
     destination: entry,
   })
   controller.editSection({ key, section: 'systems', intent: { set: copied } })

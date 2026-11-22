@@ -47,7 +47,7 @@ test('whole-key encoding preserves slash, reserved characters, Unicode, leading 
     expect(buildingUrl({ origin: 'http://local.test', buildingKey: key })).toBe(
       'http://local.test/energy-data/user/buildings/' +
         encodeURIComponent(key) +
-        '?personal_schema_version=2'
+        '?personal_schema_version=5'
     )
   for (const key of ['.', '..'])
     expect(

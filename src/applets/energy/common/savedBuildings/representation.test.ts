@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { PersonalRepresentation } from './representation'
 import { SavedBuildingsScope } from './lifecycle'
-import examples from './__fixtures__/personal-v3.json'
+import hvacCatalog from './__fixtures__/hvac-catalog.json'
 const scope = () =>
   new SavedBuildingsScope({
     identity: 'synthetic',
@@ -14,7 +14,7 @@ it.each([404, 503, 200])(
   async (status) => {
     global.fetch = jest.fn(
       async () =>
-        new Response(status === 200 ? JSON.stringify(examples.catalog) : '{}', {
+        new Response(status === 200 ? JSON.stringify(hvacCatalog) : '{}', {
           status,
         })
     )
@@ -41,7 +41,7 @@ it('fences pending catalog responses on session destruction', async () => {
     policy = new PersonalRepresentation(owner, 'http://api.test')
   const pending = policy.loadCatalog()
   owner.clear()
-  deliver(new Response(JSON.stringify(examples.catalog)))
+  deliver(new Response(JSON.stringify(hvacCatalog)))
   await expect(pending).rejects.toThrow()
   expect(policy.catalog).toBeNull()
 })

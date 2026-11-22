@@ -74,7 +74,7 @@ accepted persisted baseline labels unchanged personal answers saved after reopen
 controller lifetime; it is never reconstructed from backend input status.
 Property completeness follows `property-required-inputs-2026-10-29`: purpose,
 construction year, systems-owned floor_area and heating_method. Optional personal
-class/year/residents/counts/charge/name never enter the denominator. Persisted v2
+class/year/residents/counts/charge/name never enter the denominator. Persisted v5
 input_status is current evidence, not durable section-save history. Unsaved
 required edits use one pure projection with separate missing/unavailable lists;
 unavailable takes precedence, source prefill counts, and area zero is present.
@@ -155,9 +155,8 @@ Private reads select `personal_schema_version=5` and writes use `schema_version:
 independently of HVAC catalog availability. Catalog failures affect HVAC choices,
 never the selected private representation. Unsupported responses fail closed;
 there is no lower-version write fallback. Cache identities and mutation refresh
-include the version. Canonical/base remains v1, and legacy DTO parsers remain
-intact. Historical stored documents are promoted only by an explicit conditional
-v5 mutation; viewing and selection never write saved state.
+include the version. The canonical public record has its own v1 schema. Both the private response
+and the stored document must be v5. Viewing and selection never write saved state.
 Purpose discovery validates the adopted seven-code catalog pin, uses actual
 localized labels and no-store, and has an explicit retryable unavailable state.
 Catalog outage does not block unrelated sparse writes or reset.
@@ -169,29 +168,9 @@ cookies, bounds bodies/responses, rejects redirects, preserves statuses/ETag/
 Bearer challenges and no-cache(public)/no-store(private), and logs no bodies.
 No environment flag enables synthetic production identity or a debug write route.
 
-Targeted model, client, selection, page and real HTTP bridge tests are colocated.
-`integration.test.ts` is an explicit doctor-managed local proof using a private
-`.dev/energy-creation-runtime.json` fixture manifest. Both integration suites require an explicit `--runTestsByPath` invocation and are
-skipped by ordinary Jest discovery. They must run separately;
-synthetic sessions/introspection/canonical fixtures are not real Zitadel or live
-source/owner/deployed durability acceptance. Ordinary-user deployed cases stay
-with F107.3.2/F107.9. No extra product save control exists for adapter testing.
-
-Both named probes require a doctor-verified disposable reviewed-v2 runtime and
-pin their controller representation to v2 inside the test module. Canonical
-reads stay v1; personal reads/writes and conditional DELETE cleanup explicitly
-select v2. Independent PUT/PATCH bodies include `schema_version: 2`.
-Cleanup is limited to the manifest's synthetic owners/keys (plus the designated
-`delayed-building` uncertainty fixture), asserts DELETE 204 and a fresh GET 404,
-and runs on completion/failure so both checks can be repeated. The test-only raw
-Node cleanup helper preserves dot-key paths without adding DELETE to the
-production bridge. Never point these mutation-bearing tests at ordinary sandbox
-state or the real-auth candidate database.
-
-```sh
-yarn test --runInBand --runTestsByPath src/applets/energy/common/buildingCreation/integration.test.ts
-yarn test --runInBand --runTestsByPath src/applets/energy/common/buildingCreation/uncertainty.integration.test.ts
-```
+The controller and HTTP bridge tests run under ordinary Jest discovery.
+Run the [v5 acceptance checks](../../../../../docs/energy-utilities-acceptance.md)
+for saves, reopening, ownership and session expiry against the development API.
 
 ## Structured personal HVAC
 

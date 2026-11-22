@@ -56,24 +56,10 @@ export const historicalSavedBuilding = () => {
   }
   value.effective.scenario_inputs = { resident_count: null }
   value.scenario_inputs = { resident_count: null }
-  return parseSavedBuilding({ value, buildingKey: value.building_key })
-}
-
-// Representation-only test upgrade; genuine v1 fixtures above remain unchanged.
-export const personalV2SavedBuilding = () => {
-  const value = sourceBackedSavedBuilding()
-  return {
-    ...value,
-    schema_version: 2 as const,
-    document_schema_version: 2 as const,
-    input_status: {
-      property: {
-        policy_version: 'property-required-inputs-2026-10-29' as const,
-        saveable: true as const,
-        completeness: 'incomplete' as const,
-        missing_paths: ['details.heating_method' as const],
-        unavailable_paths: [],
-      },
-    },
+  value.field_provenance['scenario_inputs.resident_count'] = {
+    origin: 'user',
+    is_override: true,
+    status: 'user_unknown',
   }
+  return parseSavedBuilding({ value, buildingKey: value.building_key })
 }

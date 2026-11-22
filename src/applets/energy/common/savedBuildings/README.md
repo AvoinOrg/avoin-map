@@ -78,9 +78,8 @@ with bounded response size/time and no redirect following. Optional server-only
 `ENERGY_BUILDING_API_ORIGIN` supplies a server-reachable origin; otherwise it uses
 the public origin. Keep both origins aligned to the same backend.
 
-The backend contract authority is `d0b3451b6c47cb34578411b754a1274af4cf0471` in
-avoin-energy-map-service, `src/api/building-contract-v1.schema.json` and the owner,
-building, auth and share handoffs. `schema.ts` contains the reachable read DTOs;
+The backend's current saved-building contract is in
+`avoin-energy-map-service/src/api/personal-utilities-v5.schema.json`. `schema.ts` contains the reachable read DTOs;
 validation applies no defaults/coercion and preserves sparse personal presence.
 Deprecated saved codes and finite source quantities outside new-input bounds
 remain readable. Cross-key envelopes and contradictory personal-null provenance

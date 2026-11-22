@@ -47,10 +47,7 @@ export const projectSystemsCopy = ({
         [path]: document.overrides[leaf as keyof typeof document.overrides],
       })
   }
-  if (
-    (document.schema_version === 3 || document.schema_version === 5) &&
-    Object.hasOwn(document.scenario_inputs, 'systems')
-  ) {
+  if (Object.hasOwn(document.scenario_inputs, 'systems')) {
     const systems = SystemsSchema.nullable().parse(
       document.scenario_inputs.systems
     )
@@ -61,11 +58,9 @@ export const projectSystemsCopy = ({
           ...(destination.values[SYSTEMS_PATH]?.heating?.sources ?? []).map(
             (source) => source.source_id
           ),
-          ...(destination.baseline?.document.schema_version === 3 ||
-          destination.baseline?.document.schema_version === 5
-            ? (destination.baseline.document.scenario_inputs.systems?.heating
-                ?.sources ?? [])
-            : []
+          ...(
+            destination.baseline?.document.scenario_inputs.systems?.heating
+              ?.sources ?? []
           ).map((source) => source.source_id),
         ])
         const remap = new Map<string, string>()

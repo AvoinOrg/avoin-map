@@ -16,10 +16,11 @@ import {
 import { SYSTEMS_PATH } from 'applets/energy/common/savedBuildings/hvac'
 import { SavedBuildingsScope } from 'applets/energy/common/savedBuildings/lifecycle'
 import { HvacCatalogSchema } from 'applets/energy/common/savedBuildings/hvacCatalog'
-import { SavedBuildingV3Schema } from 'applets/energy/common/savedBuildings/schema'
+import { SavedBuildingV5Schema } from 'applets/energy/common/savedBuildings/schema'
 import { projectSystemsCopy } from 'applets/energy/common/buildingCreation/systems/copy'
-import { personalV2SavedBuilding } from 'applets/energy/common/savedBuildings/__fixtures__/documents'
-import examples from 'applets/energy/common/savedBuildings/__fixtures__/personal-v3.json'
+import { sourceBackedSavedBuilding } from 'applets/energy/common/savedBuildings/__fixtures__/documents'
+import examples from 'applets/energy/common/savedBuildings/__fixtures__/personal-v5.json'
+import hvacCatalog from 'applets/energy/common/savedBuildings/__fixtures__/hvac-catalog.json'
 import en from '@i18n/energiakartta/en.json'
 import { SystemsForm } from './SystemsForm'
 let mockController: CreationController
@@ -107,12 +108,10 @@ const setup = async () => {
       validateSystems({ values, entry, catalog: mockController.hvacCatalog }),
     render: SystemsForm,
   })
-  mockController.confirm(personalV2SavedBuilding().base!)
-  mockKey = personalV2SavedBuilding().building_key
+  mockController.confirm(sourceBackedSavedBuilding().base!)
+  mockKey = sourceBackedSavedBuilding().building_key
   await mockController.loadBaseline(mockKey)
-  mockController.representation.catalog = HvacCatalogSchema.parse(
-    examples.catalog
-  )
+  mockController.representation.catalog = HvacCatalogSchema.parse(hvacCatalog)
   mockController.representation.status = 'available'
   const tolgee = Tolgee()
     .use(FormatIcu())
@@ -316,7 +315,7 @@ test('UUID-addressed backend source errors describe the corresponding source sel
 
 test('copied historical choices have field errors and invalid status until corrected', async () => {
   const { scope, form } = await setup()
-  const source = SavedBuildingV3Schema.parse(examples.owner_read)
+  const source = SavedBuildingV5Schema.parse(examples.owner_read)
   source.scenario_inputs.systems = {
     defaults_version: 'hvac-inputs-2026-10-31.1',
     heating: {

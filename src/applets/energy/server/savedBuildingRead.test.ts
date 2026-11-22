@@ -43,7 +43,9 @@ it.each(['.', '..'])(
       expect(result.headers.get('ETag')).toBe('"quoted-tag"')
       expect(result.headers.get('Cache-Control')).toBe('no-store')
       expect(received).toBe(
-        '/energy-data/user/buildings/' + encodeURIComponent(key)
+        '/energy-data/user/buildings/' +
+          encodeURIComponent(key) +
+          '?personal_schema_version=5'
       )
       expect(cookie).toBeUndefined()
       expect(authorization).toBe('Bearer opaque-token')
@@ -81,7 +83,7 @@ it('accepts no other keys, query options, mutations or cookie-only authorization
 it.each(['PUT', 'PATCH'])(
   'forwards conditional %s, UTF-8 bodies and exact upstream status/ETag without cookies',
   async (method) => {
-    const body = JSON.stringify({ schema_version: 1, display_name: 'åäö' })
+    const body = JSON.stringify({ schema_version: 5, display_name: 'åäö' })
     const tag = '"ub1:00000000-0000-0000-0000-000000000001:2"'
     let observed: {
       path?: string
@@ -132,7 +134,7 @@ it.each(['PUT', 'PATCH'])(
       expect(result.headers.get('etag')).toBe(tag)
       expect(result.headers.get('cache-control')).toBe('no-store')
       expect(observed).toMatchObject({
-        path: '/energy-data/user/buildings/..',
+        path: '/energy-data/user/buildings/..?personal_schema_version=5',
         method,
         body,
       })
@@ -235,7 +237,7 @@ it('marks bridge transport failure after write dispatch as uncertain rather than
     await new Promise<void>((done) => server.close(() => done()))
   }
 })
-it.each([2, 3, 5])(
+it.each([5])(
   'forwards selected personal v%s without widening canonical queries',
   async (version) => {
     let observed = ''

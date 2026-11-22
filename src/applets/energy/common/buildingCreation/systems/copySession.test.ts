@@ -8,7 +8,7 @@ import { SYSTEMS_PATH } from '../../savedBuildings/hvac'
 import { parseSavedBuilding } from '../../savedBuildings/contract'
 import { SavedBuildingError } from '../../savedBuildings/errors'
 import { fetchSavedBuilding } from '../../savedBuildings/client'
-import examples from '../../savedBuildings/__fixtures__/personal-v3.json'
+import examples from '../../savedBuildings/__fixtures__/personal-v5.json'
 import type { SavedBuildingSummary } from '../../savedBuildings/schema'
 Object.defineProperty(globalThis, 'crypto', {
   value: webcrypto,

@@ -1,4 +1,3 @@
-// These suites intentionally exercise the frozen older-service representation.
 jest.mock('applets/energy/common/savedBuildings/hvacCatalog', () => ({
   ...jest.requireActual('applets/energy/common/savedBuildings/hvacCatalog'),
   fetchHvacCatalog: jest.fn(async () => null),
@@ -25,7 +24,7 @@ import {
   useSavedBuildings,
 } from 'applets/energy/common/savedBuildings/SavedBuildingsProvider'
 import EnergySavedBuildingPage from 'applets/energy/pages/EnergySavedBuildingPage'
-import { personalV2SavedBuilding } from 'applets/energy/common/savedBuildings/__fixtures__/documents'
+import { sourceBackedSavedBuilding } from 'applets/energy/common/savedBuildings/__fixtures__/documents'
 import type { CanonicalBuildingV1 } from 'applets/energy/common/savedBuildings/schema'
 import type { EnergymapSelectedBuilding } from 'applets/energy/common/types'
 import {
@@ -82,7 +81,7 @@ const accepted = ({
   revision = 1,
   buildingKey = 'opaque/Ä',
 } = {}) => {
-  const document = personalV2SavedBuilding()
+  const document = sourceBackedSavedBuilding()
   document.building_key = buildingKey
   document.last_known_summary.building_key = buildingKey
   document.display_name = null

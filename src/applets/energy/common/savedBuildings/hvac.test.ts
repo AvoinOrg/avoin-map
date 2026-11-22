@@ -1,13 +1,14 @@
 /** @jest-environment node */
-import examples from './__fixtures__/personal-v3.json'
+import examples from './__fixtures__/personal-v5.json'
+import hvacCatalog from './__fixtures__/hvac-catalog.json'
 import { parseSavedBuilding, parseSavedBuildingPage } from './contract'
 import { HvacCatalogSchema } from './hvacCatalog'
 import { SystemsSchema } from './hvac'
-import { SavedBuildingV3Schema } from './schema'
+import { SavedBuildingV5Schema } from './schema'
 
 const clone = () => structuredClone(examples.owner_read)
-test('reviewed v3 owner/list/catalog artifacts use the closed contract', () => {
-  expect(SavedBuildingV3Schema.safeParse(examples.owner_read).success).toBe(
+test('reviewed v5 owner/list/catalog artifacts use the closed contract', () => {
+  expect(SavedBuildingV5Schema.safeParse(examples.owner_read).success).toBe(
     true
   )
   expect(
@@ -15,24 +16,9 @@ test('reviewed v3 owner/list/catalog artifacts use the closed contract', () => {
       value: examples.owner_read,
       buildingKey: examples.owner_read.building_key,
     }).schema_version
-  ).toBe(3)
-  expect(parseSavedBuildingPage(examples.owner_page).schema_version).toBe(3)
-  expect(
-    HvacCatalogSchema.parse(examples.catalog).personal_schema_version
-  ).toBe(3)
-})
-test.each(
-  Object.entries(examples).filter(
-    ([name]) =>
-      !['owner_read', 'shared_read', 'owner_page', 'catalog'].includes(name)
-  )
-)('reviewed write example %s retains sparse S', (_name, sample) => {
-  const body = sample as {
-    scenario_inputs?: { systems?: unknown }
-    set?: { scenario_inputs?: { systems?: unknown } }
-  }
-  const input = (body.scenario_inputs ?? body.set?.scenario_inputs)?.systems
-  if (input != null) expect(SystemsSchema.safeParse(input).success).toBe(true)
+  ).toBe(5)
+  expect(parseSavedBuildingPage(examples.summary_page).schema_version).toBe(5)
+  expect(HvacCatalogSchema.parse(hvacCatalog).personal_schema_version).toBe(3)
 })
 test('rejects unknown versions, fields, identity/provenance corruption and coefficient injection', () => {
   const bad = clone()
@@ -65,7 +51,7 @@ test('rejects unknown versions, fields, identity/provenance corruption and coeff
     ).toThrow()
   expect(
     HvacCatalogSchema.safeParse({
-      ...examples.catalog,
+      ...hvacCatalog,
       catalog_version: 'sha256:unknown',
     }).success
   ).toBe(false)
@@ -87,8 +73,7 @@ test('historical/unavailable choice provenance retains known source shares', () 
   }
 })
 
-test('all 16 reviewed fixtures are accounted for; shared read carries the same personal systems', () => {
-  expect(Object.keys(examples)).toHaveLength(16)
+test('shared read carries the same personal systems', () => {
   expect(examples.shared_read.scenario_inputs.systems).toEqual(
     examples.owner_read.scenario_inputs.systems
   )

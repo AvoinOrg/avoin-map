@@ -41,14 +41,7 @@ export const propertyCompletion = (
   const requiredOverrides = PROPERTY_REQUIRED_PATHS.map(
     (path) => path.replace('details.', 'overrides.') as WritablePath
   )
-  if (
-    entry.baseline &&
-    entry.baseline.document.schema_version !== 1 &&
-    (entry.baseline.document.schema_version === 3 ||
-      entry.baseline.document.schema_version === 5 ||
-      catalog) &&
-    !dirtyPaths(entry, requiredOverrides).length
-  )
+  if (entry.baseline && !dirtyPaths(entry, requiredOverrides).length)
     return entry.baseline.document.input_status.property
   const preview = createPreview(entry)
   const missing_paths: string[] = [],

@@ -313,14 +313,10 @@ const SavedBuildingDetailView = ({ document }: { document: SavedBuilding }) => {
       </Section>
       <Section title="assumptions">
         <BuildingDetailRows rows={[view.resident, ...view.personal]} />
-        {document.schema_version === 5 && (
-          <SavedUtilitiesInputs
-            utilities={document.scenario_inputs.utilities}
-          />
-        )}
-        {(document.schema_version === 3 || document.schema_version === 5) && (
-          <SavedSystemsInputs document={document} />
-        )}
+
+        <SavedUtilitiesInputs utilities={document.scenario_inputs.utilities} />
+
+        <SavedSystemsInputs document={document} />
         <Box component="p">
           <Copy name={`resident.${view.resident.presence}`} />
         </Box>

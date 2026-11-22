@@ -13,12 +13,24 @@ it('parses reviewed backend owner/list v5 with HVAC and renovations intact', () 
   expect(parseSavedBuildingPage(examples.summary_page)).toEqual(
     examples.summary_page
   )
-  for (const version of [1, 2, 3, 4, 5]) {
-    const value = { ...examples.owner_read, document_schema_version: version }
-    expect(
-      parseSavedBuilding({ value, buildingKey: value.building_key })
-        .schema_version
-    ).toBe(5)
+  for (const version of [1, 2, 3, 4, 6]) {
+    for (const field of ['schema_version', 'document_schema_version']) {
+      const value = { ...examples.owner_read, [field]: version }
+      expect(() =>
+        parseSavedBuilding({ value, buildingKey: value.building_key })
+      ).toThrow()
+      const page = {
+        ...examples.summary_page,
+        items: [{ ...examples.summary_page.items[0], [field]: version }],
+      }
+      expect(() => parseSavedBuildingPage(page)).toThrow()
+    }
+    expect(() =>
+      parseSavedBuildingPage({
+        ...examples.summary_page,
+        schema_version: version,
+      })
+    ).toThrow()
   }
 })
 it.each([

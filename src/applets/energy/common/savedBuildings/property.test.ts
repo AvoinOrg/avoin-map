@@ -1,42 +1,10 @@
 /** @jest-environment node */
 import { createSavedBuildingPresentation } from './presentation'
-import examples from './__fixtures__/personal-v2.json'
-import { parseSavedBuilding, parseSavedBuildingPage } from './contract'
+import examples from './__fixtures__/property-inputs.json'
+import { parseSavedBuilding } from './contract'
 import { sourceBackedSavedBuilding } from './__fixtures__/documents'
-const fixture = () => JSON.parse(JSON.stringify(examples.owner_detail_v2))
-test('reviewed v2 detail/page and v1 remain distinct closed representations', () => {
-  expect(
-    parseSavedBuilding({
-      value: fixture(),
-      buildingKey: fixture().building_key,
-    })
-  ).toMatchObject({ schema_version: 2, document_schema_version: 2 })
-  // Published example has available + null current_summary: fail closed, then
-  // exercise the documented valid summary shape with a deterministic test value.
-  expect(() => parseSavedBuildingPage(examples.owner_page_v2)).toThrow()
-  const page = JSON.parse(JSON.stringify(examples.owner_page_v2))
-  page.items[0].current_summary = {
-    schema_version: 1,
-    building_key: page.items[0].building_key,
-    source_availability: {},
-  }
-  expect(parseSavedBuildingPage(page).schema_version).toBe(2)
-  expect(sourceBackedSavedBuilding().schema_version).toBe(1)
-  const value = fixture()
-  value.document_schema_version = 1
-  expect(
-    parseSavedBuilding({ value, buildingKey: value.building_key })
-      .schema_version
-  ).toBe(2)
-  for (const field of ['schema_version', 'document_schema_version']) {
-    const wrong = fixture()
-    wrong[field] = 3
-    expect(() =>
-      parseSavedBuilding({ value: wrong, buildingKey: wrong.building_key })
-    ).toThrow()
-  }
-})
-test('v2 rejects atomic members, provenance/effective mismatch and future input-status policy', () => {
+const fixture = () => JSON.parse(JSON.stringify(examples))
+test('v5 rejects atomic members, provenance/effective mismatch and future input-status policy', () => {
   const value = fixture()
   value.scenario_inputs.personal_energy_class.extra = true
   expect(() =>
@@ -69,7 +37,7 @@ test('typed saved presentation formats atomic class/year and zero cents without 
     ).value
   ).toContain('2018')
 })
-test('v2 reads select the representation explicitly, retain no-store and refuse a lossy v1 response', async () => {
+test('v5 reads select the representation explicitly, retain no-store and refuse a lossy v1 response', async () => {
   const { fetchSavedBuilding } = await import('./client')
   const value = fixture()
   const fetch = jest.fn(
@@ -84,7 +52,7 @@ test('v2 reads select the representation explicitly, retain no-store and refuse 
   const options = {
     origin: 'http://energy.test',
     buildingKey: value.building_key,
-    personalSchemaVersion: 2 as const,
+    personalSchemaVersion: 5 as const,
     signal: new AbortController().signal,
     getAccessToken: async () => ({
       ok: true as const,
@@ -98,7 +66,7 @@ test('v2 reads select the representation explicitly, retain no-store and refuse 
   expect(fetch.mock.calls[0][0]).toBe(
     'http://energy.test/energy-data/user/buildings/' +
       encodeURIComponent(value.building_key) +
-      '?personal_schema_version=2'
+      '?personal_schema_version=5'
   )
   expect(fetch.mock.calls[0][1]).toMatchObject({
     cache: 'no-store',
@@ -106,15 +74,18 @@ test('v2 reads select the representation explicitly, retain no-store and refuse 
     referrerPolicy: 'no-referrer',
   })
   fetch.mockResolvedValueOnce(
-    new Response(JSON.stringify(sourceBackedSavedBuilding()), {
-      headers: { 'Cache-Control': 'no-store', etag: '"v1"' },
-    })
+    new Response(
+      JSON.stringify({ ...sourceBackedSavedBuilding(), schema_version: 1 }),
+      {
+        headers: { 'Cache-Control': 'no-store', etag: '"v1"' },
+      }
+    )
   )
   await expect(fetchSavedBuilding(options)).rejects.toMatchObject({
     kind: 'contract',
   })
 })
-test('v2 private labels count Unicode code points, and owner reads reject mismatched strong ETags', async () => {
+test('v5 private labels count Unicode code points, and owner reads reject mismatched strong ETags', async () => {
   const value = fixture()
   value.display_name = '🏠'.repeat(120)
   expect(
@@ -130,7 +101,7 @@ test('v2 private labels count Unicode code points, and owner reads reject mismat
     fetchSavedBuilding({
       origin: 'http://energy.test',
       buildingKey: valid.building_key,
-      personalSchemaVersion: 2,
+      personalSchemaVersion: 5,
       signal: new AbortController().signal,
       assertCurrent: () => {},
       getAccessToken: async () => ({

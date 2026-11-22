@@ -1,6 +1,6 @@
 {
   "owner_saved": {
-    "schema_version": 1,
+    "schema_version": 5,
     "building_key": "000-fixture-opaque-key",
     "base_status": "available",
     "base_unavailable_reason": null,
@@ -582,6 +582,545 @@
         "is_override": true,
         "dependencies": [],
         "source_language": null
+      },
+      "display_name": {
+        "status": "available",
+        "reason": null,
+        "origin": "user",
+        "source": "display_name",
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": true,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.annual_maintenance_charge_eur_cents": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.apartment_four_plus_room_count": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.apartment_studio_count": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.apartment_three_room_count": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.apartment_two_room_count": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.personal_energy_class": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.personal_energy_class_date": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.systems": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.systems.cooling": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.systems.equipment": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.systems.equipment.energy_storage_ready": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.systems.equipment.geothermal_installed": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.systems.equipment.solar_panels_installed": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.systems.heated_quantities": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.systems.heated_quantities.residential_area_m2": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.systems.heated_quantities.residential_volume_m3": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.systems.heated_quantities.total_area_m2": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.systems.heated_quantities.total_volume_m3": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.systems.heating": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.systems.heating.primary_source_id": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.systems.heating.sources": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.systems.ventilation": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.renovations": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.renovations.drainage": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.renovations.drainage.completed": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.renovations.energy_smart_solutions": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.renovations.energy_smart_solutions.completed": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.renovations.energy_storage": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.renovations.energy_storage.completed": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.renovations.facade": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.renovations.facade.completed": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.renovations.plumbing": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.renovations.plumbing.completed": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.renovations.roof": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.renovations.roof.completed": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.renovations.top_floor_insulation": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.renovations.top_floor_insulation.added_insulation_thickness_mm": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.renovations.top_floor_insulation.completed": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.renovations.top_floor_insulation.execution_year": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.renovations.windows": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.renovations.windows.completed": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.utilities": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.utilities.electricity": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.utilities.electricity.calendar_year": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.utilities.electricity.grid_import_kwh": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.utilities.water": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.utilities.water.calendar_year": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
+      },
+      "scenario_inputs.utilities.water.supplied_volume_m3": {
+        "status": "missing",
+        "reason": "no_personal_default",
+        "origin": "unavailable",
+        "source": null,
+        "source_observed_at": null,
+        "upstream_modified_at": null,
+        "is_override": false,
+        "dependencies": [],
+        "source_language": null
       }
     },
     "source_availability": {
@@ -664,6 +1203,202 @@
       "scenario_inputs.resident_count": {
         "status": "available",
         "reason": null
+      },
+      "display_name": {
+        "status": "available",
+        "reason": null
+      },
+      "scenario_inputs.annual_maintenance_charge_eur_cents": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.apartment_four_plus_room_count": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.apartment_studio_count": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.apartment_three_room_count": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.apartment_two_room_count": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.personal_energy_class": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.personal_energy_class_date": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.systems": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.systems.cooling": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.systems.equipment": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.systems.equipment.energy_storage_ready": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.systems.equipment.geothermal_installed": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.systems.equipment.solar_panels_installed": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.systems.heated_quantities": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.systems.heated_quantities.residential_area_m2": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.systems.heated_quantities.residential_volume_m3": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.systems.heated_quantities.total_area_m2": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.systems.heated_quantities.total_volume_m3": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.systems.heating": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.systems.heating.primary_source_id": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.systems.heating.sources": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.systems.ventilation": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.renovations": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.renovations.drainage": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.renovations.drainage.completed": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.renovations.energy_smart_solutions": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.renovations.energy_smart_solutions.completed": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.renovations.energy_storage": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.renovations.energy_storage.completed": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.renovations.facade": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.renovations.facade.completed": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.renovations.plumbing": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.renovations.plumbing.completed": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.renovations.roof": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.renovations.roof.completed": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.renovations.top_floor_insulation": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.renovations.top_floor_insulation.added_insulation_thickness_mm": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.renovations.top_floor_insulation.completed": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.renovations.top_floor_insulation.execution_year": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.renovations.windows": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.renovations.windows.completed": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.utilities": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.utilities.electricity": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.utilities.electricity.calendar_year": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.utilities.electricity.grid_import_kwh": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.utilities.water": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.utilities.water.calendar_year": {
+        "status": "missing",
+        "reason": "no_personal_default"
+      },
+      "scenario_inputs.utilities.water.supplied_volume_m3": {
+        "status": "missing",
+        "reason": "no_personal_default"
       }
     },
     "source_observed_at": null,
@@ -704,6 +1439,45 @@
       },
       "captured_at": "2026-10-23T12:00:00Z"
     },
+    "document_schema_version": 5,
+    "input_status": {
+      "property": {
+        "policy_version": "property-required-inputs-2026-10-29",
+        "saveable": true,
+        "completeness": "incomplete",
+        "missing_paths": [
+          "details.main_purpose",
+          "details.construction_year",
+          "details.heating_method"
+        ],
+        "unavailable_paths": []
+      },
+      "systems": {
+        "policy_version": "property-required-inputs-2026-10-29",
+        "saveable": true,
+        "completeness": "incomplete",
+        "missing_paths": [
+          "details.heating_method"
+        ],
+        "unavailable_paths": []
+      }
+    },
+    "systems_defaults": {
+      "defaults_version": null,
+      "status": "not_requested",
+      "capability_version": "hvac-inputs-2026-10-31.1",
+      "coefficients": {
+        "status": "deferred",
+        "reason": "owner_deferred",
+        "editable": false,
+        "numeric_defaults": null,
+        "attribution_editable": false,
+        "reset_available": false,
+        "required_for_save": false,
+        "required_for_completion": false
+      }
+    },
+    "systems_source_provenance": [],
     "saved_id": "00000000-0000-0000-0000-000000000001",
     "display_name": "Shared example home",
     "revision": 2,
@@ -712,10 +1486,11 @@
     "share_enabled": true
   },
   "owner_list": {
-    "schema_version": 1,
+    "schema_version": 5,
     "items": [
       {
-        "schema_version": 1,
+        "schema_version": 5,
+        "document_schema_version": 5,
         "saved_id": "00000000-0000-0000-0000-000000000001",
         "building_key": "000-fixture-opaque-key",
         "display_name": "Shared example home",

@@ -1,19 +1,7 @@
-// These suites intentionally exercise the frozen older-service representation.
 jest.mock('applets/energy/common/savedBuildings/hvacCatalog', () => ({
   ...jest.requireActual('applets/energy/common/savedBuildings/hvacCatalog'),
   fetchHvacCatalog: jest.fn(async () => null),
 }))
-// Preserve the v2 request/response contract of these historical regressions.
-// Production v5 selection is covered by representation/utilities tests.
-jest.mock('applets/energy/common/savedBuildings/representation', () => {
-  const actual = jest.requireActual(
-    'applets/energy/common/savedBuildings/representation'
-  )
-  return {
-    ...actual,
-    PERSONAL_SCHEMA_VERSION: 2,
-  }
-})
 import { installOwnerTestRuntime } from 'applets/energy/common/savedBuildings/__fixtures__/ownerRuntime'
 import { SavedBuildingError } from 'applets/energy/common/savedBuildings/errors'
 import { fetchSavedBuilding } from 'applets/energy/common/savedBuildings/client'
@@ -25,10 +13,7 @@ import { AppThemeProvider } from '#/common/style/theme'
 import en from '@i18n/energiakartta/en.json'
 import { CreationController } from 'applets/energy/common/buildingCreation/controller'
 import { SavedBuildingsScope } from 'applets/energy/common/savedBuildings/lifecycle'
-import {
-  personalV2SavedBuilding,
-  sourceBackedSavedBuilding,
-} from 'applets/energy/common/savedBuildings/__fixtures__/documents'
+import { sourceBackedSavedBuilding } from 'applets/energy/common/savedBuildings/__fixtures__/documents'
 import {
   PROPERTY_PATHS,
   propertyCompletion,
@@ -292,7 +277,7 @@ test('baseline service errors expose an in-form retry and retain personal edits 
 })
 
 test('clearing a name during initial loading stays visibly unsaved and the explicit save clears the stored name', async () => {
-  const document = personalV2SavedBuilding()
+  const document = sourceBackedSavedBuilding()
   document.display_name = 'Personal home'
   let finishRead!: (
     value: Awaited<ReturnType<typeof fetchSavedBuilding>>
@@ -347,7 +332,7 @@ test('clearing a name during initial loading stays visibly unsaved and the expli
   const request = jest.mocked(fetch).mock.calls[0][1]!
   expect(request.method).toBe('PATCH')
   expect(JSON.parse(request.body as string)).toEqual({
-    schema_version: 2,
+    schema_version: 5,
     display_name: null,
     set: {},
     unset: [],
@@ -362,7 +347,7 @@ test('clearing a name during initial loading stays visibly unsaved and the expli
 
 test('a semantically clean name buffer follows the refreshed baseline visibly and remains saved', async () => {
   const { scope, form } = await setup()
-  const document = personalV2SavedBuilding()
+  const document = sourceBackedSavedBuilding()
   document.display_name = 'Personal home'
   jest.mocked(fetchSavedBuilding).mockResolvedValue({
     document,

@@ -48,7 +48,7 @@ export const handleDotKeySavedBuildingRead = async ({
       : !expectedOrigin) ||
     search.getAll('expected_origin').length > 1 ||
     search.getAll('personal_schema_version').length > 1 ||
-    (version !== null && !['1', '2', '3', '5'].includes(version)) ||
+    (version !== null && version !== '5') ||
     (key !== '.' && key !== '..') ||
     search.getAll('building_key').length !== 1 ||
     search.getAll('kind').length > 1 ||
@@ -148,7 +148,7 @@ export const handleDotKeySavedBuildingRead = async ({
             '/energy-data/' +
             (canonical ? 'buildings/' : 'user/buildings/') +
             encodeURIComponent(key) +
-            (version ? '?personal_schema_version=' + version : ''),
+            (canonical ? '' : '?personal_schema_version=5'),
           headers: forwarded,
           signal: request.signal,
         },

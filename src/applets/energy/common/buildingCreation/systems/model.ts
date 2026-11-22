@@ -173,11 +173,7 @@ export const invalidSystemsControls = ({
 }): readonly SystemsControl[] => {
   const systems = values[SYSTEMS_PATH]
   if (!systems) return []
-  const old =
-    entry.baseline?.document.schema_version === 3 ||
-    entry.baseline?.document.schema_version === 5
-      ? entry.baseline.document.scenario_inputs.systems
-      : null
+  const old = entry.baseline?.document.scenario_inputs.systems
   const errors: SystemsControl[] = []
   for (const source of systems.heating?.sources ?? []) {
     const retained =
@@ -223,11 +219,7 @@ export const validateSystems = (
   invalidSystemsControls(input).length ? [SYSTEMS_PATH] : []
 export const systemsCompletion = (entry: DraftEntry) => {
   const required = ['overrides.floor_area', 'overrides.heating_method'] as const
-  if (
-    (entry.baseline?.document.schema_version === 3 ||
-      entry.baseline?.document.schema_version === 5) &&
-    !dirtyPaths(entry, required).length
-  )
+  if (entry.baseline && !dirtyPaths(entry, required).length)
     return entry.baseline.document.input_status.systems
   const preview = createPreview(entry),
     missing_paths: string[] = [],

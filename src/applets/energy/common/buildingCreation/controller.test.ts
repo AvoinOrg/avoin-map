@@ -26,7 +26,7 @@ import {
 } from './fields'
 import { SavedBuildingsScope } from '../savedBuildings/lifecycle'
 import {
-  personalV2SavedBuilding,
+  sourceBackedSavedBuilding,
   historicalSavedBuilding,
 } from '../savedBuildings/__fixtures__/documents'
 import { getAuthAccessTokenForSession } from '#/common/auth/client'
@@ -39,16 +39,7 @@ jest.mock('#/common/auth/client', () => ({
     subject: 'owner',
   })),
 }))
-// Keep this existing transport regression suite pinned to its frozen v2 service.
-// Production v5 selection/catalog independence is covered by representation/utilities tests.
-jest.mock('../savedBuildings/representation', () => {
-  const actual = jest.requireActual('../savedBuildings/representation')
-  return {
-    ...actual,
-    PERSONAL_SCHEMA_VERSION: 2,
-  }
-})
-const canonical = () => personalV2SavedBuilding().base!
+const canonical = () => sourceBackedSavedBuilding().base!
 const registration = (
   id: SectionRegistration['id'],
   paths: SectionRegistration['paths']
@@ -60,13 +51,16 @@ const registration = (
   render: () => null,
 })
 const documentFor = (values: PersonalValues = {}, revision = 1) => {
-  const document = personalV2SavedBuilding()
+  const document = sourceBackedSavedBuilding()
   document.revision = revision
   document.overrides = {}
   document.scenario_inputs = {}
   document.display_name = values.display_name ?? null
   document.effective.details = { ...document.base!.details }
-  document.field_provenance = { ...document.base!.field_provenance }
+  document.field_provenance = {
+    ...document.field_provenance,
+    ...document.base!.field_provenance,
+  }
   document.effective.scenario_inputs = {}
   for (const [path, value] of Object.entries(values)) {
     if (path.startsWith('overrides.')) {
@@ -262,7 +256,7 @@ test('initial section PUT excludes sibling dirty values; later PATCH/reset prese
   expect(request?.method).toBe('PUT')
   expect(request?.headers).toMatchObject({ 'If-None-Match': '*' })
   expect(JSON.parse(request!.body as string)).toEqual({
-    schema_version: 2,
+    schema_version: 5,
     overrides: { floor_area: 0 },
   })
   await expect(
@@ -631,7 +625,7 @@ test('recovery retains current zero/null/unset intent and post-dispatch edits, t
     'If-Match': `"ub1:${documentFor().saved_id}:3"`,
   })
   expect(JSON.parse(request!.body as string)).toEqual({
-    schema_version: 2,
+    schema_version: 5,
     display_name: null,
     set: { overrides: { floor_area: 0 } },
     unset: [],
@@ -895,7 +889,7 @@ test('a delayed cache refresh from an older accepted mutation cannot publish ove
   expect(
     scope.queryClient.getQueryData<{
       result: { document: { revision: number } }
-    }>(['energy-owner-detail', scope.identity, 'http://energy.test', key, 2])
+    }>(['energy-owner-detail', scope.identity, 'http://energy.test', key, 5])
       ?.result.document.revision
   ).toBe(2)
 })
@@ -966,9 +960,9 @@ test('current source loss retains accepted personal history without using histor
   const { controller, key } = await setup()
   const document = {
     ...historicalSavedBuilding(),
-    schema_version: 2,
-    document_schema_version: 2,
-    input_status: personalV2SavedBuilding().input_status,
+    schema_version: 5,
+    document_schema_version: 5,
+    input_status: sourceBackedSavedBuilding().input_status,
   }
   document.field_provenance['scenario_inputs.resident_count'] = {
     origin: 'user',
@@ -1244,7 +1238,7 @@ test('typing then clearing before the initial owner read preserves explicit null
     headers: { 'If-Match': `"ub1:${documentFor().saved_id}:1"` },
   })
   expect(JSON.parse(request.body as string)).toEqual({
-    schema_version: 2,
+    schema_version: 5,
     display_name: null,
     set: {},
     unset: [],
@@ -1323,13 +1317,13 @@ test('a clean raw buffer follows a refreshed owner baseline while invalid and di
   expect(
     JSON.parse(jest.mocked(fetch).mock.calls.at(-1)![1]!.body as string)
   ).toEqual({
-    schema_version: 2,
+    schema_version: 5,
     set: { scenario_inputs: { resident_count: 5 } },
     unset: [],
   })
   expect(controller.get(key)!.values['overrides.floor_area']).toBe(20)
 })
-test('explicit empty v2 save is permitted; saved partial is independent of completeness and cache representation', async () => {
+test('explicit empty v5 save is permitted; saved partial is independent of completeness and cache representation', async () => {
   const { controller, key, scope } = await setupProperty()
   expect(
     sectionStatus(controller.get(key)!, controller.registration('property'))
@@ -1340,7 +1334,7 @@ test('explicit empty v2 save is permitted; saved partial is independent of compl
     .mockResolvedValueOnce(accepted({}, 1, 200))
   await controller.saveSection({ key, section: 'property' })
   expect(jest.mocked(fetch).mock.calls.at(-1)![0]).toContain(
-    '?personal_schema_version=2'
+    '?personal_schema_version=5'
   )
   expect(
     JSON.parse(
@@ -1349,7 +1343,7 @@ test('explicit empty v2 save is permitted; saved partial is independent of compl
         .mock.calls.find(([, request]) => request?.method === 'PUT')![1]!
         .body as string
     )
-  ).toEqual({ schema_version: 2 })
+  ).toEqual({ schema_version: 5 })
   expect(
     sectionStatus(controller.get(key)!, controller.registration('property'))
   ).toMatchObject({ saved: true, complete: false, canSave: false })
@@ -1363,7 +1357,7 @@ test('explicit empty v2 save is permitted; saved partial is independent of compl
       scope.identity,
       'http://energy.test',
       key,
-      2,
+      5,
     ])
   ).toBeTruthy()
   expect(
@@ -1519,7 +1513,7 @@ test('historical future estimate/unknown purpose preserve unrelated PATCH; expli
     jest.mocked(fetch).mock.calls.at(-1)![1]!.body as string
   )
   expect(body).toEqual({
-    schema_version: 2,
+    schema_version: 5,
     set: {
       scenario_inputs: { apartment_studio_count: 0, resident_count: null },
     },
