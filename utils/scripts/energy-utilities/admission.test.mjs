@@ -498,6 +498,73 @@ test('withheld PATCH is recorded as settled before returning the failure to the 
   assert.deepEqual(calls, ['GET', 'PUT', 'PATCH', 'GET', 'DELETE', 'GET'])
 })
 
+test('an admitted PATCH response can be held and explicitly released', async (t) => {
+  const { guard, calls } = await fixture(t)
+  await guard.claim('primary')
+  await guard.direct({ method: 'PUT', body: creation })
+  const body = { schema_version: 5, set: { scenario_inputs: {} }, unset: [] }
+  guard.arm({ context, method: 'PATCH', body, mode: 'hold' })
+  const waiting = guard.browser(
+    context,
+    request(guard, {
+      method: 'PATCH',
+      headers: { Authorization: 'Bearer primary', 'If-Match': tag() },
+      postData: JSON.stringify(body),
+    })
+  )
+  while (!guard.responseHeld)
+    await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(guard.pending, true)
+  assert.equal(guard.latest.tag, tag(2))
+  guard.releaseResponse()
+  assert.equal((await waiting).status, 200)
+  assert.equal(guard.pending, false)
+  guard.stop()
+  await guard.drain()
+  await guard.cleanup()
+  assert.deepEqual(calls, ['GET', 'PUT', 'PATCH', 'GET', 'DELETE', 'GET'])
+})
+
+test('finalization while an admitted PATCH is upstream does not install a late response hold', async (t) => {
+  const { promise: upstreamReached, resolve: reachUpstream } =
+    Promise.withResolvers()
+  const { promise: releaseUpstream, resolve: replyUpstream } =
+    Promise.withResolvers()
+  t.after(replyUpstream)
+  const { guard, calls } = await fixture(t)
+  await guard.claim('primary')
+  await guard.direct({ method: 'PUT', body: creation })
+  const body = { schema_version: 5, set: { scenario_inputs: {} }, unset: [] }
+  const fetcher = guard.fetcher
+  guard.fetcher = async (url, init) => {
+    if (init.method === 'PATCH') {
+      reachUpstream()
+      await releaseUpstream
+    }
+    return fetcher(url, init)
+  }
+  guard.arm({ context, method: 'PATCH', body, mode: 'hold' })
+  const waiting = guard.browser(
+    context,
+    request(guard, {
+      method: 'PATCH',
+      headers: { Authorization: 'Bearer primary', 'If-Match': tag() },
+      postData: JSON.stringify(body),
+    })
+  )
+  await upstreamReached
+
+  guard.stop()
+  replyUpstream()
+
+  assert.equal((await waiting).status, 200)
+  await guard.drain()
+  assert.equal(guard.pending, false)
+  assert.equal(guard.responseHeld, false)
+  await guard.cleanup()
+  assert.deepEqual(calls, ['GET', 'PUT', 'PATCH', 'GET', 'DELETE', 'GET'])
+})
+
 for (const status of [307, 308]) {
   test(
     'redirect from a withheld PATCH ' +

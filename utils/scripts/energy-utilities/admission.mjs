@@ -164,6 +164,7 @@ export class AcceptanceWrites {
   #claim
   #claimIdentity
   #pending = false
+  #heldResponse
   #sequence = 0
   #finalizing = false
   latest = null
@@ -171,6 +172,9 @@ export class AcceptanceWrites {
   violations = 0
   get pending() {
     return this.#pending
+  }
+  get responseHeld() {
+    return !!this.#heldResponse
   }
   constructor({
     app,
@@ -360,6 +364,11 @@ export class AcceptanceWrites {
   stop = () => {
     this.#finalizing = true
     this.#permit = undefined
+    this.releaseResponse()
+  }
+  releaseResponse = () => {
+    this.#heldResponse?.resolve()
+    this.#heldResponse = undefined
   }
   #deny = () => {
     this.violations++
@@ -572,6 +581,13 @@ export class AcceptanceWrites {
       if (method !== 'DELETE') {
         this.latest = receipt
         if (method === 'PUT') this.created = receipt.document
+      }
+      if (permit.mode === 'hold' && !this.#finalizing) {
+        assert(!this.#heldResponse, 'Fixture response already held')
+        const gate = Promise.withResolvers()
+        this.#heldResponse = gate
+        await gate.promise
+        if (this.#heldResponse === gate) this.#heldResponse = undefined
       }
       this.#pending = false
       return permit.mode === 'withhold'

@@ -239,8 +239,8 @@ export class UtilitiesResources extends OwnedBrowserContexts {
     )
     return this.guard.direct({ method, body, token })
   }
-  context = async (viewport) => {
-    const context = await super.context({ viewport })
+  context = async (viewport, options = {}) => {
+    const context = await super.context({ viewport, ...options })
     context.setDefaultTimeout(30000)
     context.setDefaultNavigationTimeout(45000)
     const probe = this.probes.get(context)

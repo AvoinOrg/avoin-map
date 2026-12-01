@@ -40,6 +40,7 @@ import { useCreationNavigation } from 'applets/energy/common/buildingCreation/us
 import {
   CreationSections,
   CreationCopy as Copy,
+  creationSectionStatuses,
 } from 'applets/energy/components/buildingCreation/CreationSections'
 import { CanonicalBuildingDetail } from 'applets/energy/components/buildingCreation/CanonicalBuildingDetail'
 import type { CanonicalBuildingV1 } from 'applets/energy/common/savedBuildings/schema'
@@ -99,6 +100,9 @@ const EnergyBuildingCreationPage = () => {
   const [active, setActive] = useState<SectionId | null>(null)
   const { controller, draft } = useCreationDraft(
     canonical?.building_key ?? null
+  )
+  const sectionsComplete = creationSectionStatuses(draft, controller).every(
+    (section) => section?.complete
   )
   const lookupScope = useMemo(
     () => ({ origin, controller, status }),
@@ -558,6 +562,7 @@ const EnergyBuildingCreationPage = () => {
                       sx={flowSx}
                       title={<Copy name="consumption" />}
                       ariaLabel={t('creation.consumption')}
+                      status={sectionsComplete ? 'complete' : 'incomplete'}
                       open={overview}
                       onOpenChange={setOverview}
                       rowSx={{

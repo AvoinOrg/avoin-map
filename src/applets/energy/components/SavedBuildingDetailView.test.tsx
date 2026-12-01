@@ -96,3 +96,15 @@ it('retains resident absent/null/supplied and never overlays from original sourc
     )?.value
   ).toBeNull()
 })
+
+it('keeps completed-renovation answers out of the standalone saved detail', async () => {
+  const document = sourceBackedSavedBuilding()
+  document.scenario_inputs.renovations = {
+    facade: { completed: true },
+  }
+  renderDetail(document)
+  await screen.findByTestId('saved-building-detail')
+  expect(
+    screen.queryByTestId('energy-saved-renovations')
+  ).not.toBeInTheDocument()
+})

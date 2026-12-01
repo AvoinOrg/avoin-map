@@ -1,5 +1,7 @@
 import {
+  RENOVATIONS_PATH,
   UTILITIES_PATH,
+  type RenovationControl,
   type UtilitiesControl,
 } from '../../savedBuildings/utilities'
 import {
@@ -15,13 +17,19 @@ export type SystemsControl =
   | `${typeof SYSTEMS_PATH}:primary`
   | `${typeof SYSTEMS_PATH}:cooling`
   | `${typeof SYSTEMS_PATH}:ventilation`
-export type ControlKey = WritablePath | SystemsControl | UtilitiesControl
+export type ControlKey =
+  | WritablePath
+  | SystemsControl
+  | UtilitiesControl
+  | RenovationControl
 export const controlOwner = (key: ControlKey): WritablePath =>
   key.startsWith(UTILITIES_PATH + '.')
     ? UTILITIES_PATH
-    : key.startsWith(SYSTEMS_PATH + ':')
-      ? SYSTEMS_PATH
-      : (key as WritablePath)
+    : key.startsWith(RENOVATIONS_PATH + '.')
+      ? RENOVATIONS_PATH
+      : key.startsWith(SYSTEMS_PATH + ':')
+        ? SYSTEMS_PATH
+        : (key as WritablePath)
 export const shareControl = (id: string): SystemsControl =>
   `${SYSTEMS_PATH}:share:${id}`
 export const sourceControl = (id: string): SystemsControl =>

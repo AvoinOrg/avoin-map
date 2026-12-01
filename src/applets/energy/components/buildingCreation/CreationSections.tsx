@@ -7,11 +7,24 @@ import {
   SECTION_IDS,
   type SectionId,
 } from 'applets/energy/common/buildingCreation/fields'
-import { sectionStatus } from 'applets/energy/common/buildingCreation/controller'
+import {
+  sectionStatus,
+  type CreationController,
+  type DraftEntry,
+} from 'applets/energy/common/buildingCreation/controller'
 
 export const CreationCopy = ({ name }: { name: string }) => (
   <TText ns="energiakartta" keyName={`creation.${name}`} />
 )
+
+export const creationSectionStatuses = (
+  draft: DraftEntry | undefined,
+  controller: CreationController | null | undefined
+) =>
+  SECTION_IDS.map((id) =>
+    draft ? sectionStatus(draft, controller?.registration(id)) : null
+  )
+
 export const CreationSections = ({
   buildingKey,
   active,
@@ -25,11 +38,24 @@ export const CreationSections = ({
 }) => {
   const { controller, draft } = useCreationDraft(buildingKey)
   const { t } = useTranslate('energiakartta')
+  const statuses = creationSectionStatuses(draft, controller)
+  const completed = statuses.filter((status) => status?.complete).length
   return (
     <>
       {!numberedOnly && (
         <Box component="p" sx={{ mx: '1rem', mt: '1.5rem', mb: '2rem' }}>
           <CreationCopy name="sections_intro" />
+          <Box
+            component="span"
+            data-testid="energy-creation-progress"
+            role="status"
+            sx={{ display: 'block', mt: 1, fontSize: '.75rem' }}
+          >
+            {t('creation.progress', {
+              complete: completed,
+              total: SECTION_IDS.length,
+            })}
+          </Box>
         </Box>
       )}
       <Box
@@ -45,9 +71,9 @@ export const CreationSections = ({
         }}
       >
         {SECTION_IDS.map((id, index) => {
-          const status = draft
-            ? sectionStatus(draft, controller?.registration(id))
-            : null
+          const status = statuses[index]
+          const accepted =
+            id === 'renovations' ? status?.complete : status?.saved
           return (
             <Box
               key={id}
@@ -96,7 +122,7 @@ export const CreationSections = ({
                       name={
                         !status?.available
                           ? 'unavailable'
-                          : status.saved
+                          : accepted
                             ? 'saved'
                             : status.dirty
                               ? 'unsaved'

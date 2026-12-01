@@ -1,7 +1,8 @@
 # Energy building creation boundary
 
 This module owns private in-memory drafts and conditional saves for the Energy
-creation page. Property and systems are registered above the routes; utilities, renovations, lookup and reports remain separately owned.
+creation page. Property, systems, utilities and completed renovations are
+registered above the routes; lookup and reports remain separately owned.
 Use this interface for F107.4.2 and F107.5–F107.9; do not create another draft store
 or call a write transport from a form.
 
@@ -46,6 +47,9 @@ These are independent of personal HVAC sources and the four internally heated
 quantities in the reviewed F004.3 structured contract. `SystemsRegistration` owns
 the atomic `scenario_inputs.systems` subtree and the five independent legacy
 registry inputs. Coefficients remain non-writable disabled TBD panels.
+`UtilitiesRegistration` owns the atomic measured-consumption subtree, and
+`RenovationsRegistration` owns the atomic completed-renovations subtree. Turning
+off top-floor insulation clears its two conditional details before the next save.
 
 Registration rejects unknown/read-only/container/wildcard paths, duplicate owners,
 duplicate paths and cross-section edits. Three registry memberships are backend
@@ -107,6 +111,8 @@ is retained where allowed, and unset removes presence. Reset of a never-saved
 draft remains local. A separate explicit Save after authenticated absence may
 create a valid empty/source-only partial record; a clean existing row is a no-op. Reset of saved values
 requires a subsequent explicit section save. Display-name clear is null.
+Utilities and renovations use whole-subtree replacement; a renovation reset
+sends only the renovations path in `unset`.
 
 Only one write per key is permitted. Other sections can still edit locally.
 The dispatch snapshot and per-field generations preserve unsaved sibling changes

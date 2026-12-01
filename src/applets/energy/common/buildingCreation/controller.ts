@@ -1,7 +1,9 @@
 import {
+  RENOVATIONS_PATH,
   UTILITIES_PATH,
   UTILITY_FIELDS,
   changeUtility,
+  submittedRenovationControl,
   utilityControl,
   utilityValue,
   type Utilities,
@@ -811,7 +813,9 @@ export class CreationController {
       !!current.baseline &&
       (result === 'absent' ||
         result.document.saved_id !== current.baseline.document.saved_id)
-    const overlap = ([UTILITIES_PATH, SYSTEMS_PATH] as const).find(
+    const overlap = (
+      [UTILITIES_PATH, SYSTEMS_PATH, RENOVATIONS_PATH] as const
+    ).find(
       (path) =>
         changed.includes(path) &&
         !sameValue({ a: previous, b: next, path }) &&
@@ -1116,10 +1120,10 @@ export class CreationController {
         .map((path) => [path, entry.values[path]])
     ) as PersonalValues
     const nested = nestValues(supplied)
-    const pureUtilityReset =
-      section === 'utilities' &&
-      changed.includes(UTILITIES_PATH) &&
-      !Object.hasOwn(supplied, UTILITIES_PATH)
+    const pureAtomicReset =
+      ((section === 'utilities' && changed.includes(UTILITIES_PATH)) ||
+        (section === 'renovations' && changed.includes(RENOVATIONS_PATH))) &&
+      !Object.keys(supplied).length
     const request: MutationRequest = {
       method: initial ? 'PUT' : 'PATCH',
       etag: entry.baseline?.etag ?? null,
@@ -1130,7 +1134,7 @@ export class CreationController {
             ...(Object.hasOwn(nested, 'display_name')
               ? { display_name: nested.display_name }
               : {}),
-            ...(!pureUtilityReset && {
+            ...(!pureAtomicReset && {
               set: {
                 ...(nested.overrides ? { overrides: nested.overrides } : {}),
                 ...(nested.scenario_inputs
@@ -1430,7 +1434,9 @@ export class CreationController {
     const buffers = { ...entry.buffers }
     const previous = baselineValues(entry)
     const changed = dirtyPaths(entry)
-    const overlap = ([UTILITIES_PATH, SYSTEMS_PATH] as const).find((path) =>
+    const overlap = (
+      [UTILITIES_PATH, SYSTEMS_PATH, RENOVATIONS_PATH] as const
+    ).find((path) =>
       !operation || !this.requireSection(operation.section).paths.includes(path)
         ? changed.includes(path) && !sameValue({ a: previous, b: next, path })
         : false
@@ -1503,7 +1509,9 @@ export class CreationController {
         ? 'utilities'
         : overlap === SYSTEMS_PATH
           ? 'systems'
-          : undefined
+          : overlap === RENOVATIONS_PATH
+            ? 'renovations'
+            : undefined
     const recoveryPrevious = submittedConflict ? { ...previous } : previous
     if (submittedConflict) {
       for (const path of submitted.paths) {
@@ -1776,7 +1784,9 @@ export class CreationController {
     )
     let utilityReset: number | undefined
     const previous = entry.recoveryPrevious ?? baselineValues(entry)
-    const overlaps = ([UTILITIES_PATH, SYSTEMS_PATH] as const).find(
+    const overlaps = (
+      [UTILITIES_PATH, SYSTEMS_PATH, RENOVATIONS_PATH] as const
+    ).find(
       (path) =>
         dirty.includes(path) &&
         !affected.includes(path) &&
@@ -1808,7 +1818,9 @@ export class CreationController {
         ? 'utilities'
         : overlaps === SYSTEMS_PATH
           ? 'systems'
-          : undefined
+          : overlaps === RENOVATIONS_PATH
+            ? 'renovations'
+            : undefined
     this.operations.delete(key)
     this.replace(key, {
       baseline: observation === 'absent' ? null : observation,
@@ -1982,6 +1994,8 @@ const sendCreationMutation = async ({
             .join('.')
           const utilityControl = submittedUtilityControl(path)
           if (utilityControl) controls.push(utilityControl)
+          const renovationControl = submittedRenovationControl(path)
+          if (renovationControl) controls.push(renovationControl)
           const owner = Object.keys(writeFieldsForErrors).find(
             (leaf) => path === leaf || path.startsWith(leaf + '.')
           )

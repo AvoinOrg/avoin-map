@@ -88,7 +88,7 @@ export const changeUtility = ({
   }
 }
 
-// Read/carry-through compatibility only. No section owns renovations yet.
+export const RENOVATIONS_PATH = 'scenario_inputs.renovations'
 const completed = z.strictObject({
   completed: z.boolean().nullable().optional(),
 })
@@ -113,12 +113,38 @@ export const RenovationsSchema = z.strictObject({
   energy_smart_solutions: completed.nullable().optional(),
   energy_storage: completed.nullable().optional(),
 })
+export type Renovations = z.infer<typeof RenovationsSchema>
+export const RENOVATION_CATEGORIES = [
+  'facade',
+  'windows',
+  'plumbing',
+  'roof',
+  'top_floor_insulation',
+  'drainage',
+  'energy_smart_solutions',
+  'energy_storage',
+] as const satisfies readonly (keyof Renovations)[]
+export type RenovationCategory = (typeof RENOVATION_CATEGORIES)[number]
+export type RenovationDetail =
+  | 'added_insulation_thickness_mm'
+  | 'execution_year'
+export type RenovationControl =
+  `${typeof RENOVATIONS_PATH}.top_floor_insulation.${RenovationDetail}`
+export const renovationControl = (
+  detail: RenovationDetail
+): RenovationControl => `${RENOVATIONS_PATH}.top_floor_insulation.${detail}`
+export const submittedRenovationControl = (
+  path: string
+): RenovationControl | undefined =>
+  (['added_insulation_thickness_mm', 'execution_year'] as const)
+    .map(renovationControl)
+    .find((control) => control === path)
 export const RENOVATIONS_PROVENANCE_PATHS = [
-  'scenario_inputs.renovations',
-  ...Object.keys(RenovationsSchema.shape).flatMap((key) => [
-    `scenario_inputs.renovations.${key}`,
-    `scenario_inputs.renovations.${key}.completed`,
+  RENOVATIONS_PATH,
+  ...RENOVATION_CATEGORIES.flatMap((key) => [
+    `${RENOVATIONS_PATH}.${key}`,
+    `${RENOVATIONS_PATH}.${key}.completed`,
   ]),
-  'scenario_inputs.renovations.top_floor_insulation.execution_year',
-  'scenario_inputs.renovations.top_floor_insulation.added_insulation_thickness_mm',
+  renovationControl('execution_year'),
+  renovationControl('added_insulation_thickness_mm'),
 ]

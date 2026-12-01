@@ -1,10 +1,15 @@
 import { UtilitiesCopy } from './UtilitiesCopy'
-import { UTILITIES_PATH } from 'applets/energy/common/savedBuildings/utilities'
+import { RenovationsCopy } from './RenovationsCopy'
+import {
+  RENOVATIONS_PATH,
+  UTILITIES_PATH,
+} from 'applets/energy/common/savedBuildings/utilities'
 import { Box } from '#/common/style/theme'
 import { Button } from '#/components/common/Button'
 import { useCreationDraft } from 'applets/energy/common/buildingCreation/CreationProvider'
 import { dirtyPaths } from 'applets/energy/common/buildingCreation/controller'
 import SavedBuildingDetailView from 'applets/energy/components/SavedBuildingDetailView'
+import { SavedRenovationsInputs } from 'applets/energy/components/savedBuildings/SavedRenovationsInputs'
 import { CreationCopy as Copy } from './CreationSections'
 
 export const CreationRecovery = ({ buildingKey }: { buildingKey: string }) => {
@@ -45,6 +50,11 @@ export const CreationRecovery = ({ buildingKey }: { buildingKey: string }) => {
               <SavedBuildingDetailView
                 document={draft.reconciliation.document}
               />
+              <SavedRenovationsInputs
+                renovations={
+                  draft.reconciliation.document.scenario_inputs.renovations
+                }
+              />
             </Box>
           )}
           {draft.mutation === 'conflict' ? (
@@ -53,6 +63,9 @@ export const CreationRecovery = ({ buildingKey }: { buildingKey: string }) => {
                 <Copy name="reconcile_notice" />
                 {dirtyPaths(draft).includes(UTILITIES_PATH) && (
                   <UtilitiesCopy name="reconcile_notice" />
+                )}
+                {dirtyPaths(draft).includes(RENOVATIONS_PATH) && (
+                  <RenovationsCopy name="reconcile_notice" />
                 )}
               </Box>
               <Button

@@ -1,6 +1,10 @@
 import { z } from 'zod'
 import type { MutationRequest } from './client'
-import { UtilitiesSchema, RenovationsSchema } from '../savedBuildings/utilities'
+import {
+  UtilitiesSchema,
+  RenovationsSchema,
+  RENOVATIONS_PATH,
+} from '../savedBuildings/utilities'
 import { SystemsSchema } from '../savedBuildings/hvac'
 import {
   immutableValue,
@@ -116,6 +120,22 @@ export const validateValues = (
             observation.calendar_year >= year
           )
         })) ||
+      (path === RENOVATIONS_PATH &&
+        value != null &&
+        typeof value === 'object' &&
+        (() => {
+          const insulation = (
+            value as {
+              top_floor_insulation?: {
+                execution_year?: number | null
+              } | null
+            }
+          ).top_floor_insulation
+          return (
+            insulation?.execution_year != null &&
+            insulation.execution_year > year
+          )
+        })()) ||
       (path === 'overrides.construction_year' &&
         typeof value === 'number' &&
         value > year + 5) ||
@@ -160,7 +180,7 @@ export const nestValues = (values: PersonalValues) => {
   }
   return result
 }
-const encodeUtilitiesAt = (
+const encodeNumbersAt = (
   value: unknown,
   path: readonly string[]
 ): string | undefined => {
@@ -177,19 +197,33 @@ const encodeUtilitiesAt = (
   const members = Object.entries(value).flatMap(([key, child]) => {
     const encoded =
       next === undefined || key === next
-        ? encodeUtilitiesAt(child, rest)
+        ? encodeNumbersAt(child, rest)
         : JSON.stringify(child)
     return encoded === undefined ? [] : [`${JSON.stringify(key)}:${encoded}`]
   })
   return `{${members.join(',')}}`
 }
 export const encodeWriteBody = ({ method, body }: MutationRequest) => {
-  // Only the utilities contract needs the exact integer spelling on the wire.
-  const path = ['scenario_inputs', 'utilities']
-  const encoded = encodeUtilitiesAt(
-    body,
-    method === 'PATCH' ? ['set', ...path] : path
-  )
+  // Personal measurements use the shortest exact decimal spelling on the wire.
+  const input = body as {
+    scenario_inputs?: Record<string, unknown>
+    set?: { scenario_inputs?: Record<string, unknown> }
+  }
+  const scenarioInputs =
+    method === 'PATCH' ? input.set?.scenario_inputs : input.scenario_inputs
+  const numericSection = scenarioInputs
+    ? (['utilities', 'renovations'] as const).find((section) =>
+        Object.hasOwn(scenarioInputs, section)
+      )
+    : undefined
+  const encoded = numericSection
+    ? encodeNumbersAt(
+        body,
+        method === 'PATCH'
+          ? ['set', 'scenario_inputs', numericSection]
+          : ['scenario_inputs', numericSection]
+      )
+    : JSON.stringify(body)
   if (encoded === undefined) throw new Error('Unsupported JSON value')
   if (new TextEncoder().encode(encoded).length > 32 * 1024)
     throw new Error('Personal document exceeds 32 KiB')

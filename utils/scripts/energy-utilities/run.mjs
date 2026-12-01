@@ -131,7 +131,7 @@ const readServedTree = (page) =>
     return response.json()
   }, servingTreePath)
 
-const prepareEntry = async (
+export const prepareAcceptanceEntry = async (
   options,
   { readSources = readServedSources, readTree = readServedTree, reservation } = {}
 ) => {
@@ -175,7 +175,7 @@ const prepareEntry = async (
 }
 
 export const prepareUtilitiesEntry = (options, io) =>
-  prepareEntry(
+  prepareAcceptanceEntry(
     {
       ...options,
       feature: 'F107.7-electricity-water-form',
@@ -185,7 +185,7 @@ export const prepareUtilitiesEntry = (options, io) =>
   )
 
 export const prepareSourceSessionEntry = (options, io) =>
-  prepareEntry(
+  prepareAcceptanceEntry(
     {
       ...options,
       feature: 'F107.3.2-live-auth-and-owner-collection-acceptance',

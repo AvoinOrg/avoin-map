@@ -3,6 +3,7 @@ import { parseSavedBuilding, parseSavedBuildingPage } from './contract'
 import { UtilitiesSchema } from './utilities'
 import examples from './__fixtures__/personal-v5.json'
 import { utilityDocument } from './__fixtures__/utilities'
+import { renovationDocument } from './__fixtures__/renovations'
 
 it('parses reviewed backend owner/list v5 with HVAC and renovations intact', () => {
   const result = parseSavedBuilding({
@@ -46,6 +47,17 @@ it.each([
   expect(
     parseSavedBuilding({ value, buildingKey: value.building_key })
   ).toEqual(value)
+})
+it('retains a structurally valid stored renovation year outside the current write range', () => {
+  const value = renovationDocument({
+    top_floor_insulation: { completed: true, execution_year: 9999 },
+  })
+  expect(
+    parseSavedBuilding({ value, buildingKey: value.building_key })
+      .scenario_inputs.renovations
+  ).toEqual({
+    top_floor_insulation: { completed: true, execution_year: 9999 },
+  })
 })
 it.each([
   { electricity: { grid_import_kwh: '0' } },
