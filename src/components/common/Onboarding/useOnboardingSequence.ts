@@ -126,6 +126,18 @@ export const useOnboardingSequence = ({
         ? { ...current, pageIndex: current.pageIndex - 1 }
         : current
     )
+  const selectTip = (tipIndex: number) =>
+    setRun((current) => {
+      if (
+        current.status !== 'active' ||
+        tipIndex === current.tipIndex ||
+        !Number.isInteger(tipIndex) ||
+        tipIndex < 0 ||
+        tipIndex >= current.steps.length
+      )
+        return current
+      return { ...current, tipIndex, pageIndex: 0 }
+    })
   const dismiss = () =>
     setRun((current) =>
       current.status === 'active'
@@ -143,6 +155,8 @@ export const useOnboardingSequence = ({
   return {
     status: run.status,
     activeId: active?.id ?? null,
+    tipIndex: run.tipIndex,
+    tipCount: run.status === 'active' ? run.steps.length : 0,
     pageIndex: run.pageIndex,
     pageCount: active?.pageCount ?? 0,
     isLast:
@@ -152,6 +166,7 @@ export const useOnboardingSequence = ({
     start,
     advance,
     previousPage,
+    selectTip,
     dismiss,
     cancel,
   }

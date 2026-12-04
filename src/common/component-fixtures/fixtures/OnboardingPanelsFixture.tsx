@@ -17,7 +17,7 @@ import {
   useOnboardingSequence,
 } from '#/components/common/Onboarding'
 import TText from '#/components/common/TText'
-import { Tip } from '#/components/icons'
+import { InfoCircle, Layers, Tip } from '#/components/icons'
 
 const fixtureSession: AuthSession = {
   session: {
@@ -47,6 +47,7 @@ const Journey = ({
   const { t } = useTranslate('avoin-map')
   const [buildings, setBuildings] = useState<HTMLElement | null>(null)
   const [account, setAccount] = useState<HTMLElement | null>(null)
+  const [details, setDetails] = useState<HTMLElement | null>(null)
   const [replay, setReplay] = useState(0)
   const [moved, setMoved] = useState(false)
   const [hidden, setHidden] = useState(false)
@@ -57,13 +58,16 @@ const Journey = ({
   const [longCopy, setLongCopy] = useState(false)
   const [targetActivations, setTargetActivations] = useState(0)
   const sessionExample = stateId === 'session-journey'
+  const openJourney = stateId === 'open-journey'
   const compact = stateId === 'compact-help'
   const multipage = stateId === 'multipage'
-  const steps = sessionExample
-    ? firstLoginSteps
-    : multipage
-      ? [{ id: 'saved-buildings', pageCount: 2 }, { id: 'account' }]
-      : [{ id: stateId === 'account' ? 'account' : 'saved-buildings' }]
+  const steps = openJourney
+    ? [{ id: 'saved-buildings' }, { id: 'account' }, { id: 'details' }]
+    : sessionExample
+      ? firstLoginSteps
+      : multipage
+        ? [{ id: 'saved-buildings', pageCount: 2 }, { id: 'account' }]
+        : [{ id: stateId === 'account' ? 'account' : 'saved-buildings' }]
   const sequence = useOnboardingSequence({
     journeyId: `${stateId}:${replay}`,
     scopeKey: `${pathname}:${scope}`,
@@ -81,8 +85,14 @@ const Journey = ({
     else cancel('eligibility-lost')
   }, [signedIn, initialTarget, start, cancel])
 
-  const anchor = sequence.activeId === 'account' ? account : buildings
+  const anchor =
+    sequence.activeId === 'account'
+      ? account
+      : sequence.activeId === 'details'
+        ? details
+        : buildings
   const targetIsAccount = sequence.activeId === 'account'
+  const targetIsDetails = sequence.activeId === 'details'
   return (
     <Box sx={{ width: '100%', minWidth: 0 }}>
       <Box
@@ -240,6 +250,25 @@ const Journey = ({
                 >
                   JK
                 </Button>
+                {openJourney && (
+                  <Button
+                    ref={setDetails}
+                    aria-label="Fixture building details"
+                    variant="contained"
+                    size="small"
+                    onClick={() =>
+                      setTargetActivations((count) => count + 1)
+                    }
+                    sx={{
+                      width: moved ? 130 : 104,
+                      minWidth: 0,
+                      fontSize: '12px',
+                      borderRadius: '5px',
+                    }}
+                  >
+                    Details
+                  </Button>
+                )}
               </>
             )}
           </Box>
@@ -251,24 +280,41 @@ const Journey = ({
           open={signedIn && sequence.status === 'active'}
           anchor={anchor}
           label={t('onboarding.label')}
-          side={targetIsAccount ? 'left' : 'right'}
+          side={targetIsAccount ? 'left' : targetIsDetails ? 'top' : 'right'}
           onDismiss={sequence.dismiss}
           onTargetLost={() => sequence.cancel('target-lost')}
           icon={
-            !targetIsAccount && !compact ? (
+            compact ? undefined : openJourney ? (
+              sequence.activeId === 'saved-buildings' ? (
+                <Tip sx={{ width: '23.846px', height: 23 }} />
+              ) : sequence.activeId === 'account' ? (
+                <Layers sx={{ width: 22, height: 22 }} />
+              ) : (
+                <InfoCircle sx={{ width: 22, height: 22 }} />
+              )
+            ) : !targetIsAccount ? (
               <Tip sx={{ width: '23.846px', height: 23 }} />
             ) : undefined
           }
           navigation={
-            compact
-              ? undefined
-              : {
+            multipage
+              ? {
                   pageIndex: sequence.pageIndex,
                   pageCount: sequence.pageCount,
                   isLast: sequence.isLast,
                   onNext: sequence.advance,
                   onPreviousPage: sequence.previousPage,
                 }
+              : undefined
+          }
+          tipNavigation={
+            openJourney || sessionExample
+              ? {
+                  tipIndex: sequence.tipIndex,
+                  tipCount: sequence.tipCount,
+                  onSelectTip: sequence.selectTip,
+                }
+              : undefined
           }
           sx={
             compact
@@ -288,6 +334,14 @@ const Journey = ({
         >
           {compact ? (
             <TText ns="energiakartta" keyName="onboarding.missing_fields" />
+          ) : openJourney ? (
+            <Box data-testid="onboarding-tip-copy">
+              {sequence.activeId === 'saved-buildings'
+                ? 'First tip: save a building for later.'
+                : sequence.activeId === 'account'
+                  ? 'Second tip: open your account settings.'
+                  : 'Third tip: review the building details.'}
+            </Box>
           ) : multipage ? (
             <Box data-testid="onboarding-page-copy">
               {sequence.activeId === 'account'

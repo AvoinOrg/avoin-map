@@ -7,6 +7,15 @@ import { parseArgs } from 'node:util'
 import { parse as parseEnv } from 'dotenv'
 import { chromium, expect } from '@playwright/test'
 import { connectDevChrome } from '/workspace/codex-orch/browser/client.mjs'
+import {
+  readServingTree,
+  servingTreePath,
+} from '../config/startServingTree.mjs'
+import { startCandidateApp } from './energy-utilities/candidate-app.mjs'
+import {
+  installBasemapFixture,
+  startChromeRequestGate,
+} from './energy-utilities/chrome-requests.mjs'
 
 const { values } = parseArgs({
   options: {
@@ -20,6 +29,9 @@ const { values } = parseArgs({
     'same-window': { type: 'boolean', default: false },
     'case-filter': { type: 'string' },
     'journey-case': { type: 'string', default: 'dismiss-card' },
+    'candidate-commit': { type: 'string' },
+    'candidate-tree': { type: 'string' },
+    'app-origin': { type: 'string', default: 'http://localhost:6900' },
   },
 })
 if (!values['users-file'] || !values['records-file'] || !values['output-dir'])
@@ -78,14 +90,55 @@ if (
 )
   throw new Error('This phase requires the populated owner')
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
-if (git('branch', '--show-current') !== 'energiakartta')
-  throw new Error('Branch mismatch')
+const branch = git('branch', '--show-current')
+const frontendCommit = git('rev-parse', 'HEAD')
+const frontendTree = git('rev-parse', 'HEAD^{tree}')
+const candidateCommit = values['candidate-commit']
+const candidateTree = values['candidate-tree']
+const exactCandidate =
+  candidateCommit !== undefined || candidateTree !== undefined
+if (exactCandidate) {
+  if (values.phase !== 'fi-tip')
+    throw new Error('Exact candidate pins require --phase=fi-tip')
+  if (
+    !/^[0-9a-f]{40}$/.test(candidateCommit ?? '') ||
+    !/^[0-9a-f]{40}$/.test(candidateTree ?? '')
+  )
+    throw new Error('Both candidate commit and tree are required')
+  if (
+    branch ||
+    frontendCommit !== candidateCommit ||
+    frontendTree !== candidateTree
+  )
+    throw new Error('Candidate checkout mismatch')
+  if (git('status', '--porcelain', '--untracked-files=all'))
+    throw new Error('Candidate checkout is dirty')
+} else if (branch !== 'energiakartta') throw new Error('Branch mismatch')
+const featureBase =
+  values.phase === 'fi-tip'
+    ? 'bb269a3af2b1aae74ed75702a50950e782fbbeef'
+    : '95e24d757fef470103b2037576641e79f294e497'
 const branchRecord = await readFile(
-  '.codex-orch/features/F107.3.2-live-auth-and-owner-collection-acceptance/branch-selection.md',
+  values.phase === 'fi-tip'
+    ? '.codex-orch/features/F117.1-shared-onboarding-journey-controls/branch-selection.md'
+    : '.codex-orch/features/F107.3.2-live-auth-and-owner-collection-acceptance/branch-selection.md',
   'utf8'
 )
-if (!branchRecord.includes('95e24d757fef470103b2037576641e79f294e497'))
-  throw new Error('Missing recorded base')
+if (!branchRecord.includes(featureBase)) throw new Error('Missing recorded base')
+const appUrl = new URL(values['app-origin'])
+if (
+  appUrl.protocol !== 'http:' ||
+  appUrl.origin !== 'http://localhost:6900' ||
+  appUrl.username ||
+  appUrl.password ||
+  appUrl.pathname !== '/' ||
+  appUrl.search ||
+  appUrl.hash
+)
+  throw new Error('App origin must match the registered OAuth callback origin')
+const app = appUrl.origin
+const expectedServingTree =
+  values.phase === 'fi-tip' ? await readServingTree(process.cwd()) : null
 for (const path of [values['users-file'], values['records-file']])
   if ((await stat(path)).mode & 0o077)
     throw new Error('Private input mode must be 0600')
@@ -125,15 +178,22 @@ const viewport =
   values.viewport === 'mobile'
     ? { width: 380, height: 844 }
     : { width: 1440, height: 1080 }
-const app = 'http://localhost:6900'
 const api = 'http://localhost:6903'
+const apiUpstream = 'http://172.17.0.1:6903'
 const prefix = '/energy-data/user/buildings'
 const output = values['output-dir']
 await mkdir(output, { recursive: false, mode: 0o700 })
 const ledger = {
-  branch: 'energiakartta',
-  frontend_commit: git('rev-parse', 'HEAD'),
-  recorded_base: '95e24d757fef470103b2037576641e79f294e497',
+  branch: branch || 'detached',
+  ...(values.phase === 'fi-tip'
+    ? {
+        destination_branch: 'energiakartta',
+        frontend_tree: frontendTree,
+        frontend_worktree_sha256: expectedServingTree?.worktreeSha256,
+      }
+    : {}),
+  frontend_commit: frontendCommit,
+  recorded_base: featureBase,
   backend_source: 'a089e350f174b96e0c18daafaafad91b76dbfbe7',
   backend_source_basis:
     '.codex-orch/runtime/source-runtime-receipt-20261030.json; completed doctor 20261030-144214-472126',
@@ -218,12 +278,73 @@ const check = async ({ id, expected, action, kind = 'actual-local' }) => {
     throw new Error(`${id} failed; see sanitized ledger`)
 }
 const browser = await connectDevChrome(chromium)
-const context = await browser.newContext({ viewport })
-const page = await context.newPage()
-const cdp = await context.newCDPSession(page)
+let candidateApp
+let candidateGate
+let context
+let page
+let cdp
+const preflights = []
+const diagnostics = {
+  page_errors: 0,
+  console_errors: 0,
+  private_failed_requests: 0,
+  private_mutations: 0,
+  console_categories: {},
+  network_categories: {},
+}
+try {
+  candidateApp = exactCandidate ? await startCandidateApp() : null
+  candidateGate = candidateApp
+    ? await startChromeRequestGate({
+        app,
+        appUpstream: candidateApp.origin,
+        tunnels: new Map(
+          [
+            new URL(env.ZITADEL_ISSUER),
+            new URL('https://geosearch.avoin.org'),
+          ].map(({ hostname }) => [hostname + ':443', hostname])
+        ),
+        handle: async (_context, request) => {
+          const target = new URL(request.url)
+          if (target.origin === app) return
+          if (
+            target.origin !== api ||
+            !['GET', 'OPTIONS'].includes(request.method)
+          )
+            return 'block'
+          const headers = { ...request.headers }
+          delete headers.host
+          delete headers['proxy-authorization']
+          delete headers['proxy-connection']
+          const upstream = new URL(apiUpstream)
+          upstream.pathname = target.pathname
+          upstream.search = target.search
+          return fetch(upstream, {
+            method: request.method,
+            headers,
+            redirect: 'manual',
+            signal: AbortSignal.timeout(45_000),
+          })
+        },
+        onError: () => {
+          const category = 'candidate-gate/error'
+          diagnostics.network_categories[category] =
+            (diagnostics.network_categories[category] ?? 0) + 1
+        },
+      })
+    : null
+  context = await browser.newContext({
+    viewport,
+    ...(candidateGate ? { proxy: candidateGate.proxy } : {}),
+  })
+  if (candidateGate) {
+    candidateGate.bind(context)
+    await installBasemapFixture(context)
+  }
+  page = await context.newPage()
+  cdp = await context.newCDPSession(page)
 await cdp.send('Network.enable')
 const preflightIds = new Set()
-const preflights = []
 cdp.on('Network.requestWillBeSent', ({ requestId, request }) => {
   if (request.method === 'OPTIONS' && request.url.startsWith(api + prefix))
     preflightIds.add(requestId)
@@ -248,14 +369,6 @@ cdp.on('Network.responseReceived', ({ requestId, response }) => {
 })
 page.setDefaultTimeout(25000)
 page.setDefaultNavigationTimeout(30000)
-const diagnostics = {
-  page_errors: 0,
-  console_errors: 0,
-  private_failed_requests: 0,
-  private_mutations: 0,
-  console_categories: {},
-  network_categories: {},
-}
 const reads = [] // Private comparison operands, never serialized.
 const privateRequests = [] // Dispatch order, distinct from response arrival order.
 const thirdPartyRequests = [] // In-memory privacy comparison only.
@@ -527,7 +640,7 @@ const capture = async (name) => {
     mask: [page.getByRole('button', { name: /^(My profile|Profiili)$/ })],
   })
 }
-const signOut = async () => {
+const signOut = async (menuItemName = 'Sign out') => {
   await dismissTip()
   await page
     .getByRole('button', { name: /^(My profile|Profiili)$/ })
@@ -537,14 +650,27 @@ const signOut = async () => {
   const response = page.waitForResponse((r) =>
     r.url().endsWith('/api/auth/sign-out')
   )
-  await page.getByRole('menuitem', { name: 'Sign out', exact: true }).click()
+  await page
+    .getByRole('menuitem', { name: menuItemName, exact: true })
+    .click()
   const r = await response
   await expect(page.getByTestId('saved-building-detail')).toHaveCount(0)
   return r.status()
 }
 
-try {
   await go(values.phase === 'fi-tip' ? '/fi/energy' : '/en/energy')
+  if (expectedServingTree) {
+    const servedFrontend = await page.evaluate(async (path) => {
+      const response = await fetch(path, {
+        cache: 'no-store',
+        credentials: 'omit',
+      })
+      if (!response.ok) throw new Error('Serving checkout identity unavailable')
+      return response.json()
+    }, servingTreePath)
+    expect(servedFrontend).toEqual(expectedServingTree)
+    ledger.served_frontend = servedFrontend
+  }
   if (values.phase === 'all' && !values['same-window'])
     await check({
       id: 'AUTH-CANCEL',
@@ -783,7 +909,7 @@ try {
     await check({
       id: 'FINNISH-ORDERED-TIPS',
       expected:
-        'Real Finnish login exposes both localized tips with keyboard completion and reachable account focus',
+        'Real Finnish login opens the saved-card tip first, supports direct keyboard selection both ways, restores live-anchor focus and suppresses replay on the same owner\'s next sign-in',
       action: async () => {
         const copy = JSON.parse(
           await readFile('i18n/energiakartta/fi.json', 'utf8')
@@ -798,39 +924,128 @@ try {
           name: copy['saved-buildings'].label,
           exact: true,
         })
+        const cardAnchor = page
+          .getByTestId('energy-saved-buildings-card')
+          .getByRole('link')
+        const tipPosition = (current) =>
+          common.onboarding.tip_position
+            .replace('{current}', String(current))
+            .replace('{total}', '2')
         await expect(first).toBeVisible()
         await expect(page.getByRole('dialog')).toHaveCount(1)
+        await expect
+          .poll(
+            () =>
+              reads.filter(
+                (read) =>
+                  new URL(read.url).pathname === prefix &&
+                  read.status === 200 &&
+                  read.requestHeaders.authorization?.startsWith('Bearer ')
+              ).length
+          )
+          .toBeGreaterThan(0)
         const mask = [
           page.getByRole('button', { name: /^(My profile|Profiili)$/ }),
         ]
         await page.screenshot({ path: `${output}/fi-card-tip.png`, mask })
-        await first
-          .getByRole('button', { name: common.onboarding.next, exact: true })
-          .press('Enter')
+        const accountMark = first.getByRole('button', {
+          name: tipPosition(2),
+          exact: true,
+        })
+        await accountMark.focus()
+        await accountMark.press('Enter')
         const account = page.getByRole('dialog', {
           name: copy.account.label,
           exact: true,
         })
         await expect(account).toBeVisible()
+        await expect(
+          account.getByRole('button', { name: tipPosition(2), exact: true })
+        ).toHaveAttribute('aria-current', 'step')
         await page.screenshot({ path: `${output}/fi-account-tip.png`, mask })
-        await account
-          .getByRole('button', { name: common.onboarding.done, exact: true })
+        const savedCardMark = account.getByRole('button', {
+          name: tipPosition(1),
+          exact: true,
+        })
+        await savedCardMark.focus()
+        await savedCardMark.press('Space')
+        await expect(first).toBeVisible()
+        await expect(
+          first.getByRole('button', { name: tipPosition(1), exact: true })
+        ).toHaveAttribute('aria-current', 'step')
+        await first
+          .getByRole('button', {
+            name: common.onboarding.close,
+            exact: true,
+          })
           .press('Enter')
         await expect(page.getByRole('dialog')).toHaveCount(0)
-        await expect(
-          page
-            .getByRole('button', {
-              name: common.navbar.profile.settings,
-              exact: true,
+        await expect(cardAnchor).toBeFocused()
+        const dismissedMarker = await page.evaluate(() => {
+          const markers = Object.entries(localStorage).filter(([key]) =>
+            key.startsWith('energy-saved-buildings-v1:')
+          )
+          if (markers.length !== 1) return null
+          const [key, value] = markers[0]
+          return { key, status: JSON.parse(value).status }
+        })
+        expect(dismissedMarker?.status).toBe('dismissed')
+        await signOut(common.navbar.profile.sign_out)
+        await context.clearCookies({ domain: /(^|\.)auth\.avoin\.org$/ })
+        await login(values.owner)
+        const identity = await page.evaluate(async () =>
+          (await fetch('/api/userinfo')).json()
+        )
+        expect(identity.sub).toBe(users[values.owner].id)
+        await page
+          .getByTestId('energy-saved-buildings-card')
+          .scrollIntoViewIfNeeded()
+        const accountAnchor = page
+          .getByRole('button', {
+            name: common.navbar.profile.settings,
+            exact: true,
+          })
+          .filter({ visible: true })
+          .last()
+        await expect(cardAnchor).toBeVisible()
+        await expect(accountAnchor).toBeVisible()
+        const anchorsReachable = await Promise.all(
+          [cardAnchor, accountAnchor].map((anchor) =>
+            anchor.evaluate((element) => {
+              const rect = element.getBoundingClientRect()
+              const hit = document.elementFromPoint(
+                rect.left + rect.width / 2,
+                rect.top + rect.height / 2
+              )
+              return (
+                rect.width > 0 &&
+                rect.height > 0 &&
+                rect.top >= 0 &&
+                rect.left >= 0 &&
+                rect.bottom <= innerHeight &&
+                rect.right <= innerWidth &&
+                hit !== null &&
+                element.contains(hit)
+              )
             })
-            .filter({ visible: true })
-            .last()
-        ).toBeFocused()
+          )
+        )
+        expect(anchorsReachable).toEqual([true, true])
+        const returningMarkerStatus = await page.evaluate(
+          (key) => JSON.parse(localStorage.getItem(key) ?? 'null')?.status,
+          dismissedMarker.key
+        )
+        expect(returningMarkerStatus).toBe('dismissed')
+        await expect(page.getByRole('dialog')).toHaveCount(0)
         return {
-          finnishCardAndAccountTips: true,
+          finnishSavedCardTipFirst: true,
+          authenticatedSavedBuildingsRead: true,
           oneTipAtATime: true,
-          keyboardCompletion: true,
-          accountFocusRestored: true,
+          keyboardDirectSelectionBothWays: true,
+          liveCardFocusRestored: true,
+          dismissedMarkerRecorded: true,
+          returningOwnerAndAnchorsReady: true,
+          sameOwnerNextLoginSuppressesReplay: true,
         }
       },
     })
@@ -1279,6 +1494,13 @@ try {
       expected:
         'One ordered journey per account/version; dismissal/interruption survives route, reload and new real login',
       action: async () => {
+        const common = JSON.parse(
+          await readFile('i18n/avoin-map/en.json', 'utf8')
+        )
+        const tipPosition = (current) =>
+          common.onboarding.tip_position
+            .replace('{current}', String(current))
+            .replace('{total}', '2')
         const scenario = values['journey-case']
         step = 'journey-initial-targets'
         const card = page.getByTestId('energy-saved-buildings-card')
@@ -1292,7 +1514,7 @@ try {
         let terminal
         if (scenario === 'dismiss-account') {
           await first
-            .getByRole('button', { name: 'Next', exact: true })
+            .getByRole('button', { name: tipPosition(2), exact: true })
             .press('Space')
           const account = page.getByRole('dialog', {
             name: 'Tip: your account',
@@ -1438,15 +1660,21 @@ try {
         )
         expect(info.sub).toBe(users[other].id)
         await first
-          .getByRole('button', { name: 'Next', exact: true })
+          .getByRole('button', { name: tipPosition(2), exact: true })
           .press('Enter')
         const account = page.getByRole('dialog', {
           name: 'Tip: your account',
           exact: true,
         })
         await expect(account).toBeVisible()
+        await expect(
+          account.getByRole('button', { name: tipPosition(2), exact: true })
+        ).toHaveAttribute('aria-current', 'step')
         await account
-          .getByRole('button', { name: 'Done', exact: true })
+          .getByRole('button', {
+            name: common.onboarding.close,
+            exact: true,
+          })
           .press('Enter')
         await expect(page.getByRole('dialog')).toHaveCount(0)
         await expect(
@@ -1574,8 +1802,15 @@ try {
     await check({
       id: 'JOURNEY-SEQUENCE',
       expected:
-        'Saved-card tip precedes reachable account tip; keyboard next and completion work',
+        'Saved-card tip precedes reachable account tip; keyboard mark selection and top close work',
       action: async () => {
+        const common = JSON.parse(
+          await readFile('i18n/avoin-map/en.json', 'utf8')
+        )
+        const tipPosition = (current) =>
+          common.onboarding.tip_position
+            .replace('{current}', String(current))
+            .replace('{total}', '2')
         const card = page.getByTestId('energy-saved-buildings-card')
         await card.scrollIntoViewIfNeeded()
         const first = page.getByRole('dialog', {
@@ -1585,14 +1820,14 @@ try {
         step = 'first-tip'
         await expect(first).toBeVisible()
         await expect(
-          first.getByRole('button', { name: 'Next', exact: true })
+          first.getByRole('button', { name: tipPosition(1), exact: true })
         ).toBeFocused()
         await page.screenshot({
           path: `${output}/tip-saved.png`,
           mask: [page.getByRole('button', { name: /^(My profile|Profiili)$/ })],
         })
         await first
-          .getByRole('button', { name: 'Next', exact: true })
+          .getByRole('button', { name: tipPosition(2), exact: true })
           .press('Enter')
         const account = page.getByRole('dialog', {
           name: 'Tip: your account',
@@ -1600,13 +1835,18 @@ try {
         })
         step = 'account-tip'
         await expect(account).toBeVisible()
+        await expect(
+          account.getByRole('button', { name: tipPosition(2), exact: true })
+        ).toHaveAttribute('aria-current', 'step')
         await page.screenshot({
           path: `${output}/tip-account.png`,
           mask: [page.getByRole('button', { name: /^(My profile|Profiili)$/ })],
         })
-        // Each tip has one page. Previous-page controls apply only to multi-page tips.
         await account
-          .getByRole('button', { name: 'Done', exact: true })
+          .getByRole('button', {
+            name: common.onboarding.close,
+            exact: true,
+          })
           .press('Enter')
         await expect(page.getByRole('dialog')).toHaveCount(0)
         const accountFocused = await page
@@ -2701,9 +2941,31 @@ try {
   ledger.selected_cases = selectedCases
   ledger.diagnostics = diagnostics
   ledger.preflights = preflights
-  await save()
-  await cdp.detach()
-  await context.close()
-  await browser.close() // Disconnect only; preserve the service.
+  try {
+    await save()
+  } finally {
+    try {
+      await cdp?.detach()
+    } finally {
+      candidateGate?.stop()
+      try {
+        await context?.close()
+      } finally {
+        try {
+          await candidateGate?.drain()
+        } finally {
+          try {
+            await candidateGate?.close()
+          } finally {
+            try {
+              await candidateApp?.close()
+            } finally {
+              await browser.close() // Disconnect only; preserve the service.
+            }
+          }
+        }
+      }
+    }
+  }
 }
 if (ledger.cases.some((row) => row.status === 'FAIL')) process.exitCode = 1

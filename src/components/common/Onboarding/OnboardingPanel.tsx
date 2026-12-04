@@ -29,6 +29,11 @@ type Navigation = {
   onNext: () => void
   onPreviousPage: () => void
 }
+type TipNavigation = {
+  tipIndex: number
+  tipCount: number
+  onSelectTip: (tipIndex: number) => void
+}
 type Props = {
   open: boolean
   anchor: HTMLElement | null
@@ -38,6 +43,7 @@ type Props = {
   side?: 'top' | 'bottom' | 'left' | 'right'
   align?: 'start' | 'center' | 'end'
   navigation?: Navigation
+  tipNavigation?: TipNavigation
   onDismiss: () => void
   onTargetLost: () => void
   dismissOnOutsideInteraction?: boolean
@@ -57,6 +63,7 @@ export const OnboardingPanel = ({
   side = 'right',
   align = 'center',
   navigation,
+  tipNavigation,
   onDismiss,
   onTargetLost,
   dismissOnOutsideInteraction = false,
@@ -74,6 +81,14 @@ export const OnboardingPanel = ({
   const [validAnchor, setValidAnchor] = useState<HTMLElement | null>(null)
   const [positioner, setPositioner] = useState<HTMLElement | null>(null)
   const [positioned, setPositioned] = useState(false)
+  const visibleTipNavigation =
+    tipNavigation &&
+    tipNavigation.tipCount > 1 &&
+    tipNavigation.tipIndex >= 0 &&
+    tipNavigation.tipIndex < tipNavigation.tipCount
+      ? tipNavigation
+      : null
+  const showTipNavigation = !!visibleTipNavigation
 
   const reportTargetLost = useCallback(() => {
     if (lost.current) return
@@ -341,75 +356,142 @@ export const OnboardingPanel = ({
             <Box data-onboarding-content="" id={descriptionId}>
               {children}
             </Box>
-            {navigation && (
+            {(showTipNavigation || navigation) && (
               <Box
+                data-onboarding-footer=""
                 sx={{
                   display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  justifyContent: 'flex-end',
+                  flexDirection: 'column',
                   gap: 1,
                   px: '20px',
-                  pb: '12px',
+                  pb: showTipNavigation ? '14px' : '12px',
                   flexShrink: 0,
                 }}
               >
-                {navigation.pageCount > 1 && (
-                  <>
-                    <Box
-                      component="span"
-                      role="status"
-                      sx={{ mr: 'auto', fontSize: '11px' }}
-                    >
-                      <TText
-                        ns="avoin-map"
-                        keyName="onboarding.page_status"
-                        params={{
-                          current: navigation.pageIndex + 1,
-                          total: navigation.pageCount,
-                        }}
-                      />
-                    </Box>
+                {showTipNavigation && (
+                  <Box
+                    data-onboarding-tip-controls=""
+                    sx={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      mx: 'auto',
+                    }}
+                  >
+                    {Array.from(
+                      { length: visibleTipNavigation.tipCount },
+                      (_, tipIndex) => {
+                        const active =
+                          tipIndex === visibleTipNavigation.tipIndex
+                        return (
+                          <ButtonBase
+                            key={tipIndex}
+                            ref={active ? primaryRef : undefined}
+                            type="button"
+                            aria-label={t('onboarding.tip_position', {
+                              current: tipIndex + 1,
+                              total: visibleTipNavigation.tipCount,
+                            })}
+                            aria-current={active ? 'step' : undefined}
+                            onClick={() =>
+                              visibleTipNavigation.onSelectTip(tipIndex)
+                            }
+                            sx={{
+                              width: active ? 28 : 24,
+                              minWidth: active ? 28 : 24,
+                              height: 32,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              borderRadius: '3px',
+                            }}
+                          >
+                            <Box
+                              component="span"
+                              sx={{
+                                width: active ? 20 : 8,
+                                height: 8,
+                                borderRadius: '5px',
+                                backgroundColor: active ? '#000' : '#a0a0a0',
+                                pointerEvents: 'none',
+                              }}
+                            />
+                          </ButtonBase>
+                        )
+                      }
+                    )}
+                  </Box>
+                )}
+                {navigation && (
+                  <Box
+                    sx={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      justifyContent: 'flex-end',
+                      gap: 1,
+                    }}
+                  >
+                    {navigation.pageCount > 1 && (
+                      <>
+                        <Box
+                          component="span"
+                          role="status"
+                          sx={{ mr: 'auto', fontSize: '11px' }}
+                        >
+                          <TText
+                            ns="avoin-map"
+                            keyName="onboarding.page_status"
+                            params={{
+                              current: navigation.pageIndex + 1,
+                              total: navigation.pageCount,
+                            }}
+                          />
+                        </Box>
+                        <ButtonBase
+                          aria-label={t('onboarding.previous_page')}
+                          disabled={navigation.pageIndex === 0}
+                          onClick={() => {
+                            if (navigation.pageIndex === 1)
+                              primaryRef.current?.focus()
+                            navigation.onPreviousPage()
+                          }}
+                          sx={{ minHeight: 32, px: 1, borderRadius: '3px' }}
+                        >
+                          <TText
+                            ns="avoin-map"
+                            keyName="onboarding.previous_page"
+                          />
+                        </ButtonBase>
+                      </>
+                    )}
                     <ButtonBase
-                      aria-label={t('onboarding.previous_page')}
-                      disabled={navigation.pageIndex === 0}
+                      ref={showTipNavigation ? undefined : primaryRef}
+                      aria-label={t(
+                        navigation.isLast ? 'onboarding.done' : 'onboarding.next'
+                      )}
                       onClick={() => {
-                        if (navigation.pageIndex === 1)
-                          primaryRef.current?.focus()
-                        navigation.onPreviousPage()
+                        if (navigation.isLast) restoreAnchorFocus()
+                        navigation.onNext()
                       }}
-                      sx={{ minHeight: 32, px: 1, borderRadius: '3px' }}
+                      sx={{
+                        minHeight: 32,
+                        px: 1,
+                        border: '1px solid currentColor',
+                        borderRadius: '3px',
+                      }}
                     >
                       <TText
                         ns="avoin-map"
-                        keyName="onboarding.previous_page"
+                        keyName={
+                          navigation.isLast
+                            ? 'onboarding.done'
+                            : 'onboarding.next'
+                        }
                       />
                     </ButtonBase>
-                  </>
+                  </Box>
                 )}
-                <ButtonBase
-                  ref={primaryRef}
-                  aria-label={t(
-                    navigation.isLast ? 'onboarding.done' : 'onboarding.next'
-                  )}
-                  onClick={() => {
-                    if (navigation.isLast) restoreAnchorFocus()
-                    navigation.onNext()
-                  }}
-                  sx={{
-                    minHeight: 32,
-                    px: 1,
-                    border: '1px solid currentColor',
-                    borderRadius: '3px',
-                  }}
-                >
-                  <TText
-                    ns="avoin-map"
-                    keyName={
-                      navigation.isLast ? 'onboarding.done' : 'onboarding.next'
-                    }
-                  />
-                </ButtonBase>
               </Box>
             )}
           </Popover.Popup>

@@ -191,12 +191,10 @@ const Journey = ({
       sx={{ width: active === 'account' ? '17rem' : '18.6875rem' }}
       onDismiss={sequence.dismiss}
       onTargetLost={() => sequence.cancel('target-lost')}
-      navigation={{
-        pageIndex: sequence.pageIndex,
-        pageCount: sequence.pageCount,
-        isLast: sequence.isLast,
-        onNext: sequence.advance,
-        onPreviousPage: sequence.previousPage,
+      tipNavigation={{
+        tipIndex: sequence.tipIndex,
+        tipCount: sequence.tipCount,
+        onSelectTip: sequence.selectTip,
       }}
     >
       <SavedCopy name={`tip.${active}.body`} />

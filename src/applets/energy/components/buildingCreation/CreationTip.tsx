@@ -49,20 +49,13 @@ const Tip = ({
       sequence.start(true)
     }
   }, [anchor, controller, sequence])
-  return eligible.current && anchor && sequence.status === 'active' ? (
+  return eligible.current && sequence.status === 'active' ? (
     <OnboardingPanel
       open
       anchor={anchor}
       label={t('creation.tip.label')}
       onDismiss={sequence.dismiss}
       onTargetLost={() => sequence.cancel('target-lost')}
-      navigation={{
-        pageIndex: 0,
-        pageCount: 1,
-        isLast: true,
-        onNext: sequence.advance,
-        onPreviousPage: sequence.previousPage,
-      }}
     >
       <CreationCopy name="tip.body" />
     </OnboardingPanel>

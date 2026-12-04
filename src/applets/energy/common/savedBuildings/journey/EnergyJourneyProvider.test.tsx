@@ -13,7 +13,11 @@ import {
   EnergyJourneyProvider,
   useEnergySavedCardRef,
 } from './EnergyJourneyProvider'
-import { ENERGY_JOURNEY_VERSION, readEnergyJourney } from './lifetime'
+import {
+  ENERGY_JOURNEY_VERSION,
+  readEnergyJourney,
+  writeEnergyJourney,
+} from './lifetime'
 
 let mockAccount = 'journey-A'
 let mockScope: string | null = 'session-A'
@@ -46,17 +50,31 @@ jest.mock('#/components/common/Onboarding/OnboardingPanel', () => ({
     anchor?.isConnected && !anchor.hidden,
   OnboardingPanel: ({
     label,
-    navigation,
+    tipNavigation,
     onDismiss,
   }: {
     label: string
-    navigation: { onNext: () => void }
+    tipNavigation: {
+      tipIndex: number
+      tipCount: number
+      onSelectTip: (tipIndex: number) => void
+    }
     onDismiss: () => void
   }) => {
     mockEnd = onDismiss
     return (
       <div role="dialog" aria-label={label}>
-        <button onClick={navigation.onNext}>Next</button>
+        {Array.from({ length: tipNavigation.tipCount }, (_, tipIndex) => (
+          <button
+            key={tipIndex}
+            aria-current={
+              tipIndex === tipNavigation.tipIndex ? 'step' : undefined
+            }
+            onClick={() => tipNavigation.onSelectTip(tipIndex)}
+          >
+            Tip {tipIndex + 1}
+          </button>
+        ))}
         <button onClick={onDismiss}>Close</button>
       </div>
     )
@@ -118,7 +136,7 @@ beforeEach(() => {
   mockRoute = '/en/energy'
   mockEnd = null
 })
-it('waits for both actual targets without consuming the run, then shows one ordered tip at a time', async () => {
+it('waits for both targets, then selects and revisits ordered tips without consuming the run', async () => {
   const view = render(<Harness account={false} />)
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(
@@ -129,18 +147,33 @@ it('waits for both actual targets without consuming the run, then shows one orde
     name: 'saved_buildings.tip.saved-buildings.label',
   })
   expect(screen.getAllByRole('dialog')).toHaveLength(1)
-  fireEvent.click(screen.getByText('Next'))
+  fireEvent.click(screen.getByText('Tip 2'))
   await screen.findByRole('dialog', {
     name: 'saved_buildings.tip.account.label',
   })
-  fireEvent.click(screen.getByText('Next'))
+  fireEvent.click(screen.getByText('Tip 1'))
+  await screen.findByRole('dialog', {
+    name: 'saved_buildings.tip.saved-buildings.label',
+  })
+  fireEvent.click(screen.getByText('Tip 2'))
+  await screen.findByRole('dialog', {
+    name: 'saved_buildings.tip.account.label',
+  })
+  fireEvent.click(screen.getByText('Close'))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(
     readEnergyJourney(JSON.stringify([mockAccount, mockAccount]))?.status
-  ).toBe('completed')
+  ).toBe('dismissed')
   view.unmount()
   render(<Harness />)
   expect(screen.queryByRole('dialog')).toBeNull()
+})
+it('keeps an existing completion marker terminal', () => {
+  const account = JSON.stringify([mockAccount, mockAccount])
+  writeEnergyJourney(account, 'completed')
+  render(<Harness />)
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(readEnergyJourney(account)?.status).toBe('completed')
 })
 it.each(['route', 'target', 'identity', 'sign-out'] as const)(
   'cancels on %s loss and preserves a different account lifetime',
@@ -181,7 +214,7 @@ it.each(['route', 'target', 'identity', 'sign-out'] as const)(
 it('does not replay on same-session rerender and persists dismissal across another login', async () => {
   const view = render(<Harness />)
   await screen.findByRole('dialog')
-  fireEvent.click(screen.getByText('Next'))
+  fireEvent.click(screen.getByText('Tip 2'))
   view.rerender(<Harness />)
   expect(screen.getByRole('dialog')).toHaveAccessibleName(
     'saved_buildings.tip.account.label'
@@ -216,7 +249,7 @@ const ActualAccountHarness = ({ account }: { account: string }) => (
     </AccountAnchorProvider>
   </AppThemeProvider>
 )
-it.each(['completed', 'dismissed', 'cancelled'] as const)(
+it.each(['dismissed', 'cancelled'] as const)(
   'waits for the incoming actual account menu, then retains its %s lifetime',
   async (terminal) => {
     const first = mockAccount
@@ -273,14 +306,8 @@ it.each(['completed', 'dismissed', 'cancelled'] as const)(
       act(() =>
         useUserStore.setState({ userDataState: UserDataState.Fetching })
       )
-    } else if (terminal === 'dismissed') {
-      fireEvent.click(screen.getByText('Close'))
     } else {
-      fireEvent.click(screen.getByText('Next'))
-      await screen.findByRole('dialog', {
-        name: 'saved_buildings.tip.account.label',
-      })
-      fireEvent.click(screen.getByText('Next'))
+      fireEvent.click(screen.getByText('Close'))
     }
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(localStorage.getItem(markerKey(mockAccount))).toContain(terminal)
@@ -310,7 +337,7 @@ it('waits when a sidebar covers the map account control, then selects a reachabl
     await screen.findByRole('dialog', {
       name: 'saved_buildings.tip.saved-buildings.label',
     })
-    fireEvent.click(screen.getByText('Next'))
+    fireEvent.click(screen.getByText('Tip 2'))
     await screen.findByRole('dialog', {
       name: 'saved_buildings.tip.account.label',
     })

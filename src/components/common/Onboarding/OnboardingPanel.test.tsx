@@ -6,7 +6,12 @@ import { AppThemeProvider } from '#/common/style/theme'
 import { OnboardingPanel } from './OnboardingPanel'
 
 jest.mock('@tolgee/react', () => ({
-  useTranslate: () => ({ t: (key: string) => key }),
+  useTranslate: () => ({
+    t: (key: string, params?: { current?: number; total?: number }) =>
+      key === 'onboarding.tip_position'
+        ? `${key}.${params?.current}.${params?.total}`
+        : key,
+  }),
 }))
 jest.mock('#/components/common/TText', () => ({
   __esModule: true,
@@ -152,6 +157,73 @@ describe('OnboardingPanel with a real Base UI popover', () => {
     expect(anchor).toHaveFocus()
     unmount()
     anchor.remove()
+  })
+
+  it('has only the top close by default', async () => {
+    const anchor = createAnchor()
+    const { unmount } = render(panel({ anchor, navigation: undefined }))
+    await screen.findByRole('dialog')
+    const close = screen.getByRole('button', { name: 'onboarding.close' })
+    await waitFor(() => expect(close).toHaveFocus())
+    expect(
+      screen.queryByRole('button', { name: 'onboarding.next' })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'onboarding.done' })
+    ).not.toBeInTheDocument()
+    expect(
+      document.querySelector('[data-onboarding-footer]')
+    ).not.toBeInTheDocument()
+    unmount()
+    anchor.remove()
+  })
+
+  it('names selectable journey marks and focuses the selected mark after reanchoring', async () => {
+    const first = createAnchor()
+    const last = createAnchor()
+    const onSelectTip = jest.fn()
+    const firstPanel = panel({
+      anchor: first,
+      navigation: undefined,
+      tipNavigation: { tipIndex: 0, tipCount: 3, onSelectTip },
+    })
+    const { rerender, unmount } = render(
+      <React.Fragment key="first">{firstPanel}</React.Fragment>
+    )
+    const firstMark = await screen.findByRole('button', {
+      name: 'onboarding.tip_position.1.3',
+    })
+    await waitFor(() => expect(firstMark).toHaveFocus())
+    expect(firstMark).toHaveAttribute('aria-current', 'step')
+    const lastMark = screen.getByRole('button', {
+      name: 'onboarding.tip_position.3.3',
+    })
+    expect(lastMark).not.toHaveAttribute('aria-current')
+    expect(lastMark).toHaveStyle({
+      width: '24px',
+      minWidth: '24px',
+      height: '32px',
+    })
+    fireEvent.click(lastMark)
+    expect(onSelectTip).toHaveBeenCalledWith(2)
+
+    rerender(
+      <React.Fragment key="last">
+        {panel({
+          anchor: last,
+          navigation: undefined,
+          tipNavigation: { tipIndex: 2, tipCount: 3, onSelectTip },
+        })}
+      </React.Fragment>
+    )
+    const selectedLastMark = await screen.findByRole('button', {
+      name: 'onboarding.tip_position.3.3',
+    })
+    await waitFor(() => expect(selectedLastMark).toHaveFocus())
+    expect(selectedLastMark).toHaveAttribute('aria-current', 'step')
+    unmount()
+    first.remove()
+    last.remove()
   })
 
   it('cancels once when viewport changes hide the target without a DOM or size mutation', async () => {

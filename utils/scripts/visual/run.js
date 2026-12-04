@@ -529,9 +529,8 @@ const captureScreenshot = async ({
     })
   )
 
-  const page = await context.newPage()
-
   try {
+    const page = await context.newPage()
     const response = await gotoScenario({ page, scenario })
     const status = response ? response.status() : null
     if (status && status >= 400) {
@@ -854,8 +853,13 @@ const run = async () => {
   }
 }
 
-run().catch((error) => {
-  const message = error instanceof Error ? error.stack || error.message : String(error)
-  console.error(message)
-  process.exit(1)
-})
+if (require.main === module) {
+  run().catch((error) => {
+    const message =
+      error instanceof Error ? error.stack || error.message : String(error)
+    console.error(message)
+    process.exit(1)
+  })
+}
+
+module.exports = { captureScreenshot }

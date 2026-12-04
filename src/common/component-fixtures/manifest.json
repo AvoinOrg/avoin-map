@@ -2980,6 +2980,12 @@
     ],
     "states": [
       {
+        "id": "open-journey",
+        "label": "Open three-tip journey",
+        "waitFor": "[data-testid=\"onboarding-panel-ready\"]",
+        "locale": "fi"
+      },
+      {
         "id": "saved-buildings",
         "label": "Saved buildings",
         "waitFor": "[data-testid=\"onboarding-panel-ready\"]",
