@@ -13,6 +13,7 @@ import {
 import LayerMenuAccordion from '#/components/common/LayerMenuAccordion'
 import TText from '#/components/common/TText'
 import LayerItem from './LayerItem'
+import { useMapControlHelpEnabled } from '../MapControlAnchorContext'
 
 type Props = {
   headerLabel?: string
@@ -23,6 +24,7 @@ type Props = {
   onToggleLayer: (layerGroup: ListedLayerGroup) => void
   onInfoToggle?: () => void
   onClose: () => void
+  onKeyDownCapture?: React.KeyboardEventHandler<HTMLElement>
   listSx?: AppSxProps
   scrollMaxHeight?: string
 }
@@ -75,7 +77,11 @@ const LayerMenuAccordionRow = ({
   showBottomSeparator: boolean
 }) => {
   const { t } = useTranslate(item.translationNs)
+  const helpEnabled = useMapControlHelpEnabled()
+  const [headerAnchor, setHeaderAnchor] =
+    React.useState<HTMLButtonElement | null>(null)
   const ContentComponent = item.ContentComponent
+  const HeaderActionComponent = item.HeaderActionComponent
   const ariaLabel = item.ariaLabelTranslationKey
     ? t(item.ariaLabelTranslationKey)
     : t(item.titleTranslationKey)
@@ -91,6 +97,12 @@ const LayerMenuAccordionRow = ({
       backgroundImageSrc={item.backgroundImageSrc}
       onTransitionEnd={onInfoToggle}
       showBottomSeparator={showBottomSeparator}
+      triggerRef={helpEnabled ? setHeaderAnchor : undefined}
+      headerAction={
+        helpEnabled && HeaderActionComponent ? (
+          <HeaderActionComponent anchor={headerAnchor} />
+        ) : undefined
+      }
     >
       {item.content}
       {ContentComponent && <ContentComponent />}
@@ -203,6 +215,7 @@ const LayerMenuContent = ({
   onToggleLayer,
   onInfoToggle,
   onClose,
+  onKeyDownCapture,
   listSx,
   scrollMaxHeight,
 }: Props) => {
@@ -210,6 +223,7 @@ const LayerMenuContent = ({
 
   return (
     <Box
+      onKeyDownCapture={onKeyDownCapture}
       sx={{
         display: 'flex',
         flexDirection: 'column',

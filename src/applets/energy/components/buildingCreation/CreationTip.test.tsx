@@ -1,6 +1,6 @@
 import React from 'react'
 import '@testing-library/jest-dom'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import { AppThemeProvider } from '#/common/style/theme'
 import type { CreationController } from 'applets/energy/common/buildingCreation/controller'
@@ -10,13 +10,11 @@ let mockController: CreationController | null = null
 
 jest.mock('@tolgee/react', () => ({
   useTranslate: () => ({ t: (key: string) => key }),
+  T: ({ keyName }: { keyName: string }) => <>{keyName}</>,
 }))
-jest.mock(
-  'applets/energy/common/buildingCreation/CreationProvider',
-  () => ({
-    useCreationController: () => mockController,
-  })
-)
+jest.mock('applets/energy/common/buildingCreation/CreationProvider', () => ({
+  useCreationController: () => mockController,
+}))
 jest.mock('./CreationSections', () => ({
   CreationCopy: ({ name }: { name: string }) => <span>{name}</span>,
 }))
@@ -59,7 +57,12 @@ test('a lost map target cancels the controller tip and restoring it does not rep
     </AppThemeProvider>
   )
 
-  await screen.findByRole('dialog', { name: 'creation.tip.label' })
+  await screen.findByRole('dialog', { name: 'onboarding.creation.label' })
+  expect(
+    screen
+      .getByRole('button', { name: 'onboarding.close' })
+      .querySelector('img')
+  ).toHaveStyle({ filter: 'invert(1)' })
   expect(
     screen.queryByRole('button', { name: 'onboarding.done' })
   ).not.toBeInTheDocument()
@@ -77,6 +80,10 @@ test('a lost map target cancels the controller tip and restoring it does not rep
     </AppThemeProvider>
   )
   expect(screen.queryByRole('dialog')).toBeNull()
+  fireEvent.click(
+    screen.getByRole('button', { name: 'onboarding.creation.replay_label' })
+  )
+  await screen.findByRole('dialog', { name: 'onboarding.creation.label' })
   view.unmount()
   anchor.remove()
 })

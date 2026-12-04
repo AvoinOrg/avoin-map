@@ -46,7 +46,10 @@ type Props = {
   tipNavigation?: TipNavigation
   onDismiss: () => void
   onTargetLost: () => void
+  onTargetReady?: () => void
   dismissOnOutsideInteraction?: boolean
+  returnFocus?: HTMLElement | null
+  helpOwner?: string
   sx?: AppSxProps
 }
 
@@ -66,7 +69,10 @@ export const OnboardingPanel = ({
   tipNavigation,
   onDismiss,
   onTargetLost,
+  onTargetReady,
   dismissOnOutsideInteraction = false,
+  returnFocus,
+  helpOwner,
   sx,
 }: Props) => {
   const { t } = useTranslate('avoin-map')
@@ -78,6 +84,8 @@ export const OnboardingPanel = ({
   const openerRef = useRef<HTMLElement | null>(null)
   const targetLostCallback = useRef(onTargetLost)
   targetLostCallback.current = onTargetLost
+  const targetReadyCallback = useRef(onTargetReady)
+  targetReadyCallback.current = onTargetReady
   const [validAnchor, setValidAnchor] = useState<HTMLElement | null>(null)
   const [positioner, setPositioner] = useState<HTMLElement | null>(null)
   const [positioned, setPositioned] = useState(false)
@@ -156,11 +164,32 @@ export const OnboardingPanel = ({
   useEffect(() => {
     setPositioned(false)
     if (!positioner || !open || !validAnchor) return
+    let readyFrame: number | null = null
+    let readyReported = false
     const check = () => {
       if (positioner.hasAttribute('data-anchor-hidden')) {
+        if (readyFrame != null) cancelAnimationFrame(readyFrame)
+        readyFrame = null
         reportTargetLost()
       } else if (positioner.style.getPropertyValue('--available-width')) {
         setPositioned(true)
+        if (
+          targetReadyCallback.current &&
+          !readyReported &&
+          readyFrame == null
+        ) {
+          readyFrame = requestAnimationFrame(() => {
+            readyFrame = null
+            if (
+              positioner.hasAttribute('data-anchor-hidden') ||
+              !positioner.style.getPropertyValue('--available-width')
+            )
+              return
+            readyReported = true
+            lost.current = false
+            targetReadyCallback.current?.()
+          })
+        }
       }
     }
     const observer = new MutationObserver(check)
@@ -169,26 +198,34 @@ export const OnboardingPanel = ({
       attributeFilter: ['style', 'data-anchor-hidden'],
     })
     check()
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      if (readyFrame != null) cancelAnimationFrame(readyFrame)
+    }
   }, [positioner, open, validAnchor, reportTargetLost])
 
-  const restoreAnchorFocus = () => {
+  const restoreAnchorFocus = useCallback(() => {
     const canFocus = (element: HTMLElement | null): element is HTMLElement =>
       isOnboardingTargetAvailable(element) &&
       element.matches(
         'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex], [contenteditable="true"]'
       )
-    const target = canFocus(anchor)
-      ? anchor
-      : canFocus(openerRef.current)
-        ? openerRef.current
-        : null
+    const target = canFocus(returnFocus ?? null)
+      ? returnFocus
+      : canFocus(anchor)
+        ? anchor
+        : canFocus(openerRef.current)
+          ? openerRef.current
+          : null
     target?.focus({ preventScroll: true })
-  }
-  const dismiss = (restoreFocus: boolean) => {
-    if (restoreFocus) restoreAnchorFocus()
-    onDismiss()
-  }
+  }, [anchor, returnFocus])
+  const dismiss = useCallback(
+    (restoreFocus: boolean) => {
+      if (restoreFocus) restoreAnchorFocus()
+      onDismiss()
+    },
+    [onDismiss, restoreAnchorFocus]
+  )
 
   return (
     <Popover.Root
@@ -228,6 +265,7 @@ export const OnboardingPanel = ({
           <Popover.Popup
             aria-label={label}
             aria-describedby={descriptionId}
+            data-onboarding-owner={helpOwner}
             initialFocus={() => primaryRef.current ?? closeRef.current}
             finalFocus={false}
             data-testid={
@@ -468,7 +506,9 @@ export const OnboardingPanel = ({
                     <ButtonBase
                       ref={showTipNavigation ? undefined : primaryRef}
                       aria-label={t(
-                        navigation.isLast ? 'onboarding.done' : 'onboarding.next'
+                        navigation.isLast
+                          ? 'onboarding.done'
+                          : 'onboarding.next'
                       )}
                       onClick={() => {
                         if (navigation.isLast) restoreAnchorFocus()

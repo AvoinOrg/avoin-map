@@ -108,6 +108,7 @@ export type SidebarPanelExtensionTabMetadata = {
   tabIconSx?: AppSxProps
   tabButtonId: string
   tabPanelId: string
+  tabButtonRef?: (node: HTMLButtonElement | null) => void
 }
 
 export type SidebarBoundaryRegistration<M extends SidebarMode = SidebarMode> = {

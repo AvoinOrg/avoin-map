@@ -127,6 +127,10 @@ type BuildingInfoTabPagesProps = {
   forceMobileLayout?: boolean
   isDesktopFullscreenLayout?: boolean
   onActiveTabChange?: (tabId: BuildingInfoTabId) => void
+  onTabAnchorChange?: (
+    tabId: BuildingInfoTabId,
+    node: HTMLButtonElement | null
+  ) => void
   onClose: () => void
   onCollapse: (tabId: BuildingInfoTabId) => void
 }
@@ -160,6 +164,10 @@ type BuildingInfoActionRailProps = {
   orientation?: 'row' | 'column'
   ariaLabels: Pick<BuildingInfoActionLabels, 'overview' | 'renovation'>
   onModeChange: (mode: BuildingInfoDesktopMode) => void
+  onModeAnchorChange?: (
+    mode: BuildingInfoDesktopMode,
+    node: HTMLButtonElement | null
+  ) => void
 }
 
 type BuildingInfoInlineTooltipTriggerProps = Omit<
@@ -3358,6 +3366,7 @@ export const BuildingInfoTabPages = ({
   forceMobileLayout = false,
   isDesktopFullscreenLayout = false,
   onActiveTabChange,
+  onTabAnchorChange,
   onClose,
   onCollapse,
 }: BuildingInfoTabPagesProps) => {
@@ -3649,6 +3658,7 @@ export const BuildingInfoTabPages = ({
             tabName={tabLabel}
             tabAriaLabel={tabLabel}
             tabIcon={isBasicTab ? <TwoPanelIcon /> : <ThreePanelIcon />}
+            tabButtonRef={(node) => onTabAnchorChange?.(tab.id, node)}
           >
             <SidebarPanelExtensionPageContainer
               additionalControls={additionalControls}
@@ -3728,6 +3738,7 @@ export const BuildingInfoActionRail = ({
   orientation = 'column',
   ariaLabels,
   onModeChange,
+  onModeAnchorChange,
 }: BuildingInfoActionRailProps) => {
   const tooltipSide: BuildingInfoTooltipSide =
     orientation === 'row' ? 'top' : 'right'
@@ -3774,6 +3785,16 @@ export const BuildingInfoActionRail = ({
             {(triggerProps) => (
               <IconButton
                 {...triggerProps}
+                ref={(node) => {
+                  onModeAnchorChange?.(mode, node)
+                  const triggerRef = triggerProps.ref
+                  if (typeof triggerRef === 'function') triggerRef(node)
+                  else if (triggerRef) {
+                    ;(
+                      triggerRef as React.MutableRefObject<HTMLButtonElement | null>
+                    ).current = node
+                  }
+                }}
                 type="button"
                 aria-label={action.label}
                 aria-pressed={active}

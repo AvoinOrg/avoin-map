@@ -24,8 +24,10 @@ import {
 } from '#/common/style/theme/constants'
 import { useMapStore, useUIStore } from '#/common/store'
 import { LayerToggleRowAccordion } from '#/components/common/LayerToggleRow'
+import { IconButton } from '#/components/common/Button'
 import SquishedSwitchWithLabel from '#/components/common/SquishedSwitchWithLabel'
 import TText from '#/components/common/TText'
+import { InfoCircle } from '#/components/icons'
 import { IntoSlot } from '#/components/context/slotsContext'
 import {
   IntoSidebarPanelExtensionActionRailSlot,
@@ -99,6 +101,12 @@ import {
 } from '../layers/ventilationLayerConf'
 import { listedBackgroundBuildingFiltersAccordion } from '../common/constants'
 import { useAppletStore } from '../state/appletStore'
+import {
+  EnergyHomeHelpProvider,
+  EnergyMapHelpHeaderTrigger,
+  EnergyMapHelpPanelTrigger,
+} from '../components/help/EnergyHomeHelp'
+import { EnergyBuildingHelp } from '../components/help/EnergyBuildingHelp'
 
 const SIDEBAR_CONTENT_VERTICAL_PADDING = {
   mobile: '2.25rem',
@@ -279,7 +287,7 @@ const INITIAL_BUILDING_INFO_SHELL_STATE: BuildingInfoShellState = {
   isCollapsed: false,
 }
 
-const EnergyHomePage = ({ locale: localeProp }: EnergyHomePageProps) => {
+const EnergyHomePageContent = ({ locale: localeProp }: EnergyHomePageProps) => {
   const { t } = useTranslate('energiakartta')
   // Shares the card's identity-scoped query; errors/loading never imply empty.
   const savedBuildings = useSavedBuildingsList()
@@ -348,6 +356,71 @@ const EnergyHomePage = ({ locale: localeProp }: EnergyHomePageProps) => {
   )
   const [buildingInfoShellState, setBuildingInfoShellState] =
     React.useState<BuildingInfoShellState>(INITIAL_BUILDING_INFO_SHELL_STATE)
+  const [buildingTabAnchors, setBuildingTabAnchors] = React.useState<
+    Partial<Record<BuildingInfoTabId, HTMLButtonElement>>
+  >({})
+  const [buildingModeAnchors, setBuildingModeAnchors] = React.useState<
+    Partial<Record<BuildingInfoDesktopMode, HTMLButtonElement>>
+  >({})
+  const buildingHelpAutoUsed = React.useRef(false)
+  const buildingAnchorCleanupFrames = React.useRef(new Set<number>())
+  const [buildingHelpReplayAnchor, setBuildingHelpReplayAnchor] =
+    React.useState<HTMLButtonElement | null>(null)
+  const [buildingHelpReplaySignal, setBuildingHelpReplaySignal] =
+    React.useState(0)
+  const handleBuildingTabAnchorChange = React.useCallback(
+    (id: BuildingInfoTabId, node: HTMLButtonElement | null) => {
+      if (!node) {
+        const frame = window.requestAnimationFrame(() => {
+          buildingAnchorCleanupFrames.current.delete(frame)
+          setBuildingTabAnchors((current) => {
+            if (current[id]?.isConnected) return current
+            const next = { ...current }
+            delete next[id]
+            return next
+          })
+        })
+        buildingAnchorCleanupFrames.current.add(frame)
+        return
+      }
+      setBuildingTabAnchors((current) => {
+        if ((current[id] ?? null) === node) return current
+        return { ...current, [id]: node }
+      })
+    },
+    []
+  )
+  const handleBuildingModeAnchorChange = React.useCallback(
+    (mode: BuildingInfoDesktopMode, node: HTMLButtonElement | null) => {
+      if (!node) {
+        const frame = window.requestAnimationFrame(() => {
+          buildingAnchorCleanupFrames.current.delete(frame)
+          setBuildingModeAnchors((current) => {
+            if (current[mode]?.isConnected) return current
+            const next = { ...current }
+            delete next[mode]
+            return next
+          })
+        })
+        buildingAnchorCleanupFrames.current.add(frame)
+        return
+      }
+      setBuildingModeAnchors((current) => {
+        if ((current[mode] ?? null) === node) return current
+        return { ...current, [mode]: node }
+      })
+    },
+    []
+  )
+  React.useEffect(
+    () => () => {
+      buildingAnchorCleanupFrames.current.forEach((frame) =>
+        window.cancelAnimationFrame(frame)
+      )
+      buildingAnchorCleanupFrames.current.clear()
+    },
+    []
+  )
   const energyCertificateFillColorExpression = React.useMemo(
     () =>
       getEnergyCertificateFillColorExpression(activeEnergyCertificateClasses),
@@ -565,6 +638,23 @@ const EnergyHomePage = ({ locale: localeProp }: EnergyHomePageProps) => {
     setIsSidebarOpen(true)
     setSelectedFeatures([])
   }, [setIsSidebarOpen, setSelectedFeatures])
+  const prepareFooterHelpTarget = React.useCallback(() => {
+    setIsSidebarOpen(true)
+    if (hasAreaInfo) {
+      areaRuntime.close()
+      return
+    }
+    if (isBuildingInfoExpanded && activeBuildingInfoTab) {
+      handleCollapseBuildingInfo(activeBuildingInfoTab.id)
+    }
+  }, [
+    activeBuildingInfoTab,
+    areaRuntime,
+    handleCollapseBuildingInfo,
+    hasAreaInfo,
+    isBuildingInfoExpanded,
+    setIsSidebarOpen,
+  ])
 
   React.useEffect(() => {
     const resolvedTabId =
@@ -810,18 +900,41 @@ const EnergyHomePage = ({ locale: localeProp }: EnergyHomePageProps) => {
     setLayoutProperty,
   ])
 
+  const buildingHelpButton = selectedBuildingKey ? (
+    <IconButton
+      ref={setBuildingHelpReplayAnchor}
+      type="button"
+      size="small"
+      aria-label={t('onboarding.building.replay_label')}
+      onClick={() => setBuildingHelpReplaySignal((current) => current + 1)}
+      sx={{ width: 36, minWidth: 36, height: 36, color: '#111111' }}
+    >
+      <InfoCircle sx={{ width: 21, height: 21 }} />
+    </IconButton>
+  ) : null
   const buildingInfoActionRail =
     hasBuildingInfo && isBuildingInfoCollapsed ? (
-      <BuildingInfoActionRail
-        activeMode={activeBuildingInfoMode}
-        availableModes={buildingInfoTopology.availableTabs.map(
-          (tab) => tab.mode
-        )}
-        isCollapsed={isBuildingInfoCollapsed}
-        orientation={useBuildingInfoMobileLayout ? 'row' : 'column'}
-        ariaLabels={buildingInfoAriaLabels}
-        onModeChange={handleBuildingInfoModeChange}
-      />
+      <Box
+        sx={{
+          display: 'flex',
+          flexDirection: useBuildingInfoMobileLayout ? 'row' : 'column',
+          alignItems: 'center',
+          gap: 1,
+        }}
+      >
+        <BuildingInfoActionRail
+          activeMode={activeBuildingInfoMode}
+          availableModes={buildingInfoTopology.availableTabs.map(
+            (tab) => tab.mode
+          )}
+          isCollapsed={isBuildingInfoCollapsed}
+          orientation={useBuildingInfoMobileLayout ? 'row' : 'column'}
+          ariaLabels={buildingInfoAriaLabels}
+          onModeChange={handleBuildingInfoModeChange}
+          onModeAnchorChange={handleBuildingModeAnchorChange}
+        />
+        {buildingHelpButton}
+      </Box>
     ) : null
   const buildingInfoPanelRuntimeOptions = React.useMemo(
     () =>
@@ -842,20 +955,21 @@ const EnergyHomePage = ({ locale: localeProp }: EnergyHomePageProps) => {
   )
 
   return (
-    <SidebarPanelExtensionProvider
-      id="energiakartta-building-info-panel"
-      enabled={hasBuildingInfo || hasAreaInfo}
-      runtimeOptions={
-        hasAreaInfo
-          ? getEnergymapBuildingInfoPanelRuntimeOptions({
-              hasBuildingInfo: true,
-              isBuildingInfoCollapsed: false,
-              isMobileLayout: isMobile,
-              desktopContentWidthPx: 400,
-            })
-          : buildingInfoPanelRuntimeOptions
-      }
-    >
+    <EnergyHomeHelpProvider prepareFooterTarget={prepareFooterHelpTarget}>
+      <SidebarPanelExtensionProvider
+        id="energiakartta-building-info-panel"
+        enabled={hasBuildingInfo || hasAreaInfo}
+        runtimeOptions={
+          hasAreaInfo
+            ? getEnergymapBuildingInfoPanelRuntimeOptions({
+                hasBuildingInfo: true,
+                isBuildingInfoCollapsed: false,
+                isMobileLayout: isMobile,
+                desktopContentWidthPx: 400,
+              })
+            : buildingInfoPanelRuntimeOptions
+        }
+      >
       <IntoSidebarHeaderSlot>
         <SidebarHeader
           titlePaddingX={{
@@ -870,6 +984,7 @@ const EnergyHomePage = ({ locale: localeProp }: EnergyHomePageProps) => {
           }
           backgroundImage="/files/img/energiakartta/sidebar/main-hero-header-crop.jpg"
         />
+        <EnergyMapHelpHeaderTrigger />
       </IntoSidebarHeaderSlot>
       <IntoSidebarFooterSlot>
         <EnergySavedBuildingsFooter
@@ -890,7 +1005,13 @@ const EnergyHomePage = ({ locale: localeProp }: EnergyHomePageProps) => {
       {isBuildingInfoExpanded && buildingInfoPanels != null && (
         <IntoSidebarPanelExtensionPanelSlot panelId="main">
           <BuildingInfoTabPages
-            additionalControls={<EnergyAreaBackButton iconOnly />}
+            additionalControls={
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <EnergyAreaBackButton iconOnly />
+                <EnergyMapHelpPanelTrigger />
+                {buildingHelpButton}
+              </Box>
+            }
             key={`${selectedBuildingKey}:${buildingInfoTopology.signature}`}
             missingData={buildingInfoMissingData}
             locale={locale}
@@ -907,6 +1028,7 @@ const EnergyHomePage = ({ locale: localeProp }: EnergyHomePageProps) => {
               !useBuildingInfoMobileLayout
             }
             onActiveTabChange={handleBuildingInfoActiveTabChange}
+            onTabAnchorChange={handleBuildingTabAnchorChange}
             onClose={handleCloseBuildingInfo}
             onCollapse={handleCollapseBuildingInfo}
           />
@@ -916,6 +1038,34 @@ const EnergyHomePage = ({ locale: localeProp }: EnergyHomePageProps) => {
         <IntoSidebarPanelExtensionActionRailSlot>
           {buildingInfoActionRail}
         </IntoSidebarPanelExtensionActionRailSlot>
+      )}
+      {selectedBuildingKey && (
+        <EnergyBuildingHelp
+          key={selectedBuildingKey}
+          selectionKey={selectedBuildingKey}
+          overviewAnchor={
+            isBuildingInfoCollapsed
+              ? (buildingModeAnchors.twoPanel ?? null)
+              : (buildingTabAnchors.basic ?? null)
+          }
+          renovationAnchor={
+            isBuildingInfoCollapsed
+              ? (buildingModeAnchors.threePanel ?? null)
+              : (buildingTabAnchors.renovation ?? null)
+          }
+          hasOverview={buildingInfoTopology.availableTabs.some(
+            (tab) => tab.id === 'basic'
+          )}
+          hasRenovation={buildingInfoTopology.availableTabs.some(
+            (tab) => tab.id === 'renovation'
+          )}
+          autoEligible={!buildingHelpAutoUsed.current}
+          onAutoStart={() => {
+            buildingHelpAutoUsed.current = true
+          }}
+          replayAnchor={buildingHelpReplayAnchor}
+          replaySignal={buildingHelpReplaySignal}
+        />
       )}
       {shouldShowMobileEnergyCertificateControls && (
         <IntoSlot name={MAP_BOTTOM_LEFT_FLOATING_CONTROLS_SLOT}>
@@ -1073,8 +1223,13 @@ const EnergyHomePage = ({ locale: localeProp }: EnergyHomePageProps) => {
           <EnergySavedBuildingsCard />
         </Box>
       </SidebarContentBox>
-    </SidebarPanelExtensionProvider>
+      </SidebarPanelExtensionProvider>
+    </EnergyHomeHelpProvider>
   )
 }
+
+const EnergyHomePage = (props: EnergyHomePageProps) => (
+  <EnergyHomePageContent {...props} />
+)
 
 export default EnergyHomePage

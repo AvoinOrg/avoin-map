@@ -21,6 +21,11 @@ jest.mock('overlayscrollbars-react', () => ({
     <div>{children}</div>
   ),
 }))
+jest.mock('applets/energy/components/help/EnergyHomeHelp', () => ({
+  EnergyMapHelpPanelTrigger: () => (
+    <button data-testid="energy-area-map-help">Map help</button>
+  ),
+}))
 const request = {
   level: 'postal_code' as const,
   areaCode: '00100',
@@ -102,6 +107,7 @@ it.each(['fi', 'en'])(
     expect(await screen.findByTestId('energy-area-detail')).toHaveTextContent(
       locale === 'fi' ? '5 rakennusta' : '5 buildings'
     )
+    expect(screen.getByTestId('energy-area-map-help')).toBeInTheDocument()
     expectNoManualRefresh()
     expect(screen.getByTestId('energy-area-detail')).toHaveTextContent('60')
     expect(screen.getByTestId('energy-area-detail')).toHaveTextContent('2026')

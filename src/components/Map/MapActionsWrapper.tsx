@@ -3,10 +3,14 @@ import { MapButtons } from './MapButtonGroups'
 import { MapSearchBar } from './MapSearchBar'
 import { useUIStore } from '#/common/store'
 import { useIsMobile } from '#/common/hooks/ui/useIsMobile'
-import { MAP_CONTROL_EDGE_GUTTER_PX } from '#/common/constants/map'
+import {
+  MAP_CONTROL_EDGE_GUTTER_PX,
+  MAP_HELP_CONTROL_SLOT,
+} from '#/common/constants/map'
 import { selectActiveSidebarMode } from '#/common/utils/sidebarBoundaryRegistry'
 import { MAP_BUTTON_SIZE } from './MapButton'
 import { Slot } from '../context/slotsContext'
+import { useMapControlHelpEnabled } from './MapControlAnchorContext'
 
 export const MapActionsWrapper = () => {
   const minMapWidth = useUIStore((state) => state.mapDims.min?.width)
@@ -16,6 +20,7 @@ export const MapActionsWrapper = () => {
     selectActiveSidebarMode(state.sidebarBoundaries)
   )
   const isMobile = useIsMobile('desktop')
+  const mapHelpEnabled = useMapControlHelpEnabled()
   const isVertical = true
 
   const isSearchOpen = activeMapMenu === 'search'
@@ -72,6 +77,7 @@ export const MapActionsWrapper = () => {
                   : `calc(-${MAP_BUTTON_SIZE}px - 0.5rem)`,
               }}
             >
+              {mapHelpEnabled && <Slot name={MAP_HELP_CONTROL_SLOT} />}
               <Slot name="map-sticky-menu-toggle" />
             </Box>
             <MapButtons isVertical={isVertical} />

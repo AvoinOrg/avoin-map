@@ -6,7 +6,12 @@ import type { DropDownValueChangeEvent } from '#/components/common/DropDownSelec
 import DropDownSelectInset from '#/components/common/DropDownSelectInset'
 import DropDownSelectWithLabel from '#/components/common/DropDownSelectWithLabel'
 import SwitchWithLabel from '#/components/common/SwitchWithLabel'
+import { IconButton } from '#/components/common/Button'
+import { OnboardingPanel } from '#/components/common/Onboarding/OnboardingPanel'
+import TText from '#/components/common/TText'
+import { InfoCircle } from '#/components/icons'
 import type { SelectOption } from '#/common/types/general'
+import { useMapControlHelpEnabled } from '#/components/Map/MapControlAnchorContext'
 import {
   ENERGYMAP_BUILDING_TYPE_CODES,
   ENERGYMAP_BUILDING_TYPE_FILTER_ALL,
@@ -15,6 +20,7 @@ import {
 } from '../layers/buildingPolygonsLayerConf'
 import type { EnergymapBuildingTypeFilter } from '../layers/buildingPolygonsLayerConf'
 import { useAppletStore } from '../state/appletStore'
+import { useEnergyStandaloneHelp } from './help/EnergyHomeHelp'
 
 const CONTROL_TEXT_SX = {
   minWidth: 0,
@@ -39,6 +45,12 @@ const SWITCH_SX = {
   width: '100%',
 }
 
+const HELP_SWITCH_SX = {
+  ...SWITCH_SX,
+  minWidth: 0,
+  flex: '1 1 auto',
+}
+
 const SWITCH_CONTROL_SX = {
   '& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track': {
     backgroundColor: '#075CFF',
@@ -50,7 +62,55 @@ const SWITCH_LABEL_SX = {
   ml: '0.625rem',
 }
 
+const DecadeHelp = ({
+  mode,
+  decade,
+  anchor,
+}: {
+  mode: 'from' | 'only'
+  decade: number
+  anchor: HTMLInputElement | null
+}) => {
+  const { t } = useTranslate('energiakartta')
+  const [trigger, setTrigger] = React.useState<HTMLButtonElement | null>(null)
+  const help = useEnergyStandaloneHelp(`decade-${mode}`)
+  const range = `${decade} -${decade + 9}`
+
+  return (
+    <>
+      <IconButton
+        ref={setTrigger}
+        type="button"
+        size="small"
+        aria-label={t(`onboarding.decade.${mode}.replay_label`)}
+        onClick={help.start}
+        sx={{ width: 30, minWidth: 30, height: 30, color: '#111111' }}
+      >
+        <InfoCircle sx={{ width: 18, height: 18 }} />
+      </IconButton>
+      <OnboardingPanel
+        open={help.open}
+        anchor={anchor}
+        returnFocus={trigger}
+        helpOwner={`decade-${mode}`}
+        label={t(`onboarding.decade.${mode}.label`)}
+        side="left"
+        align="start"
+        onDismiss={help.dismiss}
+        onTargetLost={help.dismiss}
+      >
+        <TText
+          ns="energiakartta"
+          keyName={`onboarding.decade.${mode}.body`}
+          params={{ decade: range }}
+        />
+      </OnboardingPanel>
+    </>
+  )
+}
+
 const BackgroundBuildingFiltersAccordionContent = () => {
+  const helpEnabled = useMapControlHelpEnabled()
   const disabled = useAppletStore(
     (state) => state.effectiveGeography !== 'buildings'
   )
@@ -76,6 +136,12 @@ const BackgroundBuildingFiltersAccordionContent = () => {
   )
   const setShowOnlySelectedDecade = useAppletStore(
     (state) => state.setShowOnlySelectedDecade
+  )
+  const [fromSwitch, setFromSwitch] = React.useState<HTMLInputElement | null>(
+    null
+  )
+  const [onlySwitch, setOnlySwitch] = React.useState<HTMLInputElement | null>(
+    null
   )
 
   const buildingTypeOptions = React.useMemo<SelectOption[]>(
@@ -131,6 +197,43 @@ const BackgroundBuildingFiltersAccordionContent = () => {
 
     setSelectedConstructionDecade(selectedDecade)
   }
+
+  const fromSwitchControl = (
+    <SwitchWithLabel
+      inputRef={helpEnabled ? setFromSwitch : undefined}
+      checked={showBuildingsFromSelectedDecade}
+      ariaLabel={t(
+        'sidebar.background_filters.construction_year.show_from_decade'
+      )}
+      inputProps={{ role: 'switch' }}
+      onChange={(event) =>
+        setShowBuildingsFromSelectedDecade(event.target.checked)
+      }
+      disabled={disabled || !hasSelectedConstructionDecade}
+      sx={helpEnabled ? HELP_SWITCH_SX : SWITCH_SX}
+      controlSx={SWITCH_CONTROL_SX}
+      labelSx={SWITCH_LABEL_SX}
+    >
+      {t('sidebar.background_filters.construction_year.show_from_decade')}
+    </SwitchWithLabel>
+  )
+  const onlySwitchControl = (
+    <SwitchWithLabel
+      inputRef={helpEnabled ? setOnlySwitch : undefined}
+      checked={showOnlySelectedDecade}
+      ariaLabel={t(
+        'sidebar.background_filters.construction_year.show_only_decade'
+      )}
+      inputProps={{ role: 'switch' }}
+      onChange={(event) => setShowOnlySelectedDecade(event.target.checked)}
+      disabled={disabled || !hasSelectedConstructionDecade}
+      sx={helpEnabled ? HELP_SWITCH_SX : SWITCH_SX}
+      controlSx={SWITCH_CONTROL_SX}
+      labelSx={SWITCH_LABEL_SX}
+    >
+      {t('sidebar.background_filters.construction_year.show_only_decade')}
+    </SwitchWithLabel>
+  )
 
   return (
     <Box
@@ -195,36 +298,38 @@ const BackgroundBuildingFiltersAccordionContent = () => {
           px: '0.25rem',
         }}
       >
-        <SwitchWithLabel
-          checked={showBuildingsFromSelectedDecade}
-          ariaLabel={t(
-            'sidebar.background_filters.construction_year.show_from_decade'
-          )}
-          inputProps={{ role: 'switch' }}
-          onChange={(event) =>
-            setShowBuildingsFromSelectedDecade(event.target.checked)
-          }
-          disabled={disabled || !hasSelectedConstructionDecade}
-          sx={SWITCH_SX}
-          controlSx={SWITCH_CONTROL_SX}
-          labelSx={SWITCH_LABEL_SX}
-        >
-          {t('sidebar.background_filters.construction_year.show_from_decade')}
-        </SwitchWithLabel>
-        <SwitchWithLabel
-          checked={showOnlySelectedDecade}
-          ariaLabel={t(
-            'sidebar.background_filters.construction_year.show_only_decade'
-          )}
-          inputProps={{ role: 'switch' }}
-          onChange={(event) => setShowOnlySelectedDecade(event.target.checked)}
-          disabled={disabled || !hasSelectedConstructionDecade}
-          sx={SWITCH_SX}
-          controlSx={SWITCH_CONTROL_SX}
-          labelSx={SWITCH_LABEL_SX}
-        >
-          {t('sidebar.background_filters.construction_year.show_only_decade')}
-        </SwitchWithLabel>
+        {helpEnabled ? (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+            {fromSwitchControl}
+            {!disabled &&
+              hasSelectedConstructionDecade &&
+              showBuildingsFromSelectedDecade && (
+                <DecadeHelp
+                  mode="from"
+                  decade={selectedConstructionDecade}
+                  anchor={fromSwitch}
+                />
+              )}
+          </Box>
+        ) : (
+          fromSwitchControl
+        )}
+        {helpEnabled ? (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+            {onlySwitchControl}
+            {!disabled &&
+              hasSelectedConstructionDecade &&
+              showOnlySelectedDecade && (
+                <DecadeHelp
+                  mode="only"
+                  decade={selectedConstructionDecade}
+                  anchor={onlySwitch}
+                />
+              )}
+          </Box>
+        ) : (
+          onlySwitchControl
+        )}
       </Box>
     </Box>
   )

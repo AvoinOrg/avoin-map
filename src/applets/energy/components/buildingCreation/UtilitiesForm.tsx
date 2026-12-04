@@ -100,7 +100,13 @@ export const UtilitiesForm = ({
           <FieldStatus
             status={provenance}
             label={`${t(`utilities.field.${field.name}`)}: ${t(`utilities.status.${provenance}`)}`}
-            help={<UtilitiesCopy name={`status.${provenance}`} />}
+            help={
+              provenance === 'missing' ? (
+                <TText ns="energiakartta" keyName="onboarding.missing_fields" />
+              ) : (
+                <UtilitiesCopy name={`status.${provenance}`} />
+              )
+            }
           />
         }
         labelSx={{

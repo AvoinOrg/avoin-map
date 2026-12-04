@@ -1,9 +1,4 @@
-import React, {
-  ReactNode,
-  useCallback,
-  useMemo,
-  useRef,
-} from 'react'
+import React, { ReactNode, useCallback, useMemo, useRef } from 'react'
 import { Popover } from '@base-ui/react/popover'
 import { useTranslate } from '@tolgee/react'
 
@@ -24,6 +19,17 @@ import {
   mapButtonMenuModal,
 } from '../MapButtonMenu'
 import LayerMenuContent from './LayerMenuContent'
+import {
+  useMapControlAnchorRef,
+  useMapControlHelpEnabled,
+} from '../MapControlAnchorContext'
+import { useHelpOwnerBridge } from '#/components/common/HelpOwnerBridgeContext'
+
+const LAYER_MENU_HELP_OWNERS = new Set([
+  'zoom',
+  'decade-from',
+  'decade-only',
+])
 
 type ResolvedAnchorEl =
   | Element
@@ -96,7 +102,34 @@ const MapLayerButtonBase = ({
   const visibleLayerGroupIds = useVisibleLayerGroupIds()
   const activeMapMenu = useUIStore((state) => state.activeMapMenu)
   const setMapMenuState = useUIStore((state) => state.setMapMenuState)
+  const mapHelpEnabled = useMapControlHelpEnabled()
+  const activeHelpOwner = useHelpOwnerBridge()?.activeOwner ?? null
+  const layerMenuHelpActive =
+    mapHelpEnabled &&
+    mapMenuState === 'backgroundOverlayLayers' &&
+    activeHelpOwner != null &&
+    LAYER_MENU_HELP_OWNERS.has(activeHelpOwner)
   const anchorRef = useRef<HTMLButtonElement>(null)
+  const registerOverlayLayersAnchor = useMapControlAnchorRef('overlay-layers')
+  const triggerRefRef = useRef<React.Ref<HTMLButtonElement> | undefined>(
+    undefined
+  )
+  const setTriggerAnchor = useCallback(
+    (node: HTMLButtonElement | null) => {
+      anchorRef.current = node
+      if (mapMenuState === 'backgroundOverlayLayers') {
+        registerOverlayLayersAnchor(node)
+      }
+      const triggerRef = triggerRefRef.current
+      if (typeof triggerRef === 'function') triggerRef(node)
+      else if (triggerRef) {
+        ;(
+          triggerRef as React.MutableRefObject<HTMLButtonElement | null>
+        ).current = node
+      }
+    },
+    [mapMenuState, registerOverlayLayersAnchor]
+  )
   const { t } = useTranslate('avoin-map')
   const opacityLabel = t('map.menus.layer_opacity')
 
@@ -130,7 +163,46 @@ const MapLayerButtonBase = ({
     setMapMenuState(mapMenuState, false)
   }
 
-  const handleOpenChange = (nextOpen: boolean) => {
+  const isEventFromActiveHint = (target: EventTarget | null) => {
+    const hint =
+      target instanceof Element
+        ? target.closest('[data-onboarding-owner]')
+        : null
+    return hint?.getAttribute('data-onboarding-owner') === activeHelpOwner
+  }
+
+  const handleMenuKeyDownCapture: React.KeyboardEventHandler<HTMLElement> = (
+    event
+  ) => {
+    if (
+      event.key !== 'Escape' ||
+      !layerMenuHelpActive ||
+      isEventFromActiveHint(event.target) ||
+      !(event.target instanceof Node) ||
+      !event.currentTarget.contains(event.target)
+    )
+      return
+
+    // Base UI leaves a parent popover open while any nested popover is open.
+    // Close this menu directly when Escape came from another overlay control.
+    event.stopPropagation()
+    setMapMenuState(mapMenuState, false)
+  }
+
+  const handleOpenChange: NonNullable<
+    React.ComponentProps<typeof Popover.Root>['onOpenChange']
+  > = (nextOpen, details) => {
+    if (
+      !nextOpen &&
+      details.reason === 'escape-key' &&
+      layerMenuHelpActive &&
+      isEventFromActiveHint(details.event.target)
+    ) {
+      // The nested help panel owns this Escape. Keep the layer menu open while
+      // Base UI dismisses only that focused panel.
+      details.cancel()
+      return
+    }
     setMapMenuState(mapMenuState, nextOpen)
   }
 
@@ -150,6 +222,7 @@ const MapLayerButtonBase = ({
             ...resolvedTriggerProps
           } = triggerProps as TriggerRenderProps
           void ignoredColor
+          triggerRefRef.current = triggerRef
 
           return (
             <MapButton
@@ -158,16 +231,7 @@ const MapLayerButtonBase = ({
                 handleToggle()
                 triggerOnClick?.(event)
               }}
-              ref={(node) => {
-                anchorRef.current = node
-                if (typeof triggerRef === 'function') {
-                  triggerRef(node)
-                } else if (triggerRef) {
-                  ;(
-                    triggerRef as React.MutableRefObject<HTMLButtonElement | null>
-                  ).current = node
-                }
-              }}
+              ref={setTriggerAnchor}
               size="small"
               tooltip={tooltipLabel}
               isVertical={isVertical}
@@ -227,6 +291,7 @@ const MapLayerButtonBase = ({
               }
             }}
             onClose={handleCloseMenu}
+            onKeyDownCapture={handleMenuKeyDownCapture}
             listSx={listSx}
             scrollMaxHeight={scrollMaxHeight}
           />

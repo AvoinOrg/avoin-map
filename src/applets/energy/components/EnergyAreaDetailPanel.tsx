@@ -7,6 +7,7 @@ import { SidebarPanelExtensionPageContainer } from '#/components/Sidebar/Sidebar
 import { useEnergyAreaRuntime } from 'applets/energy/common/areas/AreaRuntimeContext'
 import EnergyAreaMetrics from 'applets/energy/components/EnergyAreaMetrics'
 import EnergyAreaBackButton from 'applets/energy/components/EnergyAreaBackButton'
+import { EnergyMapHelpPanelTrigger } from 'applets/energy/components/help/EnergyHomeHelp'
 
 const ns = 'energiakartta'
 const prefix = 'sidebar.area_map.'
@@ -43,7 +44,12 @@ const EnergyAreaDetailPanel = ({ locale }: { locale: string }) => {
     <SidebarPanelExtensionPageContainer
       onClose={runtime.close}
       closeAriaLabel={t(`${prefix}close`)}
-      additionalControls={<EnergyAreaBackButton />}
+      additionalControls={
+        <>
+          <EnergyAreaBackButton />
+          <EnergyMapHelpPanelTrigger />
+        </>
+      }
       controlsSx={{
         position: 'static',
         backgroundColor: '#fff',

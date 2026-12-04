@@ -658,6 +658,7 @@ export const SidebarPanelExtensionTabRail = ({
           selected={tab.tabId === activeTabId}
           buttonId={tab.tabButtonId}
           controlsId={tab.tabPanelId}
+          buttonRef={tab.tabButtonRef}
           onSelect={onTabChange}
           sx={tab.tabButtonSx}
           iconSx={tab.tabIconSx}

@@ -70,6 +70,9 @@ export type ListedLayerAccordionItem = {
   addOptions?: LayerGroupAddOptionsWithOrderLevel
   content?: ReactNode
   ContentComponent?: ComponentType
+  HeaderActionComponent?: ComponentType<{
+    anchor: HTMLButtonElement | null
+  }>
   items?: ListedLayerMenuItem[]
 }
 

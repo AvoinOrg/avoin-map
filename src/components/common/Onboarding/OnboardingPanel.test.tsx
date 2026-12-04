@@ -115,6 +115,69 @@ describe('OnboardingPanel with a real Base UI popover', () => {
     unmount()
   })
 
+  it('cancels an initially unavailable target immediately without a late popup', () => {
+    const anchor = createAnchor()
+    const bounds = anchor.getBoundingClientRect()
+    let available = false
+    anchor.getClientRects = () =>
+      (available ? [bounds] : []) as unknown as DOMRectList
+    const onTargetLost = jest.fn()
+    const { unmount } = render(panel({ anchor, onTargetLost }))
+
+    expect(onTargetLost).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    available = true
+    fireEvent(window, new Event('resize'))
+    expect(onTargetLost).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    unmount()
+    anchor.remove()
+  })
+
+  it('does not queue target readiness work for a default caller', async () => {
+    const anchor = createAnchor()
+    const requestFrame = jest.spyOn(window, 'requestAnimationFrame')
+    const { unmount } = render(panel({ anchor }))
+    try {
+      const dialog = await screen.findByRole('dialog')
+      await waitFor(() =>
+        expect(dialog).toHaveAttribute('data-testid', 'onboarding-panel-ready')
+      )
+      expect(
+        requestFrame.mock.calls.filter(([callback]) => !callback.name)
+      ).toHaveLength(0)
+    } finally {
+      requestFrame.mockRestore()
+      unmount()
+      anchor.remove()
+    }
+  })
+
+  it('closes a readiness-enabled panel when positioning reports a clipped anchor', async () => {
+    const anchor = createAnchor()
+    const onTargetLost = jest.fn()
+    const onTargetReady = jest.fn()
+    const { unmount } = render(
+      panel({ anchor, onTargetLost, onTargetReady })
+    )
+    const dialog = await screen.findByRole('dialog')
+    await waitFor(() => expect(onTargetReady).toHaveBeenCalledTimes(1))
+    const positioner = dialog.parentElement
+    expect(positioner).not.toBeNull()
+
+    await act(async () => {
+      positioner!.setAttribute('data-anchor-hidden', '')
+      await Promise.resolve()
+    })
+
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    expect(onTargetLost).toHaveBeenCalledTimes(1)
+    unmount()
+    anchor.remove()
+  })
+
   it('uses the close action and keeps page focus on progression', async () => {
     const anchor = createAnchor()
     const onDismiss = jest.fn()
@@ -157,6 +220,24 @@ describe('OnboardingPanel with a real Base UI popover', () => {
     expect(anchor).toHaveFocus()
     unmount()
     anchor.remove()
+  })
+
+  it('returns Escape focus to an explicit reachable trigger', async () => {
+    const anchor = createAnchor()
+    const trigger = createAnchor()
+    const onDismiss = jest.fn()
+    const { unmount } = render(
+      panel({ anchor, returnFocus: trigger, navigation: undefined, onDismiss })
+    )
+
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+
+    expect(onDismiss).toHaveBeenCalledTimes(1)
+    expect(trigger).toHaveFocus()
+    unmount()
+    anchor.remove()
+    trigger.remove()
   })
 
   it('has only the top close by default', async () => {

@@ -17,6 +17,10 @@ import MapBottomControls from './MapBottomControls'
 import { MapPopupHandler } from './MapPopupHandler'
 import { OverlayMessages } from './OverlayMessages'
 import { createMapTransformRequest } from './mapAuthTransformRequest'
+import {
+  useMapControlAnchorRef,
+  useMapControlHelpEnabled,
+} from './MapControlAnchorContext'
 
 const DEFAULT_CENTER = [15, 62] as [number, number]
 const DEFAULT_ZOOM = 5
@@ -39,6 +43,8 @@ export const MapHandler = ({ children }: Props) => {
   const windowSize = useUIStore((state) => state.windowSize)
 
   const mapDivRef = useRef<HTMLDivElement | null>(null)
+  const mapHelpEnabled = useMapControlHelpEnabled()
+  const registerMapAnchor = useMapControlAnchorRef('map')
 
   const _map = useMapInstanceStore((state) => state._map)
   const _setMap = useMapInstanceStore((state) => state._setMap)
@@ -308,6 +314,21 @@ export const MapHandler = ({ children }: Props) => {
           overflow: 'hidden',
         }}
       ></Box>
+      {mapHelpEnabled && (
+        <Box
+          ref={registerMapAnchor}
+          aria-hidden="true"
+          data-map-help-anchor=""
+          sx={{
+            position: 'absolute',
+            top: '50%',
+            left: '50%',
+            width: '1px',
+            height: '1px',
+            pointerEvents: 'none',
+          }}
+        />
+      )}
       <OverlayMessages message={overlayMessage}></OverlayMessages>
       <MapActionsWrapper></MapActionsWrapper>
       <MapBottomControls />

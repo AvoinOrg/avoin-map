@@ -1,5 +1,6 @@
 import { LayerOrderLevel, ListedLayerMenuItem } from '#/common/types/map'
 import BackgroundBuildingFiltersAccordionContent from 'applets/energy/components/BackgroundBuildingFiltersAccordionContent'
+import EnergyBuildingZoomHelp from 'applets/energy/components/help/EnergyBuildingZoomHelp'
 import energymapBuildingPolygonsLayerConf from 'applets/energy/layers/buildingPolygonsLayerConf'
 import {
   ENERGYMAP_ENERGY_CERTIFICATE_LAYER_GROUP_ID,
@@ -44,6 +45,7 @@ export const listedBackgroundBuildingFiltersAccordion: ListedLayerMenuItem = {
     '/files/img/energiakartta/sidebar/main-hero-header-crop.jpg',
   defaultExpanded: true,
   ContentComponent: BackgroundBuildingFiltersAccordionContent,
+  HeaderActionComponent: EnergyBuildingZoomHelp,
 }
 
 export const listedLayerGroups: ListedLayerMenuItem[] = [

@@ -1,7 +1,9 @@
 import {
+  useCallback,
   createContext,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -16,8 +18,13 @@ import {
   isOnboardingTargetAvailable,
 } from '#/components/common/Onboarding/OnboardingPanel'
 import { useOnboardingSequence } from '#/components/common/Onboarding/useOnboardingSequence'
+import TText from '#/components/common/TText'
+import {
+  type HelpOwnerController,
+  useHelpOwnerBridge,
+  useHelpOwnerBridgeRegistration,
+} from '#/components/common/HelpOwnerBridgeContext'
 import { useSavedBuildings } from 'applets/energy/common/savedBuildings/SavedBuildingsProvider'
-import { SavedCopy } from 'applets/energy/components/savedBuildings/SavedBuildingsFeedback'
 import {
   ENERGY_JOURNEY_VERSION,
   energyJourneyAccount,
@@ -25,9 +32,29 @@ import {
   writeEnergyJourney,
 } from './lifetime'
 
-const Context = createContext<
-  ((node: HTMLAnchorElement | null) => void) | null
->(null)
+export type EnergyHelpOwner =
+  | 'first-login'
+  | 'map'
+  | 'building'
+  | 'zoom'
+  | 'decade-from'
+  | 'decade-only'
+  | 'sidebar-open-map'
+  | 'sidebar-return-buildings'
+  | 'footer'
+
+type EnergyJourneyContextValue = {
+  setCard: (node: HTMLAnchorElement | null) => void
+  activeOwner: EnergyHelpOwner | null
+  claim: (owner: EnergyHelpOwner, explicit: boolean) => boolean
+  release: (owner: EnergyHelpOwner) => void
+  registerCancellation: (
+    owner: EnergyHelpOwner,
+    cancellation: (() => void) | null
+  ) => void
+}
+
+const Context = createContext<EnergyJourneyContextValue | null>(null)
 const visibleTarget = (element: HTMLElement | null): element is HTMLElement => {
   if (!isOnboardingTargetAvailable(element)) return false
   const rect = element.getBoundingClientRect()
@@ -64,18 +91,50 @@ const visibleTarget = (element: HTMLElement | null): element is HTMLElement => {
   return true
 }
 const steps = [{ id: 'saved-buildings' }, { id: 'account' }]
+const TARGET_REPLACEMENT_TIMEOUT_MS = 500
 const reachableAccount = (element: HTMLButtonElement) => {
-  if (!visibleTarget(element)) return false
+  if (!isOnboardingTargetAvailable(element)) return false
   const rect = element.getBoundingClientRect()
+  if (
+    rect.bottom <= 0 ||
+    rect.right <= 0 ||
+    rect.top >= window.innerHeight ||
+    rect.left >= window.innerWidth
+  )
+    return false
   // Full-width mobile sidebars can cover the still-mounted map toolbar. Prefer
   // the actual responsive replacement, rather than anchoring behind that panel.
+  // Hit testing also handles the fixed mobile control, which visually escapes
+  // the sidebar's scroll container even though it remains a DOM descendant.
   const hit = document.elementFromPoint?.(
     rect.left + rect.width / 2,
     rect.top + rect.height / 2
   )
   return hit === undefined || (hit !== null && element.contains(hit))
 }
-export const useEnergySavedCardRef = () => useContext(Context)
+export const useEnergySavedCardRef = () => useContext(Context)?.setCard ?? null
+
+export const useEnergyHelpOwner = (owner: EnergyHelpOwner) => {
+  const localContext = useContext(Context)
+  const bridge = useHelpOwnerBridge()
+  const context = localContext ?? bridge
+  const claimOwner = context?.claim
+  const releaseOwner = context?.release
+  const registerOwnerCancellation = context?.registerCancellation
+  return {
+    active: context?.activeOwner === owner,
+    claim: useCallback(
+      (explicit = false) => claimOwner?.(owner, explicit) ?? false,
+      [claimOwner, owner]
+    ),
+    release: useCallback(() => releaseOwner?.(owner), [owner, releaseOwner]),
+    registerCancellation: useCallback(
+      (cancellation: (() => void) | null) =>
+        registerOwnerCancellation?.(owner, cancellation),
+      [owner, registerOwnerCancellation]
+    ),
+  }
+}
 
 // Keyed by verified private session scope. Cleanup and terminal callbacks capture
 // the outgoing account; neither can write an incoming principal's marker.
@@ -92,6 +151,12 @@ const Journey = ({
 }) => {
   const accounts = useAccountAnchors()
   const { t } = useTranslate('energiakartta')
+  const {
+    active: helpActive,
+    claim: claimHelp,
+    release: releaseHelp,
+    registerCancellation,
+  } = useEnergyHelpOwner('first-login')
   const [eligible] = useState(() => !readEnergyJourney(account))
   const [ready, setReady] = useState(false)
   const [accountAnchor, setAccountAnchor] = useState<HTMLButtonElement | null>(
@@ -105,13 +170,22 @@ const Journey = ({
     onEnd: (result) => {
       running.current = false
       writeEnergyJourney(account, result.status)
+      releaseHelp()
     },
   })
+  useEffect(() => {
+    registerCancellation(() => sequence.cancel('eligibility-lost'))
+    return () => registerCancellation(null)
+  }, [registerCancellation, sequence])
   useEffect(
     () => () => {
-      if (running.current) writeEnergyJourney(account, 'cancelled')
+      if (running.current) {
+        running.current = false
+        writeEnergyJourney(account, 'cancelled')
+      }
+      releaseHelp()
     },
-    [account]
+    [account, releaseHelp]
   )
   useEffect(() => {
     const check = () => {
@@ -147,12 +221,20 @@ const Journey = ({
     nodes.forEach((node) => {
       if (node) intersection?.observe(node)
     })
+    // Account controls can mount before the returning sign-in popup has yielded
+    // focus or before their first painted layout is hit-testable.
+    const frame = window.requestAnimationFrame(check)
+    const settledLayout = window.setTimeout(check, 250)
+    window.addEventListener('focus', check)
     window.addEventListener('resize', check)
     window.addEventListener('scroll', check, true)
     return () => {
       observer.disconnect()
       resize?.disconnect()
       intersection?.disconnect()
+      window.cancelAnimationFrame(frame)
+      window.clearTimeout(settledLayout)
+      window.removeEventListener('focus', check)
       window.removeEventListener('resize', check)
       window.removeEventListener('scroll', check, true)
     }
@@ -163,20 +245,25 @@ const Journey = ({
     // consume an incoming account's run using a detached or hidden old target.
     const target = accounts.find(reachableAccount)
     if (!visibleTarget(card) || !target) return
+    if (!claimHelp()) return
     setAccountAnchor(target)
     writeEnergyJourney(account, 'started')
     running.current = true
     sequence.start(true)
-  }, [eligible, ready, card, accounts, account, sequence])
+  }, [eligible, ready, card, accounts, account, claimHelp, sequence])
   useEffect(() => {
-    if (sequence.status === 'active' && (!ready || !card))
-      sequence.cancel('target-lost')
+    if (sequence.status !== 'active' || (ready && card)) return
+    const timeout = window.setTimeout(
+      () => sequence.cancel('target-lost'),
+      TARGET_REPLACEMENT_TIMEOUT_MS
+    )
+    return () => window.clearTimeout(timeout)
   }, [ready, card, sequence])
   const active = sequence.activeId
   const anchor = active === 'saved-buildings' ? card : accountAnchor
-  // Synchronous target gates prevent an outgoing home/account panel rendering
-  // during the commit before cancellation effects run.
-  return eligible && ready && card && active ? (
+  // Readiness gates the initial offer. Once it has started, keep the current
+  // tip mounted while the other responsive target is covered or replaced.
+  return eligible && card && active && anchor && helpActive ? (
     <OnboardingPanel
       key={active}
       open
@@ -197,7 +284,12 @@ const Journey = ({
         onSelectTip: sequence.selectTip,
       }}
     >
-      <SavedCopy name={`tip.${active}.body`} />
+      <TText
+        ns="energiakartta"
+        keyName={`onboarding.first_login.${
+          active === 'saved-buildings' ? 'saved_buildings' : 'account'
+        }`}
+      />
     </OnboardingPanel>
   ) : null
 }
@@ -211,10 +303,75 @@ export const EnergyJourneyProvider = ({
   const auth = useAuthSession()
   const route = useRouterState({ select: (state) => state.location.pathname })
   const [card, setCard] = useState<HTMLAnchorElement | null>(null)
+  const [activeOwner, setActiveOwner] = useState<EnergyHelpOwner | null>(null)
+  const activeOwnerRef = useRef<EnergyHelpOwner | null>(null)
+  const activeOwnerExplicitRef = useRef(false)
+  const cancellations = useRef(new Map<EnergyHelpOwner, (() => void) | null>())
+  const claim = useCallback<EnergyJourneyContextValue['claim']>(
+    (owner, explicit) => {
+      const current = activeOwnerRef.current
+      if (current === owner) {
+        if (explicit) activeOwnerExplicitRef.current = true
+        return true
+      }
+      const firstLoginReplacesAutomaticMap =
+        owner === 'first-login' &&
+        current === 'map' &&
+        !activeOwnerExplicitRef.current
+      if (current && !explicit && !firstLoginReplacesAutomaticMap) return false
+      if (current) cancellations.current.get(current)?.()
+      activeOwnerRef.current = owner
+      activeOwnerExplicitRef.current = explicit
+      setActiveOwner(owner)
+      return true
+    },
+    []
+  )
+  const release = useCallback<EnergyJourneyContextValue['release']>((owner) => {
+    if (activeOwnerRef.current !== owner) return
+    activeOwnerRef.current = null
+    activeOwnerExplicitRef.current = false
+    setActiveOwner(null)
+  }, [])
+  const registerCancellation = useCallback<
+    EnergyJourneyContextValue['registerCancellation']
+  >((owner, cancellation) => {
+    if (cancellation) cancellations.current.set(owner, cancellation)
+    else cancellations.current.delete(owner)
+  }, [])
+  const context = useMemo(
+    () => ({ setCard, activeOwner, claim, release, registerCancellation }),
+    [activeOwner, claim, registerCancellation, release]
+  )
+  const bridgeClaim = useCallback<HelpOwnerController['claim']>(
+    (owner, explicit) => claim(owner as EnergyHelpOwner, explicit),
+    [claim]
+  )
+  const bridgeRelease = useCallback<HelpOwnerController['release']>(
+    (owner) => release(owner as EnergyHelpOwner),
+    [release]
+  )
+  const bridgeRegisterCancellation = useCallback<
+    HelpOwnerController['registerCancellation']
+  >(
+    (owner, cancellation) =>
+      registerCancellation(owner as EnergyHelpOwner, cancellation),
+    [registerCancellation]
+  )
+  const bridgeController = useMemo<HelpOwnerController>(
+    () => ({
+      activeOwner,
+      claim: bridgeClaim,
+      release: bridgeRelease,
+      registerCancellation: bridgeRegisterCancellation,
+    }),
+    [activeOwner, bridgeClaim, bridgeRegisterCancellation, bridgeRelease]
+  )
+  useHelpOwnerBridgeRegistration(bridgeController)
   const account =
     status === 'authenticated' && scope ? energyJourneyAccount(auth.data) : null
   return (
-    <Context.Provider value={setCard}>
+    <Context.Provider value={context}>
       {children}
       {account && scope && (
         <Journey

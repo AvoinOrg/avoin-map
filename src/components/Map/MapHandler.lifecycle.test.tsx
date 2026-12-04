@@ -4,6 +4,8 @@ import type { Map as MapLibreMap } from 'maplibre-gl'
 import { useMapInstanceStore } from '#/common/store/mapStore/mapInstanceStore'
 import { MapHandler } from './MapHandler'
 
+let mockMapHelpEnabled = false
+
 jest.unmock('zustand')
 jest.mock('maplibre-gl', () => ({
   AttributionControl: jest.fn(),
@@ -24,6 +26,10 @@ jest.mock('./MapBottomControls', () => ({ __esModule: true, default: () => null 
 jest.mock('./MapPopupHandler', () => ({ MapPopupHandler: () => null }))
 jest.mock('./OverlayMessages', () => ({ OverlayMessages: () => null }))
 jest.mock('./mapAuthTransformRequest', () => ({ createMapTransformRequest: jest.fn() }))
+jest.mock('./MapControlAnchorContext', () => ({
+  useMapControlAnchorRef: () => jest.fn(),
+  useMapControlHelpEnabled: () => mockMapHelpEnabled,
+}))
 
 const mockMapState = {
   isLoaded: false,
@@ -61,6 +67,7 @@ const mockCreateMap = () => {
 }
 
 beforeEach(() => {
+  mockMapHelpEnabled = false
   mockMaps.length = 0
   useMapInstanceStore.setState({ _map: null })
   mockMapState._isMapReady = false
@@ -79,6 +86,21 @@ it('detaches the map before removal and resets readiness on shell teardown', () 
   expect(mockMaps[0].remove).toHaveBeenCalledTimes(1)
   expect(mockMapState._setIsMapReady).toHaveBeenCalledWith(false)
   expect(mockMapState._setIsLoaded).toHaveBeenCalledWith(false)
+})
+
+it('renders the map help anchor only for an opted-in Energy home', () => {
+  const defaultView = render(<MapHandler />)
+  expect(
+    defaultView.container.querySelector('[data-map-help-anchor]')
+  ).toBeNull()
+  defaultView.unmount()
+
+  mockMapHelpEnabled = true
+  const energyHomeView = render(<MapHandler />)
+  expect(
+    energyHomeView.container.querySelector('[data-map-help-anchor]')
+  ).not.toBeNull()
+  energyHomeView.unmount()
 })
 
 it('releases MapLibre on document reload even though React has not unmounted', () => {

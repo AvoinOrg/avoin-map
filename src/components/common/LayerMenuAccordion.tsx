@@ -9,12 +9,18 @@ type StyleItem = Exclude<NonNullable<StyleProp>, readonly unknown[]>
 
 const toStyleArray = (sx?: StyleProp) => toSxArray(sx) as StyleItem[]
 const ButtonBox = Box as React.ElementType
+const assignRef = <T,>(ref: React.Ref<T> | undefined, value: T | null) => {
+  if (typeof ref === 'function') ref(value)
+  else if (ref) (ref as React.MutableRefObject<T | null>).current = value
+}
 
 type Props = {
   id: string
   title: React.ReactNode
   ariaLabel: string
   children?: React.ReactNode
+  headerAction?: React.ReactNode
+  triggerRef?: React.Ref<HTMLButtonElement>
   backgroundImageSrc?: string
   defaultExpanded?: boolean
   expanded?: boolean
@@ -44,6 +50,8 @@ const LayerMenuAccordion = ({
   title,
   ariaLabel,
   children,
+  headerAction,
+  triggerRef,
   backgroundImageSrc,
   defaultExpanded = false,
   expanded,
@@ -88,6 +96,7 @@ const LayerMenuAccordion = ({
           {...rootProps}
           sx={[
             {
+              position: headerAction ? 'relative' : undefined,
               width: '100%',
               textAlign: 'left',
             },
@@ -104,6 +113,13 @@ const LayerMenuAccordion = ({
         render={(triggerProps) => (
           <ButtonBox
             {...triggerProps}
+            ref={(node: HTMLButtonElement | null) => {
+              const baseRef = (
+                triggerProps as { ref?: React.Ref<HTMLButtonElement> }
+              ).ref
+              assignRef(baseRef, node)
+              assignRef(triggerRef, node)
+            }}
             id={buttonId}
             component="button"
             type="button"
@@ -199,6 +215,22 @@ const LayerMenuAccordion = ({
           </ButtonBox>
         )}
       />
+      {headerAction && (
+        <Box
+          data-slot="layer-menu-accordion-header-action"
+          sx={{
+            position: 'absolute',
+            zIndex: 2,
+            top: 0,
+            right: '3.25rem',
+            height: '4.375rem',
+            display: 'flex',
+            alignItems: 'center',
+          }}
+        >
+          {headerAction}
+        </Box>
+      )}
       <Collapsible.Panel
         id={contentId}
         role="region"

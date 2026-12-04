@@ -11,6 +11,7 @@ import {
 } from '#/components/Map/AccountAnchorContext'
 import {
   EnergyJourneyProvider,
+  useEnergyHelpOwner,
   useEnergySavedCardRef,
 } from './EnergyJourneyProvider'
 import {
@@ -96,7 +97,21 @@ const Targets = ({
           Saved card
         </a>
       )}
-      {account && <button ref={accountRef}>Account</button>}
+      {account && (
+        <span>
+          <button ref={accountRef}>Account</button>
+        </span>
+      )}
+    </>
+  )
+}
+const MapHelpClaim = () => {
+  const map = useEnergyHelpOwner('map')
+  return (
+    <>
+      <button onClick={() => map.claim(true)}>Claim map help</button>
+      <button onClick={() => map.claim(false)}>Claim automatic map help</button>
+      {map.active && <span>Map help owns the panel</span>}
     </>
   )
 }
@@ -110,6 +125,7 @@ const Harness = ({
   <AccountAnchorProvider>
     <EnergyJourneyProvider>
       <Targets card={card} account={account} />
+      <MapHelpClaim />
     </EnergyJourneyProvider>
   </AccountAnchorProvider>
 )
@@ -175,6 +191,47 @@ it('keeps an existing completion marker terminal', () => {
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(readEnergyJourney(account)?.status).toBe('completed')
 })
+it('lets explicit map help replace a started account run and records cancellation', async () => {
+  render(<Harness />)
+  await screen.findByRole('dialog')
+  fireEvent.click(screen.getByRole('button', { name: 'Claim map help' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(screen.getByText('Map help owns the panel')).toBeInTheDocument()
+  expect(
+    readEnergyJourney(JSON.stringify([mockAccount, mockAccount]))?.status
+  ).toBe('cancelled')
+})
+it('does not create an account marker when explicit map help wins before the run starts', () => {
+  render(<Harness account={false} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Claim map help' }))
+  expect(screen.getByText('Map help owns the panel')).toBeInTheDocument()
+  expect(
+    readEnergyJourney(JSON.stringify([mockAccount, mockAccount]))
+  ).toBeNull()
+})
+it('gives first-login priority over an automatic signed-out map offer', async () => {
+  mockScope = null
+  const view = render(<Harness />)
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Claim automatic map help' })
+  )
+  expect(screen.getByText('Map help owns the panel')).toBeInTheDocument()
+
+  mockScope = 'signed-in-session'
+  view.rerender(<Harness />)
+
+  await screen.findByRole('dialog', {
+    name: 'saved_buildings.tip.saved-buildings.label',
+  })
+  expect(screen.queryByText('Map help owns the panel')).toBeNull()
+  expect(
+    localStorage.getItem(
+      ENERGY_JOURNEY_VERSION +
+        ':' +
+        encodeURIComponent(JSON.stringify([mockAccount, mockAccount]))
+    )
+  ).toContain('"status":"started"')
+})
 it.each(['route', 'target', 'identity', 'sign-out'] as const)(
   'cancels on %s loss and preserves a different account lifetime',
   async (reason) => {
@@ -208,7 +265,15 @@ it.each(['route', 'target', 'identity', 'sign-out'] as const)(
       expect(
         readEnergyJourney(JSON.stringify([mockAccount, mockAccount]))?.status
       ).toBe('dismissed')
-    } else expect(screen.queryByRole('dialog')).toBeNull()
+    } else {
+      expect(screen.queryByRole('dialog')).toBeNull()
+      if (reason === 'sign-out') {
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Claim automatic map help' })
+        )
+        expect(screen.getByText('Map help owns the panel')).toBeInTheDocument()
+      }
+    }
   }
 )
 it('does not replay on same-session rerender and persists dismissal across another login', async () => {
@@ -341,6 +406,66 @@ it('waits when a sidebar covers the map account control, then selects a reachabl
     await screen.findByRole('dialog', {
       name: 'saved_buildings.tip.account.label',
     })
+  } finally {
+    Reflect.deleteProperty(document, 'elementFromPoint')
+  }
+})
+
+it('rechecks first-login targets when the sign-in popup returns focus', async () => {
+  let targetReachable = false
+  Object.defineProperty(document, 'elementFromPoint', {
+    configurable: true,
+    value: () =>
+      targetReachable
+        ? screen.queryByRole('button', { name: 'Account' })
+        : null,
+  })
+  try {
+    render(<Harness />)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(
+      readEnergyJourney(JSON.stringify([mockAccount, mockAccount]))
+    ).toBeNull()
+
+    const account = screen.getByRole('button', { name: 'Account' })
+    const clippingParent = account.parentElement
+    expect(clippingParent).not.toBeNull()
+    clippingParent!.style.overflow = 'hidden'
+    account.getBoundingClientRect = () => ({
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      bottom: 30,
+      right: 100,
+      width: 100,
+      height: 30,
+      toJSON: () => {},
+    })
+    clippingParent!.getBoundingClientRect = () => ({
+      x: 0,
+      y: 100,
+      top: 100,
+      left: 0,
+      bottom: 200,
+      right: 100,
+      width: 100,
+      height: 100,
+      toJSON: () => {},
+    })
+    targetReachable = true
+    fireEvent(window, new Event('focus'))
+
+    await screen.findByRole('dialog', {
+      name: 'saved_buildings.tip.saved-buildings.label',
+    })
+    expect(
+      localStorage.getItem(
+        ENERGY_JOURNEY_VERSION +
+          ':' +
+          encodeURIComponent(JSON.stringify([mockAccount, mockAccount]))
+      )
+    ).toContain('"status":"started"')
   } finally {
     Reflect.deleteProperty(document, 'elementFromPoint')
   }

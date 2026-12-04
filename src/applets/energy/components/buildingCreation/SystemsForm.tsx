@@ -231,7 +231,11 @@ export const SystemsForm = ({
       help={
         <TText
           ns="energiakartta"
-          keyName={'property.status.' + state(value, control)}
+          keyName={
+            state(value, control) === 'missing'
+              ? 'onboarding.missing_fields'
+              : 'property.status.' + state(value, control)
+          }
         />
       }
     />

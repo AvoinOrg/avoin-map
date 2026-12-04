@@ -314,9 +314,12 @@ const EnergyBuildingCreationPage = () => {
       <Box component="p" sx={{ my: '1.5rem' }}>
         <Copy name="map_instruction" />
       </Box>
-      <Button ref={setMapAnchor} onClick={showMap}>
-        <Copy name="select_map" />
-      </Button>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+        <Button ref={setMapAnchor} onClick={showMap}>
+          <Copy name="select_map" />
+        </Button>
+        <CreationTip anchor={mapAnchor} />
+      </Box>
       <BuildingLookup
         ref={lookupControl}
         scope={lookupScope}
@@ -705,7 +708,6 @@ const EnergyBuildingCreationPage = () => {
             </Box>,
             document.body
           )}
-        <CreationTip anchor={mapAnchor} />
         {navigation.dialog}
       </SidebarPanelExtensionProvider>
     </SidebarBoundary>

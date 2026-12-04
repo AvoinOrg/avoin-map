@@ -14,6 +14,8 @@ import { ENERGYMAP_DEFAULT_SELECTED_CONSTRUCTION_DECADE } from '../layers/buildi
 import { useAppletStore } from '../state/appletStore'
 import BackgroundBuildingFiltersAccordionContent from './BackgroundBuildingFiltersAccordionContent'
 
+let mockMapControlHelpEnabled = true
+
 jest.mock('@tolgee/react', () => {
   const translations: Record<string, string> = {
     'sidebar.background_filters.building_types.all': 'All buildings',
@@ -35,28 +37,61 @@ jest.mock('@tolgee/react', () => {
       'Show from decade',
     'sidebar.background_filters.construction_year.show_only_decade':
       'Show only decade',
+    'onboarding.decade.from.replay_label': 'Show from-decade help',
+    'onboarding.decade.from.label': 'From-decade confirmation',
+    'onboarding.decade.from.body': 'All buildings from {decade}',
+    'onboarding.decade.only.replay_label': 'Show only-decade help',
+    'onboarding.decade.only.label': 'Only-decade confirmation',
+    'onboarding.decade.only.body': 'Only buildings from {decade}',
   }
 
   return {
-    T: ({ keyName }: { keyName: string }) => keyName,
+    T: ({
+      keyName,
+      params,
+    }: {
+      keyName: string
+      params?: Record<string, string>
+    }) =>
+      (translations[keyName] ?? keyName).replace(
+        '{decade}',
+        params?.decade ?? '{decade}'
+      ),
     useTranslate: () => ({
-      t: (key: string) => translations[key] ?? key,
+      t: (key: string, params?: Record<string, string>) =>
+        (translations[key] ?? key).replace(
+          '{decade}',
+          params?.decade ?? '{decade}'
+        ),
     }),
   }
 })
+jest.mock('#/components/Map/MapControlAnchorContext', () => ({
+  useMapControlHelpEnabled: () => mockMapControlHelpEnabled,
+}))
+jest.mock('./help/EnergyHomeHelp', () => ({
+  useEnergyStandaloneHelp: () => {
+    const React = jest.requireActual<typeof import('react')>('react')
+    const [open, setOpen] = React.useState(false)
+    return {
+      open,
+      start: () => setOpen(true),
+      dismiss: () => setOpen(false),
+    }
+  },
+}))
 
 const getConstructionYearSelect = () =>
   screen.getByRole('combobox', { name: 'Construction year filter' })
 
 const renderWithAppProvider = (ui: React.ReactElement) => {
-  return render(
-    <AppThemeProvider disableCssBaseline>{ui}</AppThemeProvider>
-  )
+  return render(<AppThemeProvider disableCssBaseline>{ui}</AppThemeProvider>)
 }
 
 describe('BackgroundBuildingFiltersAccordionContent', () => {
   const originalGetBoundingClientRect =
     HTMLElement.prototype.getBoundingClientRect
+  const originalGetClientRects = HTMLElement.prototype.getClientRects
 
   beforeAll(() => {
     HTMLElement.prototype.getBoundingClientRect = () =>
@@ -71,13 +106,18 @@ describe('BackgroundBuildingFiltersAccordionContent', () => {
         y: 0,
         toJSON: () => {},
       }) as DOMRect
+    HTMLElement.prototype.getClientRects = function () {
+      return [this.getBoundingClientRect()] as unknown as DOMRectList
+    }
   })
 
   afterAll(() => {
     HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect
+    HTMLElement.prototype.getClientRects = originalGetClientRects
   })
 
   beforeEach(() => {
+    mockMapControlHelpEnabled = true
     useAppletStore.getState().resetBuildingFilters()
   })
 
@@ -146,9 +186,7 @@ describe('BackgroundBuildingFiltersAccordionContent', () => {
 
     expect(showFromSwitch).toBeChecked()
     expect(showOnlySwitch).not.toBeChecked()
-    expect(useAppletStore.getState().showBuildingsFromSelectedDecade).toBe(
-      true
-    )
+    expect(useAppletStore.getState().showBuildingsFromSelectedDecade).toBe(true)
     expect(useAppletStore.getState().showOnlySelectedDecade).toBe(false)
 
     fireEvent.click(showOnlySwitch)
@@ -187,7 +225,9 @@ describe('BackgroundBuildingFiltersAccordionContent', () => {
     expect(showOnlySwitch).toBeChecked()
 
     fireEvent.click(constructionYearSelect)
-    const anyYearOption = await screen.findByRole('option', { name: 'Any year' })
+    const anyYearOption = await screen.findByRole('option', {
+      name: 'Any year',
+    })
     fireEvent.mouseMove(anyYearOption)
     await waitFor(() => {
       expect(anyYearOption.hasAttribute('data-highlighted')).toBe(true)
@@ -205,21 +245,82 @@ describe('BackgroundBuildingFiltersAccordionContent', () => {
       ENERGYMAP_DEFAULT_SELECTED_CONSTRUCTION_DECADE
     )
   })
-it('disables all background filters in areas without changing their retained values', () => {
-  useAppletStore.setState({ effectiveGeography: 'buildings' })
-  useAppletStore.getState().setBuildingTypeFilter('01')
-  useAppletStore.getState().setSelectedConstructionDecade(1980)
-  useAppletStore.getState().setShowOnlySelectedDecade(true)
-  renderWithAppProvider(<BackgroundBuildingFiltersAccordionContent />)
-  act(() => useAppletStore.setState({ effectiveGeography: 'postal_code' }))
-  for (const select of screen.getAllByRole('combobox')) expect(select).toBeDisabled()
-  for (const control of screen.getAllByRole('switch')) expect(control).toBeDisabled()
-  fireEvent.click(screen.getAllByRole('switch')[0])
-  expect(useAppletStore.getState().showOnlySelectedDecade).toBe(true)
-  act(() => useAppletStore.setState({ effectiveGeography: 'buildings' }))
-  for (const select of screen.getAllByRole('combobox')) expect(select).not.toBeDisabled()
-  expect(useAppletStore.getState().buildingTypeFilter).toBe('01')
-  expect(useAppletStore.getState().selectedConstructionDecade).toBe(1980)
-})
+  it('offers only the checked decade hint and removes it when the mode changes', async () => {
+    useAppletStore.getState().setSelectedConstructionDecade(1970)
+    renderWithAppProvider(<BackgroundBuildingFiltersAccordionContent />)
 
+    fireEvent.click(screen.getByRole('switch', { name: 'Show from decade' }))
+    const fromHelp = screen.getByRole('button', {
+      name: 'Show from-decade help',
+    })
+    expect(
+      screen
+        .getByRole('switch', { name: 'Show from decade' })
+        .closest('[data-slot="switch-with-label-root"]')
+    ).toHaveStyle({ flex: '1 1 auto', minWidth: '0' })
+    expect(
+      screen.queryByRole('button', { name: 'Show only-decade help' })
+    ).toBeNull()
+    fireEvent.click(fromHelp)
+    const fromDialog = await screen.findByRole('dialog', {
+      name: 'From-decade confirmation',
+    })
+    expect(fromDialog).toHaveTextContent('All buildings from 1970 -1979')
+    expect(fromDialog).toHaveAttribute(
+      'data-onboarding-owner',
+      'decade-from'
+    )
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Show only decade' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(
+      screen.queryByRole('button', { name: 'Show from-decade help' })
+    ).toBeNull()
+    expect(
+      screen.getByRole('button', { name: 'Show only-decade help' })
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Show only decade' }))
+    expect(
+      screen.queryByRole('button', { name: 'Show only-decade help' })
+    ).toBeNull()
+  })
+  it('keeps the inherited switch rows and skips help refs outside Energy home', () => {
+    mockMapControlHelpEnabled = false
+    useAppletStore.getState().setSelectedConstructionDecade(1970)
+    useAppletStore.getState().setShowOnlySelectedDecade(true)
+    const { container } = renderWithAppProvider(
+      <BackgroundBuildingFiltersAccordionContent />
+    )
+
+    expect(
+      screen.queryByRole('button', { name: 'Show only-decade help' })
+    ).toBeNull()
+    const switchRows = Array.from(
+      container.querySelectorAll('[data-slot="switch-with-label-root"]')
+    )
+    expect(switchRows).toHaveLength(2)
+    expect(switchRows[0].parentElement).toBe(switchRows[1].parentElement)
+    expect(switchRows[0]).toHaveStyle({ width: '100%' })
+    expect(switchRows[0]).not.toHaveStyle({ flex: '1 1 auto' })
+  })
+  it('disables all background filters in areas without changing their retained values', () => {
+    useAppletStore.setState({ effectiveGeography: 'buildings' })
+    useAppletStore.getState().setBuildingTypeFilter('01')
+    useAppletStore.getState().setSelectedConstructionDecade(1980)
+    useAppletStore.getState().setShowOnlySelectedDecade(true)
+    renderWithAppProvider(<BackgroundBuildingFiltersAccordionContent />)
+    act(() => useAppletStore.setState({ effectiveGeography: 'postal_code' }))
+    for (const select of screen.getAllByRole('combobox'))
+      expect(select).toBeDisabled()
+    for (const control of screen.getAllByRole('switch'))
+      expect(control).toBeDisabled()
+    fireEvent.click(screen.getAllByRole('switch')[0])
+    expect(useAppletStore.getState().showOnlySelectedDecade).toBe(true)
+    act(() => useAppletStore.setState({ effectiveGeography: 'buildings' }))
+    for (const select of screen.getAllByRole('combobox'))
+      expect(select).not.toBeDisabled()
+    expect(useAppletStore.getState().buildingTypeFilter).toBe('01')
+    expect(useAppletStore.getState().selectedConstructionDecade).toBe(1980)
+  })
 })

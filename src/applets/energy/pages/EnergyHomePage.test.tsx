@@ -16,10 +16,15 @@ import SquishedSwitchWithLabel from '#/components/common/SquishedSwitchWithLabel
 import { AppThemeProvider } from '#/common/style/theme'
 import { SlotsProvider } from '#/components/context/slotsContext'
 import { SidebarBoundary, SidebarRoot } from '#/components/Sidebar'
+import { AccountAnchorProvider } from '#/components/Map/AccountAnchorContext'
 import type {
   EnergymapBuildingInfoPanel,
   EnergymapBuildingInfoPanelId,
 } from '../common/buildingInfo'
+import {
+  EnergyJourneyProvider,
+  useEnergyHelpOwner,
+} from '../common/savedBuildings/journey/EnergyJourneyProvider'
 import {
   ENERGYMAP_BUILDING_INFO_PROVENANCE_IDS,
   ENERGYMAP_BUILDING_INFO_PROVENANCE_INPUT_IDS,
@@ -101,6 +106,23 @@ let mockIsMobile = false
 let mockDesktopWidthMatches = true
 let mockTranslationLocale: string | undefined
 let mockVisibleLayerGroupIds = [ENERGYMAP_BUILDING_POLYGONS_LAYER_GROUP_ID]
+let mockUseRealBuildingHelp = false
+
+jest.mock('../components/help/EnergyBuildingHelp', () => ({
+  EnergyBuildingHelp: (props: Record<string, unknown>) => {
+    if (!mockUseRealBuildingHelp) return null
+    const ReactRuntime = jest.requireActual<typeof import('react')>('react')
+    const ActualEnergyBuildingHelp = jest.requireActual<
+      typeof import('../components/help/EnergyBuildingHelp')
+    >('../components/help/EnergyBuildingHelp').EnergyBuildingHelp
+    return ReactRuntime.createElement(ActualEnergyBuildingHelp, props)
+  },
+}))
+
+jest.mock('@tanstack/react-router', () => ({
+  ...jest.requireActual('@tanstack/react-router'),
+  useRouterState: () => '/fi/energy',
+}))
 
 const createRegisteredSharedBuildingLayerGroup = () => ({
   [ENERGYMAP_BUILDING_POLYGONS_LAYER_GROUP_ID]: {
@@ -245,6 +267,55 @@ const createPageElement = (locale = 'fi') => (
 )
 
 const renderPage = () => render(createPageElement())
+
+let mockClaimOtherHelp: (() => boolean) | null = null
+
+const OtherHelpClaim = () => {
+  const {
+    active: mapHelpActive,
+    claim: claimMapHelp,
+  } = useEnergyHelpOwner('map')
+  const { active: buildingHelpActive } = useEnergyHelpOwner('building')
+  const [competingClaimResult, setCompetingClaimResult] = React.useState<
+    'idle' | 'accepted' | 'denied'
+  >('idle')
+  React.useEffect(() => {
+    mockClaimOtherHelp = () => claimMapHelp(false)
+    return () => {
+      mockClaimOtherHelp = null
+    }
+  }, [claimMapHelp])
+  React.useEffect(() => {
+    if (!buildingHelpActive || competingClaimResult !== 'idle') return
+    setCompetingClaimResult(claimMapHelp(false) ? 'accepted' : 'denied')
+  }, [buildingHelpActive, claimMapHelp, competingClaimResult])
+  return (
+    <>
+      <span data-testid="active-help-owner">
+        {buildingHelpActive ? 'building' : mapHelpActive ? 'map' : 'none'}
+      </span>
+      <span data-testid="competing-help-claim">{competingClaimResult}</span>
+      {mapHelpActive && <span>Map help owns the panel</span>}
+    </>
+  )
+}
+
+const createRealBuildingHelpPageElement = () => (
+  <AppThemeProvider disableCssBaseline>
+    <AccountAnchorProvider>
+      <EnergyJourneyProvider>
+        <OtherHelpClaim />
+        <SlotsProvider>
+          <SidebarRoot>
+            <SidebarBoundary id="energy-home-test" mode="floating">
+              <EnergyHomePage locale="fi" />
+            </SidebarBoundary>
+          </SidebarRoot>
+        </SlotsProvider>
+      </EnergyJourneyProvider>
+    </AccountAnchorProvider>
+  </AppThemeProvider>
+)
 
 const createMapBuildingFeature = (buildingKey: string): MapGeoJSONFeature =>
   ({
@@ -420,6 +491,8 @@ describe('EnergyHomePage', () => {
     mockDesktopWidthMatches = true
     mockTranslationLocale = undefined
     mockVisibleLayerGroupIds = [ENERGYMAP_BUILDING_POLYGONS_LAYER_GROUP_ID]
+    mockUseRealBuildingHelp = false
+    mockClaimOtherHelp = null
     mockMapState._layerGroups = createRegisteredSharedBuildingLayerGroup()
     useAppletStore.setState(useAppletStore.getInitialState())
     useAppletStore.getState().resetBuildingFilters()
@@ -1057,6 +1130,63 @@ describe('EnergyHomePage', () => {
     expect(
       screen.queryByTestId('building-info-action-rail')
     ).not.toBeInTheDocument()
+  })
+
+  it('releases building help on a direct selection change and keeps the automatic offer once per visit', async () => {
+    const bounds = {
+      x: 100,
+      y: 100,
+      width: 44,
+      height: 44,
+      top: 100,
+      right: 144,
+      bottom: 144,
+      left: 100,
+      toJSON: () => ({}),
+    }
+    const geometry = jest
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(() => bounds)
+    const rects = jest
+      .spyOn(HTMLElement.prototype, 'getClientRects')
+      .mockImplementation(() => [bounds] as unknown as DOMRectList)
+    mockUseRealBuildingHelp = true
+    try {
+      selectBuilding({ buildingKey: 'building-a', panels: completePanels })
+      const view = render(createRealBuildingHelpPageElement())
+      await screen.findByRole('dialog', {
+        name: 'onboarding.building.overview.label',
+      })
+      await waitFor(() =>
+        expect(screen.getByTestId('competing-help-claim')).toHaveTextContent(
+          'denied'
+        )
+      )
+      expect(
+        screen.queryByText('Map help owns the panel')
+      ).not.toBeInTheDocument()
+
+      selectBuilding({ buildingKey: 'building-b', panels: completePanels })
+      view.rerender(createRealBuildingHelpPageElement())
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      await waitFor(() =>
+        expect(screen.getByTestId('active-help-owner')).toHaveTextContent(
+          'none'
+        )
+      )
+      let claimed = false
+      act(() => {
+        claimed = mockClaimOtherHelp?.() ?? false
+      })
+      expect(claimed).toBe(true)
+      await screen.findByText('Map help owns the panel')
+      expect(screen.queryByRole('dialog')).toBeNull()
+    } finally {
+      geometry.mockRestore()
+      rects.mockRestore()
+      mockUseRealBuildingHelp = false
+    }
   })
 
   it('does not retain modeled energy-class label help across official and origin-unknown selections', async () => {

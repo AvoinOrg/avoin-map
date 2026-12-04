@@ -1,9 +1,10 @@
-import { useRef } from 'react'
+import { useCallback, useRef } from 'react'
 import { MAP_CONTROL_EDGE_GUTTER_PX } from '#/common/constants/map'
 import type { AppBoxProps } from '#/common/style/theme/system'
 import { Box } from '#/common/style/theme/system'
 import { MapPinGlobe, Sandwich } from '#/components/icons'
 import { useUIStore } from '../../common/store'
+import { useMapControlAnchorRef } from '../Map/MapControlAnchorContext'
 
 type SidebarStyleProps = AppBoxProps['sx']
 const nativeButtonType = {
@@ -19,6 +20,14 @@ const SidebarToggleButton = ({ sx }: Props) => {
   const setIsSidebarOpen = useUIStore((state) => state.setIsSidebarOpen)
   const isSidebarDisabled = useUIStore((state) => state.isSidebarDisabled)
   const buttonRef = useRef<HTMLButtonElement | null>(null)
+  const registerSidebarToggleAnchor = useMapControlAnchorRef('sidebar-toggle')
+  const setButtonRef = useCallback(
+    (node: HTMLButtonElement | null) => {
+      buttonRef.current = node
+      registerSidebarToggleAnchor(node)
+    },
+    [registerSidebarToggleAnchor]
+  )
 
   if (isSidebarDisabled) {
     return null
@@ -32,7 +41,7 @@ const SidebarToggleButton = ({ sx }: Props) => {
     <Box
       component="button"
       {...nativeButtonType}
-      ref={buttonRef}
+      ref={setButtonRef}
       onClick={toggleSidebar}
       className="sidebar-toggle-button"
       sx={[

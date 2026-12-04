@@ -15,6 +15,7 @@ export type SidebarPanelExtensionTabContainerProps = {
   tabIcon?: React.ReactNode
   tabButtonSx?: AppSxProps
   tabIconSx?: AppSxProps
+  tabButtonRef?: (node: HTMLButtonElement | null) => void
   keepMounted?: boolean
   sx?: AppSxProps
   children?: React.ReactNode
@@ -30,6 +31,7 @@ export const SidebarPanelExtensionTabContainer = ({
   tabIcon,
   tabButtonSx,
   tabIconSx,
+  tabButtonRef,
   keepMounted = false,
   sx,
   children,
@@ -52,6 +54,7 @@ export const SidebarPanelExtensionTabContainer = ({
       tabIconSx,
       tabButtonId,
       tabPanelId,
+      tabButtonRef,
     }),
     [
       tabAriaLabel,
@@ -62,6 +65,7 @@ export const SidebarPanelExtensionTabContainer = ({
       tabId,
       tabName,
       tabPanelId,
+      tabButtonRef,
     ]
   )
 

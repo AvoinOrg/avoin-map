@@ -6,6 +6,10 @@ import { useSavedBuildings } from 'applets/energy/common/savedBuildings/SavedBui
 import { useEnergyLogin } from 'applets/energy/common/savedBuildings/useEnergyLogin'
 import { EnergyLoginStatus } from './EnergyLoginControls'
 import { SavedCopy } from './SavedBuildingsFeedback'
+import {
+  EnergyFooterHelpButton,
+  useEnergyFooterHelpAnchor,
+} from '../help/EnergyHomeHelp'
 
 const PolymorphicBox = Box as React.ElementType
 
@@ -17,12 +21,14 @@ export const EnergySavedBuildingsFooterView = ({
   onLogin,
   mobileActionCount = 0,
   children,
+  actionRef,
 }: {
   status: 'loading' | 'authenticated' | 'unauthenticated'
   pending?: boolean
   onLogin: () => void
   mobileActionCount?: number
   children?: React.ReactNode
+  actionRef?: (node: HTMLElement | null) => void
 }) => {
   const { t } = useTranslate('energiakartta')
   const name =
@@ -89,6 +95,7 @@ export const EnergySavedBuildingsFooterView = ({
     status === 'authenticated' ? (
       <AppRouteLink
         {...props}
+        ref={actionRef}
         routeKey={APP_ROUTE_KEYS.ENERGY_SAVED_BUILDINGS}
         prefetch={false}
       >
@@ -97,6 +104,7 @@ export const EnergySavedBuildingsFooterView = ({
     ) : (
       <PolymorphicBox
         {...props}
+        ref={actionRef}
         component="button"
         type="button"
         disabled={status === 'loading' || pending}
@@ -143,13 +151,18 @@ const EnergySavedBuildingsFooter = ({
 }) => {
   const { status } = useSavedBuildings()
   const attempt = useEnergyLogin()
+  const actionRef = useEnergyFooterHelpAnchor()
   return (
     <EnergySavedBuildingsFooterView
       status={status}
       pending={attempt.login === 'pending'}
       onLogin={() => void attempt.start()}
       mobileActionCount={mobileActionCount}
+      actionRef={actionRef}
     >
+      {status !== 'loading' && attempt.login !== 'pending' && (
+        <EnergyFooterHelpButton />
+      )}
       {status === 'unauthenticated' && attempt.login !== 'idle' && (
         <EnergyLoginStatus attempt={attempt} />
       )}

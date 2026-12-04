@@ -1,4 +1,6 @@
 import { AccountAnchorProvider } from '#/components/Map/AccountAnchorContext'
+import { MapControlAnchorProvider } from '#/components/Map/MapControlAnchorContext'
+import { HelpOwnerBridgeProvider } from '#/components/common/HelpOwnerBridgeContext'
 import React, { useSyncExternalStore } from 'react'
 
 import { Box } from '#/common/style/theme'
@@ -14,6 +16,13 @@ import { FullscreenPageSlot } from '#/components/common/FullscreenPage'
 const subscribeToHydration = () => () => undefined
 const getHydratedSnapshot = () => true
 const getServerHydrationSnapshot = () => false
+const MapAnchorProviders = ({ children }: { children: React.ReactNode }) => (
+  <AccountAnchorProvider>
+    <HelpOwnerBridgeProvider>
+      <MapControlAnchorProvider>{children}</MapControlAnchorProvider>
+    </HelpOwnerBridgeProvider>
+  </AccountAnchorProvider>
+)
 
 const LayoutClient = ({
   // Layouts must accept a children prop.
@@ -35,7 +44,7 @@ const LayoutClient = ({
         <UserStateHandler>
           <UIStateHandler>
             <SlotsProvider>
-              <AccountAnchorProvider>
+              <MapAnchorProviders>
                 <MapHandler>
                   {/* <UserModal /> */}
                   <Box
@@ -54,7 +63,7 @@ const LayoutClient = ({
                   <LoginModal></LoginModal>
                   <ConfirmationDialog></ConfirmationDialog>
                 </MapHandler>
-              </AccountAnchorProvider>
+              </MapAnchorProviders>
             </SlotsProvider>
           </UIStateHandler>
         </UserStateHandler>

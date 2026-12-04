@@ -21,6 +21,7 @@ export type SidebarPanelExtensionTabIconButtonProps = {
   selected?: boolean
   buttonId?: string
   controlsId?: string
+  buttonRef?: (node: HTMLButtonElement | null) => void
   onSelect?: (tabId: string) => void
   sx?: AppSxProps
   iconSx?: AppSxProps
@@ -90,6 +91,7 @@ export const SidebarPanelExtensionTabIconButton = ({
   selected = false,
   buttonId,
   controlsId,
+  buttonRef,
   onSelect,
   sx,
   iconSx,
@@ -107,12 +109,23 @@ export const SidebarPanelExtensionTabIconButton = ({
       {(tooltipTriggerProps) => {
         const {
           onClick: onTooltipTriggerClick,
+          ref: tooltipTriggerRef,
           ...buttonTooltipTriggerProps
         } = tooltipTriggerProps
 
         return (
           <IconButton
             {...buttonTooltipTriggerProps}
+            ref={(node) => {
+              buttonRef?.(node)
+              if (typeof tooltipTriggerRef === 'function')
+                tooltipTriggerRef(node)
+              else if (tooltipTriggerRef) {
+                ;(
+                  tooltipTriggerRef as React.MutableRefObject<HTMLButtonElement | null>
+                ).current = node
+              }
+            }}
             id={buttonId}
             aria-label={accessibleLabel}
             aria-selected={selected}
