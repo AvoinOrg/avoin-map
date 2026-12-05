@@ -2,11 +2,14 @@
 import { getAuthAccessTokenForSession } from '#/common/auth/client'
 import { CreationController, sectionStatus } from '../controller'
 import { SavedBuildingsScope } from '../../savedBuildings/lifecycle'
+import { isCreationReportReady } from '../reportReady'
 import {
   acceptedRenovations,
   renovationDocument,
 } from '../../savedBuildings/__fixtures__/renovations'
 import { waitForDispatch } from '../../savedBuildings/__fixtures__/ownerRuntime'
+import { utilityDocument } from '../../savedBuildings/__fixtures__/utilities'
+import { UTILITIES_PROVENANCE_PATHS } from '../../savedBuildings/utilities'
 import {
   RENOVATIONS_PATH as R,
   changeRenovationCompleted,
@@ -48,7 +51,7 @@ const applyWrite = (init?: RequestInit) => {
       current)
   stored = renovationDocument(renovations, stored.revision + 1)
 }
-const setup = async () => {
+const setup = async ({ reopen = false } = {}) => {
   const scope = new SavedBuildingsScope({
     identity: 'synthetic-renovations-owner',
     isCurrent: () => true,
@@ -64,8 +67,16 @@ const setup = async () => {
     completion: renovationsCompletion,
     render: () => null,
   })
-  controller.confirm(stored.base!)
-  await controller.loadBaseline(stored.building_key)
+  if (reopen) {
+    const observation = await scope.observe({
+      key: stored.building_key,
+      origin: controller.origin,
+    })
+    controller.openSaved(stored.building_key, observation)
+  } else {
+    controller.confirm(stored.base!)
+    await controller.loadBaseline(stored.building_key)
+  }
   return { controller, key: stored.building_key, scope }
 }
 
@@ -93,6 +104,78 @@ beforeEach(() => {
     accessTokenExpiresAt: null,
     scopes: [],
   })
+})
+
+test('report readiness follows the current accepted owner read and persisted required sections', async () => {
+  const completed = { facade: { completed: false } }
+  const eligible = renovationDocument(completed, 2)
+  const withoutUtilities = utilityDocument()
+  delete eligible.scenario_inputs.utilities
+  delete eligible.effective.scenario_inputs.utilities
+  for (const path of UTILITIES_PROVENANCE_PATHS) {
+    eligible.field_provenance[path] = withoutUtilities.field_provenance[path]
+    eligible.source_availability[path] =
+      withoutUtilities.source_availability[path]
+  }
+  for (const section of ['property', 'systems']) {
+    eligible.input_status[section].completeness = 'complete'
+    eligible.input_status[section].missing_paths = []
+    eligible.input_status[section].unavailable_paths = []
+  }
+  stored = renovationDocument(completed)
+  const { controller, key, scope } = await setup({ reopen: true })
+  expect(
+    controller.get(key)!.baseline!.document.input_status.property.completeness
+  ).toBe('incomplete')
+  expect(isCreationReportReady(controller.get(key), controller)).toBe(false)
+  controller.registerSection({
+    id: 'property',
+    paths: ['overrides.construction_year'],
+    available: true,
+    validate: () => [],
+    completion: () => ({
+      completeness: 'complete',
+      missing_paths: [],
+      unavailable_paths: [],
+    }),
+    render: () => null,
+  })
+  controller.editSection({
+    key,
+    section: 'property',
+    intent: { set: { 'overrides.construction_year': 2001 } },
+  })
+  expect(
+    sectionStatus(controller.get(key)!, controller.registration('property'))
+      .complete
+  ).toBe(true)
+  expect(isCreationReportReady(controller.get(key), controller)).toBe(false)
+  stored = eligible
+  await controller.loadBaseline(key)
+  const draft = controller.get(key)!
+  expect(draft.baseline?.document.scenario_inputs.utilities).toBeUndefined()
+  expect(isCreationReportReady(draft, controller)).toBe(true)
+  for (const mutation of [
+    'pending',
+    'failed',
+    'conflict',
+    'outcome-unknown',
+  ] as const)
+    expect(isCreationReportReady({ ...draft, mutation }, controller)).toBe(
+      false
+    )
+  const fresh = await setup({ reopen: true })
+  expect(
+    isCreationReportReady(fresh.controller.get(key), fresh.controller)
+  ).toBe(true)
+  controller.resetSection({ key, section: 'renovations' })
+  expect(isCreationReportReady(controller.get(key), controller)).toBe(false)
+  stored = renovationDocument(undefined, 3)
+  stored.input_status = eligible.input_status
+  await controller.loadBaseline(key)
+  expect(isCreationReportReady(controller.get(key), controller)).toBe(false)
+  scope.clear()
+  expect(isCreationReportReady(draft, controller)).toBe(false)
 })
 
 afterEach(() => {

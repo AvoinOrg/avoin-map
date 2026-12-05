@@ -87,6 +87,7 @@ export type SectionRegistration = {
     sectionId: SectionId
     onBack: () => void
     onCancel: () => void
+    focusResidents?: boolean
   }>
 }
 export type DraftEntry = {
@@ -639,9 +640,15 @@ export class CreationController {
         void this.loadBaseline(base.building_key)
       return entry
     }
-    entry = {
-      buildingKey: base.building_key,
-      canonical: base,
+    entry = this.initialize(base.building_key, base)
+    this.emit()
+    void this.loadBaseline(base.building_key)
+    return entry
+  }
+  private initialize = (key: string, canonical: CanonicalBuildingV1 | null) => {
+    const entry: DraftEntry = {
+      buildingKey: key,
+      canonical,
       baselineStatus: 'loading',
       baseline: null,
       values: { display_name: null },
@@ -652,10 +659,24 @@ export class CreationController {
       error: null,
       reconciliation: null,
     }
-    this.entries.set(base.building_key, entry)
-    this.emit()
-    void this.loadBaseline(base.building_key)
+    this.entries.set(key, entry)
     return entry
+  }
+  openSaved = (key: string, observation: OwnerObservation) => {
+    if (
+      this.scope.detail(this.origin, key)?.observation !== observation ||
+      observation.result === 'absent' ||
+      observation.result.document.building_key !== key
+    )
+      return
+    try {
+      this.scope.lease()
+    } catch {
+      return
+    }
+    if (!this.entries.has(key))
+      this.initialize(key, observation.result.document.base)
+    this.rebaseBaseline(key, observation)
   }
   private replace = (key: string, changes: Partial<DraftEntry>) => {
     const entry = this.requireEntry(key)

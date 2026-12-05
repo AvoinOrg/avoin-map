@@ -39,21 +39,28 @@ jest.mock('#/common/auth/sessionContext', () => ({
 jest.mock('applets/energy/common/savedBuildings/queries', () => ({
   useSavedBuilding: jest.fn(),
 }))
+jest.mock(
+  'applets/energy/components/savedBuildings/SavedBuildingJourney',
+  () => ({
+    SavedBuildingJourney: jest.requireActual(
+      'applets/energy/components/SavedBuildingDetailView'
+    ).default,
+  })
+)
 jest.mock('#/common/utils/auth', () => ({ openLoginWindow: jest.fn() }))
 const refresh = jest.fn(async () => {})
 const read = (state: Partial<ReturnType<typeof useSavedBuilding>> = {}) =>
-  jest
-    .mocked(useSavedBuilding)
-    .mockReturnValue({
-      status: 'authenticated',
-      configured: true,
-      data: null,
-      error: null,
-      isLoading: false,
-      isRefreshing: false,
-      refresh,
-      ...state,
-    } as ReturnType<typeof useSavedBuilding>)
+  jest.mocked(useSavedBuilding).mockReturnValue({
+    status: 'authenticated',
+    ownerIdentity: 'test-owner',
+    configured: true,
+    data: null,
+    error: null,
+    isLoading: false,
+    isRefreshing: false,
+    refresh,
+    ...state,
+  } as ReturnType<typeof useSavedBuilding>)
 const show = (key: string | null = 'canonical/key') => {
   const tolgee = Tolgee()
     .use(FormatIcu())

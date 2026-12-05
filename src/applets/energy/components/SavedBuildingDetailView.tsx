@@ -1,5 +1,6 @@
 import { SavedUtilitiesInputs } from './savedBuildings/SavedUtilitiesInputs'
 import { SavedSystemsInputs } from './savedBuildings/SavedSystemsInputs'
+import { SavedRenovationsInputs } from './savedBuildings/SavedRenovationsInputs'
 import React from 'react'
 import { useTranslate, useTolgee } from '@tolgee/react'
 import { Box } from '#/common/style/theme'
@@ -254,7 +255,13 @@ export const BuildingCertificate = ({
   </>
 )
 
-const SavedBuildingDetailView = ({ document }: { document: SavedBuilding }) => {
+const SavedBuildingDetailView = ({
+  document,
+  context = 'overview',
+}: {
+  document: SavedBuilding
+  context?: 'overview' | 'report'
+}) => {
   const { t } = useTranslate(ns)
   const language = useTolgee(['language']).getLanguage() ?? 'en'
   const view = createSavedBuildingPresentation(document, language)
@@ -272,14 +279,16 @@ const SavedBuildingDetailView = ({ document }: { document: SavedBuilding }) => {
       data-testid="saved-building-detail"
       sx={{ fontSize: '.875rem', lineHeight: 1.5, overflowWrap: 'anywhere' }}
     >
-      {document.display_name !== null && (
+      {context === 'overview' && document.display_name !== null && (
         <Box component="h2" sx={{ fontSize: '1.2rem', mb: 0.5 }}>
           {document.display_name}
         </Box>
       )}
-      <Box component="p" sx={{ fontSize: '.75rem' }}>
-        <Copy name="canonical_key" />: {document.building_key}
-      </Box>
+      {context === 'overview' && (
+        <Box component="p" sx={{ fontSize: '.75rem' }}>
+          <Copy name="canonical_key" />: {document.building_key}
+        </Box>
+      )}
       <Box
         component="p"
         sx={{ bgcolor: '#daeccb', p: 1.5, borderRadius: '1rem' }}
@@ -312,11 +321,26 @@ const SavedBuildingDetailView = ({ document }: { document: SavedBuilding }) => {
         <BuildingDetailRows rows={view.details} />
       </Section>
       <Section title="assumptions">
+        {context === 'report' &&
+          document.scenario_inputs.personal_energy_class != null && (
+            <Box component="p">
+              <TText ns={ns} keyName="saved_report.personal_energy_class" />
+            </Box>
+          )}
         <BuildingDetailRows rows={[view.resident, ...view.personal]} />
 
-        <SavedUtilitiesInputs utilities={document.scenario_inputs.utilities} />
+        {context === 'overview' && (
+          <SavedUtilitiesInputs
+            utilities={document.scenario_inputs.utilities}
+          />
+        )}
 
         <SavedSystemsInputs document={document} />
+        {context === 'report' && (
+          <SavedRenovationsInputs
+            renovations={document.scenario_inputs.renovations}
+          />
+        )}
         <Box component="p">
           <Copy name={`resident.${view.resident.presence}`} />
         </Box>

@@ -8,8 +8,8 @@ import { validateSavedBuildingSearch } from 'applets/energy/common/savedBuilding
 import EnergySavedBuildingPage from 'applets/energy/pages/EnergySavedBuildingPage'
 
 const EnergySavedBuildingRoute = () => {
-  const { building_key } = Route.useSearch()
-  return <EnergySavedBuildingPage buildingKey={building_key} />
+  const { building_key, ...destination } = Route.useSearch()
+  return <EnergySavedBuildingPage buildingKey={building_key} {...destination} />
 }
 
 export const Route = createFileRoute(

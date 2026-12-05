@@ -28,10 +28,17 @@ import { fetchCanonicalBuilding } from 'applets/energy/common/buildingCreation/c
 import { fetchSavedBuilding } from 'applets/energy/common/savedBuildings/client'
 import { getAuthAccessTokenForSession } from '#/common/auth/client'
 import {
+  dirtyPaths,
   sectionStatus,
   type CreationController,
 } from 'applets/energy/common/buildingCreation/controller'
 import { sourceBackedSavedBuilding } from 'applets/energy/common/savedBuildings/__fixtures__/documents'
+import { renovationDocument } from 'applets/energy/common/savedBuildings/__fixtures__/renovations'
+import { utilityDocument } from 'applets/energy/common/savedBuildings/__fixtures__/utilities'
+import { UTILITIES_PROVENANCE_PATHS } from 'applets/energy/common/savedBuildings/utilities'
+import { parseSavedBuilding } from 'applets/energy/common/savedBuildings/contract'
+import { UtilitiesRegistration } from 'applets/energy/common/buildingCreation/utilities/UtilitiesRegistration'
+import { RenovationsRegistration } from 'applets/energy/common/buildingCreation/renovations/RenovationsRegistration'
 import { searchBuildings } from '#/common/search/unifiedSearch/client'
 import { searchFixture } from '../../../../utils/test/energyCreation/searchFixture'
 import { SearchError } from '#/common/search/unifiedSearch/contract'
@@ -41,6 +48,7 @@ jest.mock('#/common/search/unifiedSearch/client', () => ({
   searchBuildings: jest.fn(),
 }))
 import EnergyBuildingCreationPage from './EnergyBuildingCreationPage'
+import EnergySavedBuildingPage from './EnergySavedBuildingPage'
 
 let mockBlock: () => Promise<boolean>
 const mockNavigate = jest.fn(async () => {
@@ -64,11 +72,20 @@ jest.mock('@tanstack/react-router', () => ({
   },
   useNavigate: () => mockNavigate,
 }))
+jest.mock('#/common/navigation/navigation', () => ({
+  ...jest.requireActual('#/common/navigation/navigation'),
+  useAppParams: () => ({ locale: 'en' }),
+}))
 jest.mock('#/common/navigation/appRouteLinks', () => ({
   AppRouteLink: ({ children }: React.PropsWithChildren) => (
     <a href="#saved">{children}</a>
   ),
-  useAppRouteHrefBuilder: () => () => '/en/energy/saved-buildings',
+  useAppRouteHrefBuilder:
+    () =>
+    ({ search }: { search?: Record<string, string> }) =>
+      search?.view === 'report'
+        ? '/en/energy/saved-building?' + new URLSearchParams(search)
+        : '/en/energy/saved-buildings',
 }))
 jest.mock('#/components/Sidebar', () => ({
   SidebarBoundary: ({ children }: React.PropsWithChildren) => <>{children}</>,
@@ -143,6 +160,12 @@ const Form = ({
       >
         Controlled local edit
       </button>
+      <output aria-label="Draft floor area">
+        {section.draft?.values['overrides.floor_area']}
+      </output>
+      <button disabled={!section.status?.canSave} onClick={section.save}>
+        Save property
+      </button>
       <button onClick={onBack}>Back</button>
       <button onClick={onCancel}>Cancel</button>
     </>
@@ -164,12 +187,12 @@ const Register = () => {
   return null
 }
 const preparedScopes = new WeakSet()
-const CaptureController = () => {
+const CaptureController = ({ settleReads }: { settleReads: boolean }) => {
   const controller = useCreationController()
   const { status, scope } = useSavedBuildings()
   useEffect(() => {
     mockController = controller
-    if (scope && !preparedScopes.has(scope)) {
+    if (settleReads && scope && !preparedScopes.has(scope)) {
       preparedScopes.add(scope)
       const observe = scope.observe
       scope.observe = async (options) => {
@@ -184,7 +207,7 @@ const CaptureController = () => {
         )
       }
     }
-  }, [controller, scope])
+  }, [controller, scope, settleReads])
   return <output data-testid="owner-status">{status}</output>
 }
 const session = (status = mockStatus): AuthSessionResult => ({
@@ -209,18 +232,27 @@ const session = (status = mockStatus): AuthSessionResult => ({
 const Harness = ({
   register = false,
   auth = session(),
+  savedBuilding,
+  children,
 }: {
   register?: boolean
   auth?: AuthSessionResult
+  savedBuilding?: React.ComponentProps<typeof EnergySavedBuildingPage>
+  children?: React.ReactNode
 }) => (
   <TolgeeProvider tolgee={tolgee}>
     <AppThemeProvider disableCssBaseline>
       <AuthSessionContext.Provider value={auth}>
         <SavedBuildingsProvider>
           <CreationProvider>
-            <CaptureController />
+            <CaptureController settleReads={!savedBuilding} />
             {register && <Register />}
-            <EnergyBuildingCreationPage />
+            {children}
+            {savedBuilding ? (
+              <EnergySavedBuildingPage {...savedBuilding} />
+            ) : (
+              <EnergyBuildingCreationPage />
+            )}
           </CreationProvider>
         </SavedBuildingsProvider>
       </AuthSessionContext.Provider>
@@ -281,6 +313,228 @@ test('map candidate confirms exact key; four unavailable forms and report never 
     ).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Go to form' })).toBeDisabled()
   expect(screen.getByText('The report is not available yet.')).toBeVisible()
+})
+
+test('omitted utilities leave the middle marker incomplete while the final button opens the accepted report', async () => {
+  const value = renovationDocument({ facade: { completed: false } })
+  const withoutUtilities = utilityDocument()
+  delete value.scenario_inputs.utilities
+  delete value.effective.scenario_inputs.utilities
+  for (const path of UTILITIES_PROVENANCE_PATHS) {
+    value.field_provenance[path] = withoutUtilities.field_provenance[path]
+    value.source_availability[path] = withoutUtilities.source_availability[path]
+  }
+  for (const section of ['property', 'systems'] as const) {
+    const status = value.input_status[section]
+    status.completeness = 'complete'
+    status.missing_paths = []
+    status.unavailable_paths = []
+  }
+  const document = parseSavedBuilding({
+    value,
+    buildingKey: canonical.building_key,
+  })
+  const accepted = { document, etag: `"ub1:${document.saved_id}:1"` }
+  jest.mocked(fetchSavedBuilding).mockResolvedValue(accepted)
+  mockMap.selectedFeatures = [feature(canonical.building_key)]
+  render(
+    <Harness>
+      <UtilitiesRegistration />
+      <RenovationsRegistration />
+    </Harness>
+  )
+  act(() => {
+    for (const id of ['property', 'systems'] as const) {
+      mockController!.registerSection({
+        id,
+        paths: [
+          id === 'property'
+            ? 'overrides.floor_area'
+            : 'scenario_inputs.systems',
+        ],
+        available: true,
+        validate: () => [],
+        completion: () => accepted.document.input_status[id],
+        render: () => null,
+      })
+    }
+  })
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Use this building' })
+  )
+  const report = screen.getByRole('button', {
+    name: 'Energy report and renovation recommendations',
+  })
+  await waitFor(() => expect(report).toBeEnabled())
+  expect(screen.getByTestId('energy-creation-progress')).toHaveTextContent(
+    '3/4'
+  )
+  expect(
+    screen
+      .getByRole('button', { name: 'Energy consumption details' })
+      .querySelector('svg[viewBox="0 0 23 23"]')
+  ).toBeNull()
+  fireEvent.click(report)
+  await waitFor(() =>
+    expect(mockNavigate).toHaveBeenCalledWith({
+      to:
+        '/en/energy/saved-building?' +
+        new URLSearchParams({
+          building_key: canonical.building_key,
+          view: 'report',
+        }),
+    })
+  )
+})
+
+test('the mounted saved route keeps the draft after a 412, owner 404 and failed Retry, then accepts an explicit recreate', async () => {
+  const document = sourceBackedSavedBuilding()
+  const buildingKey = document.building_key
+  const etag = `"ub1:${document.saved_id}:${document.revision}"`
+  let ownerRead:
+    | Awaited<ReturnType<typeof fetchSavedBuilding>>
+    | SavedBuildingError = {
+    document,
+    etag,
+  }
+  jest
+    .mocked(fetchSavedBuilding)
+    .mockImplementation(async ({ getAccessToken }) => {
+      await getAccessToken()
+      if (ownerRead instanceof SavedBuildingError) throw ownerRead
+      return ownerRead
+    })
+  jest.mocked(getAuthAccessTokenForSession).mockResolvedValue({
+    ok: true,
+    accessToken: 'synthetic',
+    accessTokenExpiresAt: null,
+    scopes: [],
+  })
+  const originalFetch = global.fetch
+  const write = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>()
+  global.fetch = write
+  try {
+    render(
+      <Harness register savedBuilding={{ buildingKey, section: 'property' }} />
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Controlled local edit' })
+    )
+    const save = screen.getByRole('button', { name: 'Save property' })
+    expect(save).toBeEnabled()
+    const saveAndSettle = async () => {
+      const saveSection = jest.spyOn(mockController!, 'saveSection')
+      try {
+        await act(async () => {
+          fireEvent.click(save)
+          await saveSection.mock.results[0].value
+        })
+      } finally {
+        saveSection.mockRestore()
+      }
+    }
+    write.mockResolvedValueOnce({
+      status: 412,
+      headers: {
+        get: (name: string) => (name === 'Cache-Control' ? 'no-store' : null),
+      },
+      clone() {
+        return this
+      },
+      json: async () => ({ detail: { code: 'precondition_failed' } }),
+    } as Response)
+    ownerRead = new SavedBuildingError('not-found', 404)
+    await saveAndSettle()
+    const keepEdits = () =>
+      screen.getByRole('button', { name: 'Keep local edits' })
+    const reportAction = () =>
+      screen.queryByRole('button', {
+        name: 'Energy report and renovation recommendations',
+      })
+    expect(keepEdits()).toBeEnabled()
+    expect(screen.getByText(/No saved building was observed/)).toBeVisible()
+    expect(screen.getByText(/unavailable to this account/)).toBeVisible()
+    expect(save).toBeDisabled()
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(write.mock.calls[0][1]).toMatchObject({
+      method: 'PATCH',
+      headers: { 'If-Match': etag },
+    })
+
+    ownerRead = new SavedBuildingError('network')
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText(/Could not reach/)).toBeVisible()
+    expect(screen.getByLabelText('Draft floor area')).toHaveTextContent('123')
+    expect(
+      screen.getByRole('button', { name: 'Read current saved state' })
+    ).toBeEnabled()
+    expect(keepEdits()).toBeDisabled()
+    expect(save).toBeDisabled()
+    expect(reportAction()).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(await screen.findByRole('dialog')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Stay here' }))
+
+    ownerRead = new SavedBuildingError('not-found', 404)
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Read current saved state' })
+    )
+    await waitFor(() => expect(keepEdits()).toBeEnabled())
+    expect(screen.getByText(/No saved building was observed/)).toBeVisible()
+    fireEvent.click(keepEdits())
+    await waitFor(() => expect(save).toBeEnabled())
+    expect(screen.getByLabelText('Draft floor area')).toHaveTextContent('123')
+    expect(reportAction()).toBeNull()
+    expect(write).toHaveBeenCalledTimes(1)
+
+    const created = parseSavedBuilding({
+      buildingKey,
+      value: {
+        ...document,
+        saved_id: '00000000-0000-0000-0000-000000000002',
+        revision: 1,
+        display_name: null,
+        overrides: { floor_area: 123 },
+        scenario_inputs: {},
+        effective: {
+          ...document.effective,
+          details: { ...document.base!.details, floor_area: 123 },
+          scenario_inputs: {},
+        },
+      },
+    })
+    const createdTag = `"ub1:${created.saved_id}:1"`
+    write.mockResolvedValueOnce({
+      status: 201,
+      headers: {
+        get: (name: string) =>
+          name.toLowerCase() === 'cache-control' ? 'no-store' : createdTag,
+      },
+      json: async () => created,
+    } as Response)
+    ownerRead = { document: created, etag: createdTag }
+    await saveAndSettle()
+    expect(mockController?.get(buildingKey)).toMatchObject({
+      mutation: 'accepted',
+      baselineStatus: 'present',
+      baseline: {
+        etag: createdTag,
+        document: { saved_id: created.saved_id, revision: 1 },
+      },
+      error: null,
+    })
+    expect(write).toHaveBeenCalledTimes(2)
+    const recreate = write.mock.calls[1][1]
+    expect(recreate?.method).toBe('PUT')
+    expect(recreate?.headers).toMatchObject({ 'If-None-Match': '*' })
+    expect(dirtyPaths(mockController!.get(buildingKey)!)).toEqual([])
+    expect(save).toBeDisabled()
+    expect(reportAction()).toBeEnabled()
+  } finally {
+    if (originalFetch) global.fetch = originalFetch
+    else Reflect.deleteProperty(globalThis, 'fetch')
+  }
 })
 test('controlled registered section uses actual shell/back and shared route-exit guard', async () => {
   const view = render(<Harness register />)

@@ -32,6 +32,9 @@ import {
 import { useSavedBuildings } from 'applets/energy/common/savedBuildings/SavedBuildingsProvider'
 import { EnergyLoginControls } from 'applets/energy/components/savedBuildings/EnergyLoginControls'
 import { useCreationDraft } from 'applets/energy/common/buildingCreation/CreationProvider'
+import { isCreationReportReady } from 'applets/energy/common/buildingCreation/reportReady'
+import { savedBuildingRouteOptions } from 'applets/energy/common/savedBuildings/navigation'
+import { CreationSectionPanel } from 'applets/energy/components/buildingCreation/CreationSectionPanel'
 import {
   creationCandidate,
   CanonicalSelectionLane,
@@ -104,6 +107,7 @@ const EnergyBuildingCreationPage = () => {
   const sectionsComplete = creationSectionStatuses(draft, controller).every(
     (section) => section?.complete
   )
+  const reportReady = isCreationReportReady(draft, controller)
   const lookupScope = useMemo(
     () => ({ origin, controller, status }),
     [origin, controller, status]
@@ -599,8 +603,19 @@ const EnergyBuildingCreationPage = () => {
                   )}
                   <NodeFlowButton
                     title={<Copy name="report" />}
-                    helper={<Copy name="report_unavailable" />}
-                    disabled
+                    helper={!reportReady && <Copy name="report_unavailable" />}
+                    disabled={!reportReady}
+                    onClick={() => {
+                      if (!canonical || !reportReady) return
+                      void navigate({
+                        to: href(
+                          savedBuildingRouteOptions({
+                            buildingKey: canonical.building_key,
+                            view: 'report',
+                          })
+                        ),
+                      })
+                    }}
                     rowSx={{
                       border: 0,
                       bgcolor: 'transparent',
@@ -647,33 +662,15 @@ const EnergyBuildingCreationPage = () => {
               }}
             >
               {propertyPanel && ActiveForm && active ? (
-                <>
-                  <ActiveForm
-                    key={canonical.building_key}
-                    buildingKey={canonical.building_key}
-                    sectionId={active}
-                    onBack={() => setActive(null)}
-                    onCancel={cancel}
-                  />
-                  <Box sx={{ px: 3, bgcolor: '#f4f4f4' }}>
-                    <CreationRecovery buildingKey={canonical.building_key} />
-                  </Box>
-                  <Box
-                    sx={{
-                      bgcolor: '#f4f4f4',
-                      px: 4,
-                      pb: 8,
-                      display: detailFitsBesideSidebar ? 'none' : 'block',
-                    }}
-                  >
-                    <CreationSections
-                      numberedOnly
-                      buildingKey={canonical.building_key}
-                      active={active}
-                      onSelect={setActive}
-                    />
-                  </Box>
-                </>
+                <CreationSectionPanel
+                  buildingKey={canonical.building_key}
+                  active={active}
+                  form={ActiveForm}
+                  onBack={() => setActive(null)}
+                  onCancel={cancel}
+                  onSelect={setActive}
+                  fitsBesideSidebar={detailFitsBesideSidebar}
+                />
               ) : (
                 <>
                   <Button onClick={() => setDetails(false)}>

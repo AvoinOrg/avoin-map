@@ -51,27 +51,33 @@ it.each([
         '.',
         '..',
         '  spaced  ',
-      ]) {
-        const options = savedBuildingRouteOptions({ buildingKey: key, locale })
-        const href = resolveAppRouteHref({
-          router: router as never,
-          entries,
-          routeKey: options.routeKey,
-          routeParams: { locale },
-          search: options.search,
-        })
-        expect(href.startsWith('/' + locale + '/')).toBe(true)
-        expect(
-          validateSavedBuildingSearch(
-            parseSearchWith(JSON.parse)(
-              new URL(href, 'https://app.test').search
+      ])
+        for (const destination of [{}, { view: 'report' }] as const) {
+          const options = savedBuildingRouteOptions({
+            buildingKey: key,
+            locale,
+            ...destination,
+          })
+          const href = resolveAppRouteHref({
+            router: router as never,
+            entries,
+            routeKey: options.routeKey,
+            routeParams: { locale },
+            search: options.search,
+          })
+          const expected = { building_key: key, ...destination }
+          expect(href.startsWith('/' + locale + '/')).toBe(true)
+          expect(
+            validateSavedBuildingSearch(
+              parseSearchWith(JSON.parse)(
+                new URL(href, 'https://app.test').search
+              )
             )
-          ).building_key
-        ).toBe(key)
-        expect(stringifySearchWith(JSON.stringify)({ building_key: key })).toBe(
-          new URL(href, 'https://app.test').search
-        )
-      }
+          ).toEqual(expected)
+          expect(stringifySearchWith(JSON.stringify)(expected)).toBe(
+            new URL(href, 'https://app.test').search
+          )
+        }
   }
 )
 it('rejects invalid/missing/non-string keys without echoing untrusted search', () => {
@@ -88,6 +94,38 @@ it('rejects invalid/missing/non-string keys without echoing untrusted search', (
     expect(validateSavedBuildingSearch({ building_key })).toEqual({
       building_key: null,
     })
+})
+
+it('retains the existing Residents edit destination and discards incompatible search options', () => {
+  const building_key = 'exact/key'
+  expect(
+    validateSavedBuildingSearch({
+      building_key,
+      section: 'property',
+      focus: 'residents',
+    })
+  ).toEqual({ building_key, section: 'property', focus: 'residents' })
+  expect(
+    validateSavedBuildingSearch({
+      building_key,
+      section: 'systems',
+      focus: 'residents',
+    })
+  ).toEqual({ building_key, section: 'systems' })
+  expect(
+    validateSavedBuildingSearch({
+      building_key,
+      view: ['report'],
+      section: 'untrusted',
+    })
+  ).toEqual({ building_key })
+  expect(
+    validateSavedBuildingSearch({
+      building_key,
+      view: 'report',
+      section: 'property',
+    })
+  ).toEqual({ building_key, view: 'report' })
 })
 
 it.each(['/$locale/energy/saved-buildings', '/$locale/saved-buildings'])(

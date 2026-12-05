@@ -48,16 +48,27 @@ jest.mock('applets/energy/common/savedBuildings/client', () => ({
 jest.mock('#/common/navigation/navigation', () => ({
   useAppParams: () => ({ locale: 'en' }),
 }))
+jest.mock('@tanstack/react-router', () => ({
+  useBlocker: () => {},
+  useNavigate: () => jest.fn(),
+}))
+jest.mock('applets/energy/common/buildingCreation/useSelectionMap', () => ({
+  useSelectionMap: () => {},
+}))
 jest.mock('#/common/navigation/appRouteLinks', () => ({
   AppRouteLink: ({ children }: React.PropsWithChildren) => (
     <a href="/en/energy">{children}</a>
   ),
+  useAppRouteHrefBuilder: () => () => '/en/energy/saved-building',
 }))
 jest.mock('#/components/Sidebar', () => ({
   SidebarBoundary: ({ children }: React.PropsWithChildren) => <>{children}</>,
   SidebarContentBox: ({ children }: React.PropsWithChildren) => <>{children}</>,
   IntoSidebarHeaderSlot: () => null,
   SidebarHeader: () => null,
+  SidebarPanelExtensionProvider: ({ children }: React.PropsWithChildren) => (
+    <>{children}</>
+  ),
 }))
 
 const properties = {

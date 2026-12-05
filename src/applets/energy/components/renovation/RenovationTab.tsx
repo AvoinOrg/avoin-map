@@ -379,6 +379,12 @@ const RankingDisclosure = ({
   )
 }
 
+export type SavedReportWater = {
+  result: RenovationWaterResult
+  residentDetails: ReactNode
+  personal: boolean
+}
+
 const RenovationTab = ({
   input,
   readState,
@@ -388,6 +394,8 @@ const RenovationTab = ({
   forceMobileLayout,
   waterMetric,
   waterMissingReason,
+  savedWater,
+  reportedUtilities,
   buildingInformation,
   detailsFooter,
 }: {
@@ -399,6 +407,8 @@ const RenovationTab = ({
   forceMobileLayout: boolean
   waterMetric?: EnergymapBuildingInfoPrimaryMetric
   waterMissingReason?: BuildingInfoMissingReason
+  savedWater?: SavedReportWater
+  reportedUtilities?: ReactNode
   buildingInformation?: ReactNode
   detailsFooter?: ReactNode
 }) => {
@@ -474,6 +484,7 @@ const RenovationTab = ({
     ]
   )
   const waterResult: RenovationWaterResult = useMemo(() => {
+    if (savedWater) return savedWater.result
     if (waterProjection?.calculationResult.status === 'complete') {
       return {
         status: 'available',
@@ -493,12 +504,18 @@ const RenovationTab = ({
             })
           : projectBuildingInfoMissingReason(reason),
     }
-  }, [waterMetric?.unavailableNote?.text, waterMissingReason, waterProjection])
+  }, [
+    savedWater,
+    waterMetric?.unavailableNote?.text,
+    waterMissingReason,
+    waterProjection,
+  ])
   const topShowsWater = selections.topMetric.metric === 'water'
   const bottomShowsWater = selections.bottomMetric.metric === 'water'
-  const waterResidentSourceKey = waterEditorState.isOverrideEnabled
-    ? 'user_resident_count'
-    : 'current_reference_occupancy'
+  const waterResidentSourceKey =
+    (savedWater?.personal ?? waterEditorState.isOverrideEnabled)
+      ? 'user_resident_count'
+      : 'current_reference_occupancy'
   const waterExplanation = (
     <>
       <TText
@@ -512,37 +529,41 @@ const RenovationTab = ({
       <TText ns="energiakartta" keyName={key('reason.unsupported-water')} />
     </>
   )
-  const waterResidentControl = waterProjection && (
-    <RenovationWaterResidentControl
-      projection={waterProjection}
-      isOverrideEnabled={waterEditorState.isOverrideEnabled}
-      manualResidentCount={manualResidentCount}
-      manualResidentCountRawValue={waterEditorState.manualResidentCountRawValue}
-      onOverrideEnabledChange={(isOverrideEnabled) =>
-        setWaterEditorState({
-          identity,
-          isOverrideEnabled,
-          manualResidentCountRawValue: String(
-            isOverrideEnabled ? (waterControl?.defaultValue ?? '') : ''
-          ),
-        })
-      }
-      onManualResidentCountRawValueChange={(manualResidentCountRawValue) =>
-        setWaterEditorState((current) => ({
-          ...(current.identity === identity
-            ? current
-            : createWaterEditorState()),
-          manualResidentCountRawValue,
-        }))
-      }
-    />
-  )
+  const waterResidentControl =
+    savedWater?.residentDetails ??
+    (waterProjection && (
+      <RenovationWaterResidentControl
+        projection={waterProjection}
+        isOverrideEnabled={waterEditorState.isOverrideEnabled}
+        manualResidentCount={manualResidentCount}
+        manualResidentCountRawValue={
+          waterEditorState.manualResidentCountRawValue
+        }
+        onOverrideEnabledChange={(isOverrideEnabled) =>
+          setWaterEditorState({
+            identity,
+            isOverrideEnabled,
+            manualResidentCountRawValue: String(
+              isOverrideEnabled ? (waterControl?.defaultValue ?? '') : ''
+            ),
+          })
+        }
+        onManualResidentCountRawValueChange={(manualResidentCountRawValue) =>
+          setWaterEditorState((current) => ({
+            ...(current.identity === identity
+              ? current
+              : createWaterEditorState()),
+            manualResidentCountRawValue,
+          }))
+        }
+      />
+    ))
   const isMobile = useIsMobile()
   const stacked = forceMobileLayout || isMobile
   const panelSx = {
     minWidth: 0,
     px: stacked ? BUILDING_INFO_MOBILE_PADDING_X : '3.75rem',
-    pt: '7.5rem',
+    pt: reportedUtilities ? '4.75rem' : '7.5rem',
     pb: '5rem',
   }
   // Share the two basis rows while keeping each panel together in the DOM.
@@ -569,7 +590,7 @@ const RenovationTab = ({
       }
   const upperHeaderSx = {
     gridRow: stacked ? undefined : 1,
-    pb: stacked ? 0 : '5rem',
+    pb: stacked ? 0 : reportedUtilities ? '2rem' : '5rem',
   }
   const upperPadding = 'calc((100% - 13rem) / 2)'
   const options = RENOVATION_MEASURES.map((value) => ({
@@ -644,7 +665,7 @@ const RenovationTab = ({
           sx={{
             ...upperHeaderSx,
             '& > [data-renovation-controls]': {
-              mt: stacked ? '4rem' : '7.5rem',
+              mt: reportedUtilities ? '2rem' : stacked ? '4rem' : '7.5rem',
             },
           }}
         >
@@ -656,6 +677,7 @@ const RenovationTab = ({
               <TText ns="energiakartta" keyName={key('current.description')} />
             )}
           </Box>
+          {reportedUtilities}
           <RenovationMetricControls
             group="top"
             metric={selections.topMetric}

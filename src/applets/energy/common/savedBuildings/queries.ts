@@ -23,7 +23,10 @@ export const flattenSavedBuildingPages = (pages: SavedBuildingPage[]) => {
 
 // The installed Query observer binds its client at mount. Always use this
 // provider's stable private client; ownership is a separately fenced scope.
-export const useSavedBuilding = (buildingKey: string | null) => {
+export const useSavedBuilding = (
+  buildingKey: string | null,
+  { keepWhileRefreshing = false }: { keepWhileRefreshing?: boolean } = {}
+) => {
   const { scope, origin, client, ...context } = useSavedBuildings()
   const queryKey = [
     'energy-owner-detail-request',
@@ -67,8 +70,8 @@ export const useSavedBuilding = (buildingKey: string | null) => {
     scope &&
     origin &&
     buildingKey &&
-    detail?.error &&
-    ['network', 'unavailable'].includes(detail.error.kind)
+    ((keepWhileRefreshing && detail && !detail.observation && !detail.error) ||
+      (detail?.error && ['network', 'unavailable'].includes(detail.error.kind)))
       ? client.getQueryData<OwnerObservation>(
           scope.detailKey(origin, buildingKey)
         )
@@ -76,6 +79,7 @@ export const useSavedBuilding = (buildingKey: string | null) => {
   const result = (observation ?? retained)?.result
   return {
     ...context,
+    ownerIdentity: scope ? JSON.stringify([scope.identity, origin]) : null,
     error,
     observation,
     data: result === 'absent' ? undefined : result,

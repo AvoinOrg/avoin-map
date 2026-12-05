@@ -15,7 +15,8 @@ import SavedBuildingDetailView from './SavedBuildingDetailView'
 
 const renderDetail = (
   document: ReturnType<typeof sourceBackedSavedBuilding>,
-  locale = 'en'
+  locale = 'en',
+  context?: React.ComponentProps<typeof SavedBuildingDetailView>['context']
 ) => {
   const tolgee = Tolgee()
     .use(FormatIcu())
@@ -27,7 +28,7 @@ const renderDetail = (
   return render(
     <TolgeeProvider tolgee={tolgee}>
       <AppThemeProvider disableCssBaseline>
-        <SavedBuildingDetailView document={document} />
+        <SavedBuildingDetailView document={document} context={context} />
       </AppThemeProvider>
     </TolgeeProvider>
   )
@@ -107,4 +108,21 @@ it('keeps completed-renovation answers out of the standalone saved detail', asyn
   expect(
     screen.queryByTestId('energy-saved-renovations')
   ).not.toBeInTheDocument()
+})
+
+it('keeps report work history and energy class estimates separate from the certificate', async () => {
+  const document = sourceBackedSavedBuilding()
+  document.scenario_inputs.renovations = { facade: { completed: true } }
+  document.scenario_inputs.personal_energy_class = { grade: 'E', scale: 2018 }
+  document.effective.scenario_inputs.personal_energy_class =
+    document.scenario_inputs.personal_energy_class
+  renderDetail(document, 'en', 'report')
+  const detail = await screen.findByTestId('saved-building-detail')
+  expect(detail).toHaveTextContent('Self-reported energy class estimate')
+  expect(detail).toHaveTextContent('E (2018)')
+  expect(detail).toHaveTextContent('120 m²')
+  expect(screen.getByTestId('energy-saved-renovations')).toHaveTextContent(
+    'User-reported renovation answers'
+  )
+  expect(screen.queryByTestId('energy-saved-utilities')).toBeNull()
 })

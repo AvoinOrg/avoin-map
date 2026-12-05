@@ -36,10 +36,12 @@ export const PropertyDetailsForm = ({
   buildingKey,
   onBack,
   onCancel,
+  focusResidents,
 }: {
   buildingKey: string
   onBack: () => void
   onCancel: () => void
+  focusResidents?: boolean
 }) => {
   const { t } = useTranslate('energiakartta')
   const language = useTolgee(['language']).getLanguage()?.startsWith('fi')
@@ -50,8 +52,14 @@ export const PropertyDetailsForm = ({
   const heading = useRef<HTMLHeadingElement>(null)
   const form = useRef<HTMLFormElement>(null)
   useEffect(() => {
-    heading.current?.focus()
-  }, [buildingKey])
+    const residents = focusResidents
+      ? form.current?.querySelector<HTMLElement>(
+          '#' + fieldId('scenario_inputs.resident_count')
+        )
+      : null
+    const target = residents ?? heading.current
+    target?.focus()
+  }, [buildingKey, focusResidents])
   if (!draft || !status || !controller) return null
   const read = (path: PropertyPath): string => {
     const raw = draft.buffers?.[path]?.raw

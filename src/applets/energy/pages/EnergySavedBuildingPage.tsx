@@ -13,7 +13,10 @@ import {
   SidebarHeader,
 } from '#/components/Sidebar'
 import { useSavedBuilding } from 'applets/energy/common/savedBuildings/queries'
-import SavedBuildingDetailView from 'applets/energy/components/SavedBuildingDetailView'
+import { SavedBuildingJourney } from 'applets/energy/components/savedBuildings/SavedBuildingJourney'
+import { useCreationDraft } from 'applets/energy/common/buildingCreation/CreationProvider'
+import { draftNeedsGuard } from 'applets/energy/common/buildingCreation/controller'
+import type { SectionId } from 'applets/energy/common/buildingCreation/fields'
 
 const ns = 'energiakartta'
 const Copy = ({ name }: { name: string }) => (
@@ -22,22 +25,41 @@ const Copy = ({ name }: { name: string }) => (
 
 const EnergySavedBuildingPage = ({
   buildingKey,
+  view,
+  section,
+  focus,
 }: {
   buildingKey: string | null
+  view?: 'report'
+  section?: SectionId
+  focus?: 'residents'
 }) => {
   const { t } = useTranslate(ns)
-  const read = useSavedBuilding(buildingKey)
+  const read = useSavedBuilding(buildingKey, { keepWhileRefreshing: true })
+  const { draft } = useCreationDraft(buildingKey)
   const {
     login,
     start: startLogin,
     cancel: cancelLogin,
   } = useEnergyLogin({
-    intentKey: buildingKey ?? undefined,
+    intentKey:
+      buildingKey === null
+        ? undefined
+        : JSON.stringify([buildingKey, view, section, focus]),
   })
   const heading = useRef<HTMLHeadingElement>(null)
+  const previousView = useRef(view)
   useEffect(() => {
     heading.current?.focus()
-  }, [buildingKey])
+  }, [buildingKey, view])
+  useEffect(() => {
+    const enteredReport = view === 'report' && previousView.current !== view
+    previousView.current = view
+    if (enteredReport && read.status === 'authenticated') void read.refresh()
+  }, [read, view])
+  const result = read.data
+  const identity = JSON.stringify([read.ownerIdentity, buildingKey])
+  const recoverable = draft && draftNeedsGuard(draft)
   return (
     <SidebarBoundary
       id="energy-saved-building"
@@ -152,10 +174,19 @@ const EnergySavedBuildingPage = ({
                   </Button>
                 </Box>
               )}
-              {read.data && (
-                <SavedBuildingDetailView
-                  key={read.data.document.saved_id}
-                  document={read.data.document}
+              {read.ownerIdentity && (result || recoverable) && (
+                <SavedBuildingJourney
+                  key={identity}
+                  identity={identity}
+                  buildingKey={buildingKey}
+                  document={result?.document}
+                  observation={read.observation}
+                  report={view === 'report'}
+                  section={section}
+                  focusResidents={focus === 'residents'}
+                  stale={!!read.error}
+                  refreshing={read.isLoading || read.isRefreshing}
+                  onRefresh={() => void read.refresh()}
                 />
               )}
             </>

@@ -6,7 +6,9 @@ import {
   EnergyConsumptionValueTable,
   EnergyConsumptionValueRow,
 } from 'applets/energy/components/EnergyConsumptionSection'
-import RenovationTab from 'applets/energy/components/renovation/RenovationTab'
+import RenovationTab, {
+  type SavedReportWater,
+} from 'applets/energy/components/renovation/RenovationTab'
 import type { InputResolution } from 'applets/energy/common/renovation/types'
 import type { RenovationController } from 'applets/energy/components/renovation/useRenovationController'
 import type { RenovationReadState } from 'applets/energy/components/renovation/useEffectiveRenovationInput'
@@ -117,7 +119,11 @@ type BuildingInfoTabPagesProps = {
     readState: RenovationReadState
     controller: RenovationController
     identity: string
+    savedWater?: SavedReportWater
+    reportedUtilities?: React.ReactNode
   }
+  reportIntro?: React.ReactNode
+  reportBuildingDetails?: React.ReactNode
   additionalControls?: React.ReactNode
   missingData: EnergymapBuildingInfoMissingData | null
   locale: string
@@ -3357,6 +3363,8 @@ const BuildingInfoProvenanceTrigger = ({
 
 export const BuildingInfoTabPages = ({
   renovation,
+  reportIntro,
+  reportBuildingDetails,
   additionalControls,
   missingData,
   locale,
@@ -3680,22 +3688,26 @@ export const BuildingInfoTabPages = ({
               >
                 {tab.id === 'renovation' && renovation ? (
                   <Box data-testid="building-info-tab-page-renovation">
+                    {reportIntro}
                     <RenovationTab
                       {...renovation}
                       key={renovation.identity}
-                      detailsFooter={detailsFooter}
+                      detailsFooter={
+                        reportBuildingDetails ? undefined : detailsFooter
+                      }
                       locale={locale}
                       forceMobileLayout={forceMobileLayout}
                       waterMetric={waterMetric}
                       waterMissingReason={waterMissingReason}
                       buildingInformation={
-                        buildingPanel && (
+                        reportBuildingDetails ??
+                        (buildingPanel && (
                           <BuildingInfoPanelSection
                             panel={buildingPanel}
                             tabId="renovation"
                             bodySx={{ width: '100%', m: 0, p: 0 }}
                           />
-                        )
+                        ))
                       }
                     />
                   </Box>

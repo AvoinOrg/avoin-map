@@ -62,16 +62,17 @@ export const resolveRenovationInputs = ({
   effectiveContext,
   currentHeating,
 }: {
-  selectedBuilding: EnergymapSelectedBuilding | null
+  selectedBuilding?: EnergymapSelectedBuilding | null
   effectiveContext?: EffectiveContext
   currentHeating?: CurrentHeatingSignal
 }): InputResolution => {
-  if (!selectedBuilding)
+  const buildingKey =
+    selectedBuilding?.buildingKey ?? effectiveContext?.buildingKey
+  if (!buildingKey)
     return {
       status: 'unavailable',
       reasons: [{ code: 'missing-input', field: 'selectedBuilding' }],
     }
-  const { buildingKey } = selectedBuilding
   if (
     (effectiveContext && effectiveContext.buildingKey !== buildingKey) ||
     (currentHeating && currentHeating.buildingKey !== buildingKey)
@@ -81,7 +82,8 @@ export const resolveRenovationInputs = ({
       reasons: [{ code: 'identity-mismatch', field: 'buildingKey' }],
     }
   }
-  const properties = effectiveContext?.details ?? selectedBuilding.properties
+  const properties =
+    effectiveContext?.details ?? selectedBuilding?.properties ?? {}
   const provenance = (field: string) =>
     effectiveContext?.fieldProvenance[`details.${field}`] ?? null
   const fieldIssue = (field: string): Reason | null => {
