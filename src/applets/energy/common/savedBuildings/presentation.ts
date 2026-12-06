@@ -1,11 +1,27 @@
 import { formatEuroCents } from '../buildingCreation/property/inputs'
 import type {
   AvailabilityV1,
+  BuildingSummaryV1,
   CodeLabelV1,
   DetailsV1,
   FieldProvenanceV1,
   SavedBuilding,
 } from './schema'
+
+export const summaryAddress = (
+  summary: Pick<
+    BuildingSummaryV1,
+    'address_fin' | 'postal_code' | 'postal_office_fin'
+  > | null
+) =>
+  [
+    summary?.address_fin,
+    [summary?.postal_code, summary?.postal_office_fin]
+      .filter(Boolean)
+      .join(' '),
+  ]
+    .filter(Boolean)
+    .join(', ')
 
 export type SavedDetailRow = {
   field: string

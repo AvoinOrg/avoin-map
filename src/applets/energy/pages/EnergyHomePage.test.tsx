@@ -1590,7 +1590,7 @@ describe('EnergyHomePage', () => {
     ).toHaveLength(2)
     expect(
       screen.getByRole('button', {
-        name: 'saved_buildings.footer.login',
+        name: 'saved_buildings.footer.edit',
       })
     ).toHaveAttribute('data-mobile-building-info-action-count', '2')
   })

@@ -179,6 +179,16 @@ export const SavedBuildingJourney = ({
             </time>
           </Box>
         )}
+        {document && (
+          <Box sx={{ my: 3, '& > details > summary': { cursor: 'pointer' } }}>
+            <details open>
+              <summary>
+                <CreationCopy name="detail" />
+              </summary>
+              <SavedBuildingDetailView document={document} overviewLayout />
+            </details>
+          </Box>
+        )}
         {(draft || !refreshing) && (
           <CreationSections
             buildingKey={buildingKey}
@@ -188,14 +198,6 @@ export const SavedBuildingJourney = ({
         )}
         {document && overviewButton}
         {!formVisible && <CreationRecovery buildingKey={buildingKey} />}
-        {document && (
-          <Box component="details" sx={{ my: 3 }}>
-            <Box component="summary" sx={{ cursor: 'pointer' }}>
-              <CreationCopy name="detail" />
-            </Box>
-            <SavedBuildingDetailView document={document} />
-          </Box>
-        )}
       </Box>
       {formVisible && section && registration && (
         <IntoSidebarPanelExtensionPanelSlot panelId="main">

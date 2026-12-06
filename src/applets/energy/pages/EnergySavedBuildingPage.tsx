@@ -1,22 +1,17 @@
 import { useEnergyLogin } from 'applets/energy/common/savedBuildings/useEnergyLogin'
 import React, { useEffect, useRef } from 'react'
 import { useTranslate } from '@tolgee/react'
-import { AppRouteLink } from '#/common/navigation/appRouteLinks'
-import { APP_ROUTE_KEYS } from '#/common/routing/routeMetadata'
 import { Box } from '#/common/style/theme'
+import { SIDEBAR_CONTENT_BOX_PADDING_X } from '#/common/style/theme/constants'
 import { Button } from '#/components/common/Button'
 import TText from '#/components/common/TText'
-import {
-  SidebarBoundary,
-  SidebarContentBox,
-  IntoSidebarHeaderSlot,
-  SidebarHeader,
-} from '#/components/Sidebar'
+import { SidebarBoundary, SidebarContentBox } from '#/components/Sidebar'
 import { useSavedBuilding } from 'applets/energy/common/savedBuildings/queries'
 import { SavedBuildingJourney } from 'applets/energy/components/savedBuildings/SavedBuildingJourney'
 import { useCreationDraft } from 'applets/energy/common/buildingCreation/CreationProvider'
 import { draftNeedsGuard } from 'applets/energy/common/buildingCreation/controller'
 import type { SectionId } from 'applets/energy/common/buildingCreation/fields'
+import SavedBuildingsBackLink from 'applets/energy/components/savedBuildings/SavedBuildingsBackLink'
 
 const ns = 'energiakartta'
 const Copy = ({ name }: { name: string }) => (
@@ -50,7 +45,7 @@ const EnergySavedBuildingPage = ({
   const heading = useRef<HTMLHeadingElement>(null)
   const previousView = useRef(view)
   useEffect(() => {
-    heading.current?.focus()
+    heading.current?.focus({ preventScroll: true })
   }, [buildingKey, view])
   useEffect(() => {
     const enteredReport = view === 'report' && previousView.current !== view
@@ -64,25 +59,29 @@ const EnergySavedBuildingPage = ({
     <SidebarBoundary
       id="energy-saved-building"
       mode="floating"
-      config={{ width: 'wide' }}
+      config={{ width: 'wide', chrome: 'hidden' }}
     >
-      <IntoSidebarHeaderSlot>
-        <SidebarHeader title={<Copy name="title" />} />
-      </IntoSidebarHeaderSlot>
-      <SidebarContentBox sxInner={{ pt: 2, pb: { mobile: 4, desktop: 3 } }}>
-        <Box data-testid="energy-saved-building-page" sx={{ minWidth: 0 }}>
-          <AppRouteLink
-            routeKey={APP_ROUTE_KEYS.ENERGY_HOME}
-            aria-label={t('saved_building.back')}
-            sx={{ mb: 2, textDecoration: 'underline' }}
-          >
-            <Copy name="back" />
-          </AppRouteLink>
+      <SidebarContentBox
+        sxOuter={{ bgcolor: '#fefdfd' }}
+        sxInner={{ px: 0, pb: { mobile: '5rem', desktop: 3 } }}
+      >
+        <SavedBuildingsBackLink />
+        <Box
+          data-testid="energy-saved-building-page"
+          sx={{ minWidth: 0, px: SIDEBAR_CONTENT_BOX_PADDING_X, pt: 2 }}
+        >
           <Box
             component="h1"
             ref={heading}
             tabIndex={-1}
-            sx={{ fontSize: '1.25rem', mt: 0 }}
+            sx={{
+              m: 0,
+              mb: 1.5,
+              fontSize: '0.75rem',
+              width: 'fit-content',
+              letterSpacing: '0.1em',
+              textTransform: 'uppercase',
+            }}
           >
             <Copy name="title" />
           </Box>
@@ -150,6 +149,7 @@ const EnergySavedBuildingPage = ({
                 onClick={() => void read.refresh()}
                 disabled={read.isRefreshing}
                 aria-label={t('saved_building.refresh')}
+                sx={{ mb: 1.5 }}
               >
                 <Copy name="refresh" />
               </Button>

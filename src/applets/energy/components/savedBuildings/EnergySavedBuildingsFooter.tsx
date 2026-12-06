@@ -4,7 +4,6 @@ import { AppRouteLink } from '#/common/navigation/appRouteLinks'
 import { APP_ROUTE_KEYS } from '#/common/routing/routeMetadata'
 import { useSavedBuildings } from 'applets/energy/common/savedBuildings/SavedBuildingsProvider'
 import { useEnergyLogin } from 'applets/energy/common/savedBuildings/useEnergyLogin'
-import { EnergyLoginStatus } from './EnergyLoginControls'
 import { SavedCopy } from './SavedBuildingsFeedback'
 import {
   EnergyFooterHelpButton,
@@ -12,6 +11,8 @@ import {
 } from '../help/EnergyHomeHelp'
 
 const PolymorphicBox = Box as React.ElementType
+const footerGradient =
+  'linear-gradient(90deg, rgba(227, 255, 203, 0), #b0ff6b), #f8fff2'
 
 // Pure surface also used by the narrow component fixture. Native buttons own
 // Enter/Space activation; authenticated navigation retains real link semantics.
@@ -31,17 +32,10 @@ export const EnergySavedBuildingsFooterView = ({
   actionRef?: (node: HTMLElement | null) => void
 }) => {
   const { t } = useTranslate('energiakartta')
-  const name =
-    status === 'loading'
-      ? 'session_loading'
-      : pending
-        ? 'login_pending'
-        : status === 'authenticated'
-          ? 'view'
-          : 'login'
+  const name = status === 'authenticated' ? 'view' : 'edit'
   const sx = {
     width: '100%',
-    minHeight: { mobile: '4.5rem', desktop: '5rem' },
+    minHeight: { mobile: '5rem', desktop: '5rem' },
     boxSizing: 'border-box',
     pt: { mobile: '1.5rem', desktop: 0 },
     pb: 0,
@@ -57,7 +51,7 @@ export const EnergySavedBuildingsFooterView = ({
     gap: '1.25rem',
     border: 0,
     borderRadius: 'inherit',
-    background: 'transparent',
+    background: { mobile: footerGradient, desktop: 'transparent' },
     color: '#111111',
     cursor: status === 'loading' || pending ? 'wait' : 'pointer',
     textAlign: 'left',
@@ -75,10 +69,10 @@ export const EnergySavedBuildingsFooterView = ({
     <>
       <PolymorphicBox
         component="img"
-        src="/files/img/common/saved-items/building.svg"
+        src="/files/img/energiakartta/sidebar/edit-building-details.svg"
         alt=""
         aria-hidden="true"
-        sx={{ width: '1.25rem', height: '1.5rem', flexShrink: 0 }}
+        sx={{ width: '1.96875rem', height: '1.375rem', flexShrink: 0 }}
       />
       <Box component="span">
         <SavedCopy name={`footer.${name}`} />
@@ -118,10 +112,9 @@ export const EnergySavedBuildingsFooterView = ({
       sx={{
         // Keep every footer control above the mobile floating map controls.
         pb: { mobile: '3.5rem', desktop: 0 },
-        borderRadius: { mobile: 0, desktop: '6px 6px 10px 10px' },
-        background:
-          'linear-gradient(90deg, #f8fff2 0%, #d9ffbd 48%, #b0ff6b 100%)',
-        boxShadow: '0px 1px 1px rgba(189,189,189,0.25)',
+        background: { desktop: footerGradient },
+        borderRadius: { desktop: '6px 6px 10px 10px' },
+        boxShadow: { desktop: '0px 1px 1px rgba(189,189,189,0.25)' },
       }}
     >
       {action}
@@ -162,9 +155,6 @@ const EnergySavedBuildingsFooter = ({
     >
       {status !== 'loading' && attempt.login !== 'pending' && (
         <EnergyFooterHelpButton />
-      )}
-      {status === 'unauthenticated' && attempt.login !== 'idle' && (
-        <EnergyLoginStatus attempt={attempt} />
       )}
     </EnergySavedBuildingsFooterView>
   )

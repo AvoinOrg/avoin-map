@@ -4,22 +4,10 @@ import { AppRouteLink } from '#/common/navigation/appRouteLinks'
 import TText from '#/components/common/TText'
 import SavedItemListItem from '#/components/common/SavedItem/SavedItemListItem'
 import { savedBuildingRouteOptions } from 'applets/energy/common/savedBuildings/navigation'
-import type {
-  BuildingSummaryV1,
-  SavedBuildingSummary,
-} from 'applets/energy/common/savedBuildings/schema'
+import { summaryAddress } from 'applets/energy/common/savedBuildings/presentation'
+import type { SavedBuildingSummary } from 'applets/energy/common/savedBuildings/schema'
 
 const PolymorphicBox = Box as React.ElementType
-
-export const summaryAddress = (summary: BuildingSummaryV1 | null) =>
-  [
-    summary?.address_fin,
-    [summary?.postal_code, summary?.postal_office_fin]
-      .filter(Boolean)
-      .join(' '),
-  ]
-    .filter(Boolean)
-    .join(', ')
 
 const SavedBuildingSummaryItem = ({ item }: { item: SavedBuildingSummary }) => {
   const { t } = useTranslate('energiakartta')
@@ -46,25 +34,19 @@ const SavedBuildingSummaryItem = ({ item }: { item: SavedBuildingSummary }) => {
       }
       secondaryContent={
         <>
-          {item.display_name && (
+          {item.display_name && current && (
+            <Box component="span" sx={{ display: 'block' }}>
+              {current}
+            </Box>
+          )}
+          {!current && (
             <Box component="span" sx={{ display: 'block' }}>
               <TText
                 ns="energiakartta"
-                keyName="saved_buildings.personal_name"
+                keyName="saved_buildings.current_address_unavailable"
               />
             </Box>
           )}
-          <Box component="span" sx={{ display: 'block' }}>
-            <TText
-              ns="energiakartta"
-              keyName={
-                current
-                  ? 'saved_buildings.current_address'
-                  : 'saved_buildings.current_address_unavailable'
-              }
-              params={{ address: current }}
-            />
-          </Box>
           {!current && location && (
             <Box component="span" sx={{ display: 'block' }}>
               <TText
@@ -79,7 +61,7 @@ const SavedBuildingSummaryItem = ({ item }: { item: SavedBuildingSummary }) => {
           )}
           {!current && (historical || historicalLocation) && (
             <Box component="span" sx={{ display: 'block' }}>
-              {historical && (
+              {historical && item.display_name && (
                 <TText
                   ns="energiakartta"
                   keyName="saved_buildings.historical_address"
@@ -98,21 +80,24 @@ const SavedBuildingSummaryItem = ({ item }: { item: SavedBuildingSummary }) => {
                   />
                 </Box>
               )}
-              <br />
+              <Box component="span" sx={{ display: 'block' }}>
+                <TText
+                  ns="energiakartta"
+                  keyName="saved_buildings.captured_at"
+                  params={{ date: item.last_known_summary.captured_at }}
+                />
+              </Box>
+            </Box>
+          )}
+          {(item.display_name || current || historical) && (
+            <Box component="span" sx={{ display: 'block' }}>
               <TText
                 ns="energiakartta"
-                keyName="saved_buildings.captured_at"
-                params={{ date: item.last_known_summary.captured_at }}
+                keyName="saved_buildings.building_key"
+                params={{ key: item.building_key }}
               />
             </Box>
           )}
-          <Box component="span" sx={{ display: 'block' }}>
-            <TText
-              ns="energiakartta"
-              keyName="saved_buildings.building_key"
-              params={{ key: item.building_key }}
-            />
-          </Box>
           {item.base_status === 'unavailable' && (
             <Box component="span" sx={{ display: 'block' }}>
               <TText
@@ -124,7 +109,11 @@ const SavedBuildingSummaryItem = ({ item }: { item: SavedBuildingSummary }) => {
         </>
       }
       sx={{
-        px: '1.25rem',
+        px: '0.75rem',
+        py: '1.375rem',
+        gap: '0.5rem',
+        '& [data-slot="saved-item-arrow"]': { color: '#0d6044' },
+        '& [data-slot="saved-item-arrow"] svg': { width: 12, height: 12 },
         '&:hover, &:focus-visible': {
           bgcolor: '#daeccb',
           borderRadius: '12px',

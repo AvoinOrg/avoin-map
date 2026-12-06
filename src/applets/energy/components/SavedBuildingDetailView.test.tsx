@@ -16,7 +16,10 @@ import SavedBuildingDetailView from './SavedBuildingDetailView'
 const renderDetail = (
   document: ReturnType<typeof sourceBackedSavedBuilding>,
   locale = 'en',
-  context?: React.ComponentProps<typeof SavedBuildingDetailView>['context']
+  layoutProps?: Pick<
+    React.ComponentProps<typeof SavedBuildingDetailView>,
+    'context' | 'overviewLayout'
+  >
 ) => {
   const tolgee = Tolgee()
     .use(FormatIcu())
@@ -28,11 +31,25 @@ const renderDetail = (
   return render(
     <TolgeeProvider tolgee={tolgee}>
       <AppThemeProvider disableCssBaseline>
-        <SavedBuildingDetailView document={document} context={context} />
+        <SavedBuildingDetailView document={document} {...layoutProps} />
       </AppThemeProvider>
     </TolgeeProvider>
   )
 }
+it.each([
+  ['saved overview', { overviewLayout: true }, true],
+  ['creation recovery', {}, false],
+  ['saved report', { context: 'report' }, false],
+] as const)(
+  'uses the facts grid only for the saved overview (%s)',
+  async (_name, props, hasGrid) => {
+    renderDetail(sourceBackedSavedBuilding(), 'en', props)
+    const detail = await screen.findByTestId('saved-building-detail')
+    expect(detail).toHaveTextContent('0 m²')
+    expect(!!screen.queryByTestId('saved-building-overview')).toBe(hasGrid)
+    expect(detail).toHaveStyle({ fontSize: hasGrid ? '0.75rem' : '.875rem' })
+  }
+)
 it.each(['fi', 'en'])(
   'renders effective zero, personal unknown, source values, official/published disagreement and model notice (%s)',
   async (locale) => {
@@ -116,7 +133,7 @@ it('keeps report work history and energy class estimates separate from the certi
   document.scenario_inputs.personal_energy_class = { grade: 'E', scale: 2018 }
   document.effective.scenario_inputs.personal_energy_class =
     document.scenario_inputs.personal_energy_class
-  renderDetail(document, 'en', 'report')
+  renderDetail(document, 'en', { context: 'report' })
   const detail = await screen.findByTestId('saved-building-detail')
   expect(detail).toHaveTextContent('Self-reported energy class estimate')
   expect(detail).toHaveTextContent('E (2018)')

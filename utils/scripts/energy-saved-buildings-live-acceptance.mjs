@@ -2,10 +2,11 @@
 // This is deliberately not a replacement auth client: login uses the real UI.
 import { readFile, mkdir, writeFile, stat } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
+import { once } from 'node:events'
 import { createHash } from 'node:crypto'
 import { parseArgs } from 'node:util'
 import { parse as parseEnv } from 'dotenv'
-import { chromium, expect } from '@playwright/test'
+import { chromium, expect, request as playwrightRequest } from '@playwright/test'
 import { connectDevChrome } from '/workspace/codex-orch/browser/client.mjs'
 import {
   readServingTree,
@@ -98,8 +99,6 @@ const candidateTree = values['candidate-tree']
 const exactCandidate =
   candidateCommit !== undefined || candidateTree !== undefined
 if (exactCandidate) {
-  if (values.phase !== 'fi-tip')
-    throw new Error('Exact candidate pins require --phase=fi-tip')
   if (
     !/^[0-9a-f]{40}$/.test(candidateCommit ?? '') ||
     !/^[0-9a-f]{40}$/.test(candidateTree ?? '')
@@ -138,7 +137,9 @@ if (
   throw new Error('App origin must match the registered OAuth callback origin')
 const app = appUrl.origin
 const expectedServingTree =
-  values.phase === 'fi-tip' ? await readServingTree(process.cwd()) : null
+  exactCandidate || values.phase === 'fi-tip'
+    ? await readServingTree(process.cwd())
+    : null
 for (const path of [values['users-file'], values['records-file']])
   if ((await stat(path)).mode & 0o077)
     throw new Error('Private input mode must be 0600')
@@ -146,11 +147,11 @@ const users = JSON.parse(await readFile(values['users-file'], 'utf8'))
 const records = JSON.parse(await readFile(values['records-file'], 'utf8'))
 const fiFooterLogin = JSON.parse(
   await readFile('i18n/energiakartta/fi.json', 'utf8')
-).saved_buildings.footer.login
+).saved_buildings.footer.edit
 const loginNamePattern = new RegExp(
   '^(' +
     [
-      'Sign in to view saved buildings',
+      'Edit building details.',
       'Sign in',
       'Kirjaudu sisään',
       fiFooterLogin,
@@ -180,12 +181,28 @@ const viewport =
     : { width: 1440, height: 1080 }
 const api = 'http://localhost:6903'
 const apiUpstream = 'http://172.17.0.1:6903'
+const fetchCandidateOwnerRead = ({ url, method, headers }) => {
+  const target = new URL(url)
+  const upstream = new URL(apiUpstream)
+  upstream.pathname = target.pathname
+  upstream.search = target.search
+  const forwarded = new Headers(headers)
+  forwarded.delete('host')
+  forwarded.delete('proxy-authorization')
+  forwarded.delete('proxy-connection')
+  return fetch(upstream, {
+    method,
+    headers: forwarded,
+    redirect: 'manual',
+    signal: AbortSignal.timeout(45000),
+  })
+}
 const prefix = '/energy-data/user/buildings'
 const output = values['output-dir']
 await mkdir(output, { recursive: false, mode: 0o700 })
 const ledger = {
   branch: branch || 'detached',
-  ...(values.phase === 'fi-tip'
+  ...(expectedServingTree
     ? {
         destination_branch: 'energiakartta',
         frontend_tree: frontendTree,
@@ -277,10 +294,12 @@ const check = async ({ id, expected, action, kind = 'actual-local' }) => {
   if (row.status === 'FAIL')
     throw new Error(`${id} failed; see sanitized ledger`)
 }
-const browser = await connectDevChrome(chromium)
+const shutdown = new AbortController()
+let browser
 let candidateApp
 let candidateGate
 let context
+let contextClosePromise
 let page
 let cdp
 const preflights = []
@@ -292,8 +311,23 @@ const diagnostics = {
   console_categories: {},
   network_categories: {},
 }
+const closeOwnedContext = () => {
+  if (!context) return undefined
+  contextClosePromise ??= context.close()
+  return contextClosePromise
+}
+const interrupt = () => {
+  shutdown.abort()
+  void closeOwnedContext()?.catch(() => undefined)
+}
+process.on('SIGINT', interrupt)
+process.on('SIGTERM', interrupt)
 try {
-  candidateApp = exactCandidate ? await startCandidateApp() : null
+  browser = await connectDevChrome(chromium)
+  shutdown.signal.throwIfAborted()
+  candidateApp = exactCandidate
+    ? await startCandidateApp({ signal: shutdown.signal })
+    : null
   candidateGate = candidateApp
     ? await startChromeRequestGate({
         app,
@@ -312,19 +346,7 @@ try {
             !['GET', 'OPTIONS'].includes(request.method)
           )
             return 'block'
-          const headers = { ...request.headers }
-          delete headers.host
-          delete headers['proxy-authorization']
-          delete headers['proxy-connection']
-          const upstream = new URL(apiUpstream)
-          upstream.pathname = target.pathname
-          upstream.search = target.search
-          return fetch(upstream, {
-            method: request.method,
-            headers,
-            redirect: 'manual',
-            signal: AbortSignal.timeout(45_000),
-          })
+          return fetchCandidateOwnerRead(request)
         },
         onError: () => {
           const category = 'candidate-gate/error'
@@ -333,10 +355,12 @@ try {
         },
       })
     : null
+  shutdown.signal.throwIfAborted()
   context = await browser.newContext({
     viewport,
     ...(candidateGate ? { proxy: candidateGate.proxy } : {}),
   })
+  shutdown.signal.throwIfAborted()
   if (candidateGate) {
     candidateGate.bind(context)
     await installBasemapFixture(context)
@@ -679,28 +703,28 @@ const signOut = async (menuItemName = 'Sign out') => {
       action: async () => {
         const popupEvent = context.waitForEvent('page')
         const button = page.getByRole('button', {
-          name: 'Sign in to view saved buildings',
+          name: 'Edit building details.',
           exact: true,
         })
         await button.focus()
         await button.press('Enter')
         const popup = await popupEvent
         await popup.locator('#loginName').waitFor()
-        const disabled = await page
-          .getByRole('button', { name: 'Waiting for sign-in…', exact: true })
-          .isDisabled()
+        const disabled = await button.isDisabled()
+        await expect(button).toBeDisabled()
         const realProvider =
           new URL(popup.url()).origin === 'https://auth.avoin.org'
         await popup.close()
+        await expect(button).toBeEnabled()
         await expect(
           page.getByText('The sign-in window closed. You can try again.', {
             exact: true,
           })
-        ).toBeVisible()
+        ).toHaveCount(0)
         return {
           realProvider,
           disabled,
-          cancellationFeedback: true,
+          retryEnabled: true,
           privateContentAbsent:
             (await page.getByTestId('energy-saved-buildings-card').count()) ===
             0,
@@ -716,38 +740,36 @@ const signOut = async (menuItemName = 'Sign out') => {
         action: async () => {
           const match = (url) =>
             url.origin === app && url.pathname === '/api/auth/sign-in/oauth2'
-          const handler = (route) =>
-            status === 0
-              ? route.abort('failed')
-              : route.fulfill({
-                  status,
-                  contentType: 'application/json',
-                  body: '{}',
-                })
+          let faultApplied = false
+          const handler = async (route) => {
+            if (route.request().method() !== 'POST') return route.continue()
+            if (status === 0) await route.abort('failed')
+            else
+              await route.fulfill({
+                status,
+                contentType: 'application/json',
+                body: '{}',
+              })
+            faultApplied = true
+          }
           await context.route(match, handler)
           try {
-            await page
-              .getByRole('button', {
-                name: 'Sign in to view saved buildings',
-                exact: true,
-              })
-              .click()
+            const button = page.getByRole('button', {
+              name: 'Edit building details.',
+              exact: true,
+            })
+            await button.click()
+            await expect.poll(() => faultApplied).toBe(true)
+            await expect(button).toBeEnabled()
             await expect(
-              page
-                .getByText('Sign-in failed. Try again.', { exact: true })
-                .first()
-            ).toBeVisible()
-            await expect(
-              page.getByRole('button', {
-                name: 'Sign in to view saved buildings',
-                exact: true,
-              })
-            ).toBeEnabled()
+              page.getByText('Sign-in failed. Try again.', { exact: true })
+            ).toHaveCount(0)
             await expect(
               page.getByTestId('energy-saved-buildings-card')
             ).toHaveCount(0)
             return {
-              failureFeedback: true,
+              faultApplied,
+              noFooterFailureMessage: true,
               retryEnabled: true,
               noPrivateContent: true,
             }
@@ -833,59 +855,38 @@ const signOut = async (menuItemName = 'Sign out') => {
       'Real ordinary-owner login returns to Energy home and exact provider subject',
     action: async () => {
       let loadingFacts = {}
-      if (values.phase === 'auth-state') {
-        let ready, release, settled
-        const held = new Promise((resolve) => {
-          ready = resolve
+      if (
+        values.phase === 'auth-state' &&
+        !values['case-filter']?.startsWith('CORE-SIGNIN-FAILURE')
+      ) {
+        // Hold the browser's real response after the candidate has authenticated it.
+        await cdp.send('Fetch.enable', {
+          patterns: [{
+            urlPattern: app + '/api/auth/get-access-token',
+            requestStage: 'Response',
+          }],
         })
-        const gate = new Promise((resolve) => {
-          release = resolve
-        })
-        const delivery = new Promise((resolve) => {
-          settled = resolve
-        })
-        let armed = true
-        const match = (url) =>
-          url.origin === app && url.pathname === '/api/auth/get-access-token'
-        const handler = async (route) => {
-          if (!armed) return route.continue()
-          armed = false
-          try {
-            const response = await route.fetch({ timeout: 45000 })
-            ready(response.status())
-            await gate
-            await route.fulfill({ response })
-          } finally {
-            settled()
-          }
-        }
-        const deadline = setTimeout(() => {
-          ready(0)
-          release()
-        }, 60000)
-        await context.route(match, handler)
-        const signingIn = login(values.owner).then(
-          () => true,
-          () => false
-        )
+        let signingIn
         try {
-          expect(await held).toBe(200)
+          const paused = once(cdp, 'Fetch.requestPaused', {
+            signal: AbortSignal.any([shutdown.signal, AbortSignal.timeout(60000)]),
+          })
+          signingIn = login(values.owner).then(() => true, () => false)
+          const [response] = await paused
+          expect(response.responseStatusCode).toBe(200)
           await expect(
             page.getByTestId('energy-saved-buildings-card')
           ).toHaveCount(0)
           expect(reads.length).toBe(0)
-          release()
-          await delivery
-          expect(await signingIn).toBe(true)
-          loadingFacts = {
-            heldActualCore200: true,
-            loadingNoPrivateUI: true,
-            noPrivateReadsWhileUnverified: true,
-          }
+          await cdp.send('Fetch.continueRequest', { requestId: response.requestId })
         } finally {
-          clearTimeout(deadline)
-          release()
-          await context.unroute(match, handler)
+          await cdp.send('Fetch.disable')
+        }
+        expect(await signingIn).toBe(true)
+        loadingFacts = {
+          heldActualCore200: true,
+          loadingNoPrivateUI: true,
+          noPrivateReadsWhileUnverified: true,
         }
       } else await login(values.owner)
       const result = await page.evaluate(async () => {
@@ -1302,10 +1303,7 @@ const signOut = async (menuItemName = 'Sign out') => {
             )
           ).toBe(true)
           await capture(`${locale}-home`)
-          await page
-            .getByRole('link', { name: copy.saved_buildings.view, exact: true })
-            .last()
-            .click()
+          await card.getByRole('link').click()
           await expect(
             page.getByTestId('energy-saved-buildings-page')
           ).toBeVisible()
@@ -1316,16 +1314,38 @@ const signOut = async (menuItemName = 'Sign out') => {
           const first = page.getByRole('list').last().locator('a').first()
           await first.focus()
           await first.press('Enter')
-          await expect(page.getByTestId('saved-building-detail')).toBeVisible({
-            timeout: 45000,
-          })
-          expect(
-            await page.evaluate(
-              () => document.documentElement.scrollWidth <= innerWidth
+          const assertOverview = async () => {
+            const overview = page.getByTestId('saved-building-overview')
+            const panels = overview.locator(':scope > div')
+            await expect(panels).toHaveCount(2, { timeout: 45000 })
+            await expect(panels.nth(1).locator('dl dt').first()).toBeVisible()
+            const [identity, facts] = await Promise.all(
+              [0, 1].map((index) => panels.nth(index).boundingBox())
             )
-          ).toBe(true)
+            if (values.viewport === 'mobile') {
+              expect(facts.y).toBeGreaterThanOrEqual(identity.y + identity.height)
+              expect(facts.x).toBeCloseTo(identity.x, 0)
+            } else {
+              expect(facts.x).toBeGreaterThanOrEqual(identity.x + identity.width)
+              expect(facts.y).toBeCloseTo(identity.y, 0)
+            }
+            expect(
+              await page.evaluate(
+                () => document.documentElement.scrollWidth <= innerWidth
+              )
+            ).toBe(true)
+          }
+          step = `${locale}-detail-entry-layout`
+          await assertOverview()
           await capture(`${locale}-detail`)
           const key = new URL(page.url()).searchParams.get('building_key')
+          expect(key).toBeTruthy()
+          step = `${locale}-detail-reload-layout`
+          const detailUrl = page.url()
+          await page.reload({ waitUntil: 'domcontentloaded' })
+          await expect(page).toHaveURL(detailUrl)
+          await assertOverview()
+          facts[`${locale}FactsVisibleOnEntryAndReload`] = true
           const match = (url) =>
             url.origin === api &&
             url.pathname === prefix + '/' + encodeURIComponent(key)
@@ -1597,7 +1617,7 @@ const signOut = async (menuItemName = 'Sign out') => {
             .last()
             .click()
           await page
-            .getByRole('link', { name: 'Back to Energy Map', exact: true })
+            .getByRole('link', { name: /Back to Energy Map/ })
             .click()
           await card.scrollIntoViewIfNeeded()
           await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -1774,7 +1794,7 @@ const signOut = async (menuItemName = 'Sign out') => {
               ).toContainText(copy.error[kind], { timeout: 45000 })
             await expect(list()).toHaveCount(0)
             await expect(
-              page.getByText('No saved buildings', { exact: true })
+              page.getByText('No saved buildings yet. Select Add building to get started.', { exact: true })
             ).toHaveCount(0)
             expect(attempts).toBe(status === 401 ? 2 : 1)
             if (status === 401 || status === 'refresh-failure')
@@ -1869,20 +1889,18 @@ const signOut = async (menuItemName = 'Sign out') => {
     await check({
       id: 'HOME',
       expected:
-        'Successful collection establishes honest loaded count or empty state',
+        'Both owner states have the compact collection entry',
       action: async () => {
         const card = page.getByTestId('energy-saved-buildings-card')
         await expect(
-          card.getByText(
-            populated
-              ? '20 saved buildings loaded; total unknown'
-              : 'No saved buildings',
-            { exact: true }
-          )
+          card.getByRole('link', { name: /^Saved buildings/ })
         ).toBeVisible({ timeout: 45000 })
+        await expect(
+          card.getByText(/saved buildings loaded|No saved buildings/)
+        ).toHaveCount(0)
         await capture('home')
         return {
-          expectedCountVisible: true,
+          collectionLinkVisible: true,
           cardWidth320: Math.round((await card.boundingBox()).width) === 320,
           noHorizontalOverflow: await page.evaluate(
             () => document.documentElement.scrollWidth <= innerWidth
@@ -1892,22 +1910,28 @@ const signOut = async (menuItemName = 'Sign out') => {
     })
     await dismissTip()
     await page
-      .getByRole('link', { name: 'View saved buildings', exact: true })
-      .last()
+      .getByTestId('energy-saved-buildings-card')
+      .getByRole('link')
       .click()
     await check({
       id: 'COLLECTION',
       expected:
-        'Collection exposes the home query data; successful empty differs from error',
+        'Collection exposes the home query data and announces a successful empty result',
       action: async () => {
-        if (populated) await count(20)
-        else
+        if (populated) {
+          await count(20)
           await expect(
-            page.getByText(
-              'You have no saved buildings. Adding buildings will become available later.',
-              { exact: true }
-            )
+            page.getByText('20 saved buildings loaded; total unknown', { exact: true })
           ).toBeVisible()
+        } else {
+          const message =
+            'No saved buildings yet. Select Add building to get started.'
+          const statuses = page
+            .getByTestId('energy-saved-buildings-page')
+            .getByRole('status')
+          await expect(statuses.filter({ hasText: message })).toHaveText(message)
+          await expect(statuses).toHaveCount(1)
+        }
         await capture('collection')
         await expect
           .poll(
@@ -2343,8 +2367,15 @@ const signOut = async (menuItemName = 'Sign out') => {
         const fresh = await probe(prefix + '/' + encodeURIComponent(key), {
           'If-None-Match': original.tag,
         })
-        const dot = await probe('/api/energy/saved-building?building_key=.')
-        const parent = await probe('/api/energy/saved-building?building_key=..')
+        const dotPath = (buildingKey) =>
+          '/api/energy/saved-building?' +
+          new URLSearchParams({
+            building_key: buildingKey,
+            personal_schema_version: '5',
+            expected_origin: api,
+          })
+        const dot = await probe(dotPath('.'))
+        const parent = await probe(dotPath('..'))
         return {
           conditional200: fresh.status === 200,
           sameTag: fresh.tag === original.tag,
@@ -2436,7 +2467,7 @@ const signOut = async (menuItemName = 'Sign out') => {
                   explicitStale: stale === retained,
                   noEmpty:
                     (await page
-                      .getByText('No saved buildings', { exact: true })
+                      .getByText('No saved buildings yet. Select Add building to get started.', { exact: true })
                       .count()) === 0,
                 }
               } finally {
@@ -2711,23 +2742,45 @@ const signOut = async (menuItemName = 'Sign out') => {
                         ? prefix + '/' + encodeURIComponent(key)
                         : prefix) &&
                     (kind !== 'NEXT-PAGE' || url.searchParams.has('cursor'))
+            let transport
+            const fetchHeld = async (route, stripAuth = false) => {
+              const request = route.request()
+              const headers = await request.allHeaders()
+              if (stripAuth) delete headers.authorization
+              if (!transport) return route.fetch({ headers, timeout: 45000 })
+              const url = new URL(request.url())
+              const isRead = url.origin === api && request.method() === 'GET'
+              if (!isRead && url.origin !== app) throw new Error('Unexpected race request')
+              const upstream = isRead ? apiUpstream : candidateApp.origin
+              delete headers['proxy-authorization']
+              delete headers['proxy-connection']
+              return transport.fetch(upstream + url.pathname + url.search, {
+                method: request.method(),
+                headers,
+                data: request.postDataBuffer() ?? undefined,
+                maxRedirects: 0,
+              })
+            }
             const handler = async (route) => {
               if (!armed || route.request().method() === 'OPTIONS')
                 return route.continue()
               armed = false
               try {
-                const response = await route.fetch({ timeout: 45000 })
-                heldCookieHeader = !!response.headers()['set-cookie']
+                const response = await fetchHeld(route)
+                const status = response.status()
+                const headers = response.headers()
+                heldCookieHeader = !!headers['set-cookie']
                 if (kind === 'TOKEN' || kind === 'REFRESH') {
                   const body = await response.json()
                   for (const token of [body.accessToken, body.access_token])
                     if (typeof token === 'string')
                       outgoingAuthorizations.add('Bearer ' + token)
                 }
-                ready(response.status())
+                ready(status)
                 await gate
-                if (outgoingStatus === 200) await route.fulfill({ response })
-                else if (outgoingStatus === 0) await route.abort('failed')
+                if (outgoingStatus === 200) {
+                  await route.fulfill({ response })
+                } else if (outgoingStatus === 0) await route.abort('failed')
                 else
                   await route.fulfill({
                     status: outgoingStatus,
@@ -2751,18 +2804,22 @@ const signOut = async (menuItemName = 'Sign out') => {
               if (stripped || route.request().method() !== 'GET')
                 return route.continue()
               stripped = true
-              const headers = route.request().headers()
-              delete headers.authorization
-              const response = await route.fetch({ headers, timeout: 45000 })
+              const response = await fetchHeld(route, true)
               expect(response.status()).toBe(401)
               await route.fulfill({ response })
             }
             const listMatch = (url) =>
               url.origin === api && url.pathname === prefix
-            if (kind === 'REFRESH')
-              await context.route(listMatch, triggerRefresh)
-            await context.route(match, handler)
             try {
+              // Playwright's route.fetch runs in the worker. Chrome's localhost
+              // aliases only resolve inside its proxy, so use the same upstreams.
+              if (exactCandidate)
+                transport = await playwrightRequest.newContext({
+                  timeout: 45000,
+                })
+              if (kind === 'REFRESH')
+                await context.route(listMatch, triggerRefresh)
+              await context.route(match, handler)
               step = `hold-${kind}`
               await page
                 .getByRole('button', {
@@ -2792,16 +2849,16 @@ const signOut = async (menuItemName = 'Sign out') => {
               expect(gateTimedOut).toBe(false)
               step = 'verify-incoming-owner-after-settlement'
               if (kind === 'DETAIL') {
+                await page.getByRole('link', { name: /Back to Energy Map/ }).click()
                 await page
-                  .getByRole('link', {
-                    name: 'Back to Energy Map',
-                    exact: true,
-                  })
+                  .getByTestId('energy-saved-buildings-card')
+                  .getByRole('link')
                   .click()
               }
-              const empty = page
-                .getByText('No saved buildings', { exact: true })
-                .first()
+              const empty = page.getByText(
+                'No saved buildings yet. Select Add building to get started.',
+                { exact: true }
+              )
               await expect(empty).toBeVisible({ timeout: 45000 })
               await expect
                 .poll(
@@ -2856,9 +2913,13 @@ const signOut = async (menuItemName = 'Sign out') => {
               clearTimeout(timeout)
               release()
               if (!armed) await delivery
-              await context.unroute(match, handler)
-              if (kind === 'REFRESH')
-                await context.unroute(listMatch, triggerRefresh)
+              try {
+                await context.unroute(match, handler)
+                if (kind === 'REFRESH')
+                  await context.unroute(listMatch, triggerRefresh)
+              } finally {
+                await transport?.dispose()
+              }
             }
           },
         })
@@ -2945,11 +3006,14 @@ const signOut = async (menuItemName = 'Sign out') => {
     await save()
   } finally {
     try {
-      await cdp?.detach()
+      if (page && !page.isClosed()) {
+        await cdp?.detach()
+        await page.close()
+      }
     } finally {
       candidateGate?.stop()
       try {
-        await context?.close()
+        await closeOwnedContext()
       } finally {
         try {
           await candidateGate?.drain()
@@ -2960,7 +3024,12 @@ const signOut = async (menuItemName = 'Sign out') => {
             try {
               await candidateApp?.close()
             } finally {
-              await browser.close() // Disconnect only; preserve the service.
+              try {
+                await browser?.close() // Disconnect only; preserve the service.
+              } finally {
+                process.off('SIGINT', interrupt)
+                process.off('SIGTERM', interrupt)
+              }
             }
           }
         }

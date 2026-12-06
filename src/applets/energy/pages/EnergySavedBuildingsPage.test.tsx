@@ -17,6 +17,10 @@ import EnergySavedBuildingsCard from 'applets/energy/components/savedBuildings/E
 import EnergySavedBuildingsFooter from 'applets/energy/components/savedBuildings/EnergySavedBuildingsFooter'
 import { openLoginWindow } from '#/common/utils/auth'
 
+jest.mock('applets/energy/components/help/EnergyHomeHelp', () => ({
+  useEnergyFooterHelpAnchor: () => undefined,
+  EnergyFooterHelpButton: () => <button>Map help</button>,
+}))
 jest.mock('#/common/navigation/navigation', () => ({
   useAppParams: () => ({ locale: 'en' }),
 }))
@@ -113,39 +117,74 @@ afterEach(() => {
   delete process.env.PUBLIC_ENERGY_BUILDING_API_ORIGIN
   jest.clearAllMocks()
 })
-it('does not read anonymously or while loading, and never calls empty during an initial error', async () => {
+it('announces an empty collection only after a successful owner read', async () => {
   const view = render(<Harness auth={anonymous} />)
   expect(fetchSavedBuildingsPage).not.toHaveBeenCalled()
   expect(await screen.findByRole('button', { name: 'Sign in' })).toBeEnabled()
   view.rerender(<Harness auth={{ ...anonymous, status: 'loading' }} />)
   expect(fetchSavedBuildingsPage).not.toHaveBeenCalled()
-  jest
-    .mocked(fetchSavedBuildingsPage)
-    .mockRejectedValue(new SavedBuildingError('unavailable', 503))
+  let rejectRead!: (error: SavedBuildingError) => void
+  jest.mocked(fetchSavedBuildingsPage).mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        rejectRead = reject
+      })
+  )
   view.rerender(<Harness auth={owner('A')} />)
+  await waitFor(() => expect(rejectRead).toBeDefined())
+  const status = screen.getByRole('status')
+  expect(status).not.toHaveTextContent(/No saved buildings/)
+  await act(async () => rejectRead(new SavedBuildingError('unavailable', 503)))
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'temporarily unavailable'
   )
-  expect(screen.queryByText('No saved buildings')).toBeNull()
-  jest.mocked(fetchSavedBuildingsPage).mockResolvedValue(empty)
+  expect(screen.queryByText(/No saved buildings/)).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-  expect(await screen.findByText('No saved buildings')).toBeVisible()
+  await waitFor(() => expect(status).toHaveTextContent(/No saved buildings/))
+  expect(screen.getAllByRole('status')).toEqual([status])
+  expect(status).toBeVisible()
 })
-it('shares one bounded list between home and collection and keeps the collection reachable when empty', async () => {
-  const auth = owner('A')
-  const view = render(<Harness auth={auth} home />)
-  expect(await screen.findByText('No saved buildings')).toBeVisible()
-  expect(
-    screen
-      .getAllByRole('link')
-      .every((link) => link.getAttribute('href') === 'energy.saved-buildings')
-  ).toBe(true)
-  view.rerender(<Harness auth={auth} />)
-  await screen.findByText('No saved buildings')
-  expect(fetchSavedBuildingsPage).toHaveBeenCalledWith(
-    expect.objectContaining({ limit: 20, cursor: null })
-  )
-})
+it.each(['empty', 'populated'] as const)(
+  'uses the compact card with a %s owner and shows the results in the collection',
+  async (state) => {
+    const auth = owner('A')
+    if (state === 'populated') {
+      jest.mocked(fetchSavedBuildingsPage).mockResolvedValue({
+        ...page,
+        items: [{ ...item, display_name: 'A real saved building' }],
+        next_cursor: null,
+      })
+    }
+    const view = render(<Harness auth={auth} home />)
+    const card = await screen.findByRole('link', {
+      name: /^Saved buildings Save more detailed energy/,
+    })
+    expect(card).toHaveAttribute('href', 'energy.saved-buildings')
+    expect(
+      screen.queryByText(/No saved buildings|A real saved building/)
+    ).toBeNull()
+    await waitFor(() =>
+      expect(fetchSavedBuildingsPage).toHaveBeenCalledWith(
+        expect.objectContaining({ limit: 20, cursor: null })
+      )
+    )
+
+    view.rerender(<Harness auth={auth} />)
+    expect(
+      await screen.findByRole('heading', { name: 'Saved buildings' })
+    ).toHaveFocus()
+    expect(screen.getByRole('link', { name: 'Add building' })).toHaveAttribute(
+      'href',
+      'energy.create-building'
+    )
+    if (state === 'empty') {
+      expect(await screen.findByText(/No saved buildings/)).toBeVisible()
+    } else {
+      expect(await screen.findByText('A real saved building')).toBeVisible()
+      expect(screen.queryByText(/No saved buildings/)).toBeNull()
+    }
+  }
+)
 it('loads exactly one next page per action, preserves server order, deduplicates and retains rows on a later-page error', async () => {
   const first = {
     ...item,
@@ -213,7 +252,7 @@ it('requires a first-page restart for an invalid cursor', async () => {
     screen.queryByRole('button', { name: 'Load more buildings' })
   ).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-  await screen.findByText('No saved buildings')
+  await screen.findByText(/No saved buildings/)
   expect(fetchSavedBuildingsPage).toHaveBeenLastCalledWith(
     expect.objectContaining({ cursor: null })
   )
@@ -269,7 +308,7 @@ it('hides A immediately on B/loading/sign-out and rejects late page work', async
   await waitFor(() => expect(resolve).toBeDefined())
   view.rerender(<Harness auth={owner('B')} />)
   expect(screen.queryByText('Owner A private')).toBeNull()
-  await screen.findByText('No saved buildings')
+  await screen.findByText(/No saved buildings/)
   await act(async () =>
     resolve({
       ...page,
@@ -279,16 +318,19 @@ it('hides A immediately on B/loading/sign-out and rejects late page work', async
   )
   expect(screen.queryByText('Late A private')).toBeNull()
   view.rerender(<Harness auth={{ ...anonymous, status: 'loading' }} />)
-  expect(screen.queryByText('No saved buildings')).toBeNull()
+  expect(screen.queryByText(/No saved buildings/)).toBeNull()
   view.rerender(<Harness auth={anonymous} />)
   expect(screen.queryByRole('list')).toBeNull()
 })
-it('uses the actual native footer for login, prevents duplicate attempts and cancels pending auth', async () => {
-  jest.mocked(openLoginWindow).mockImplementation(() => new Promise(() => {}))
+it('keeps the native footer label stable and permits retry after popup close or failure', async () => {
+  jest
+    .mocked(openLoginWindow)
+    .mockImplementationOnce(() => new Promise(() => {}))
+    .mockRejectedValueOnce(new Error('provider failure'))
+    .mockImplementationOnce(() => new Promise(() => {}))
   render(<Harness auth={anonymous} home />)
-  const footer = screen.getByRole('button', {
-    name: 'Sign in to view saved buildings',
-  })
+  const footer = screen.getByRole('button', { name: 'Edit building details.' })
+  expect(screen.getByRole('button', { name: 'Map help' })).toBeVisible()
   expect(footer.tagName).toBe('BUTTON')
   fireEvent.click(footer)
   fireEvent.click(footer)
@@ -297,14 +339,24 @@ it('uses the actual native footer for login, prevents duplicate attempts and can
   expect(options.returnTo).toBe(
     window.location.pathname + window.location.search + window.location.hash
   )
-  expect(
-    screen.getByRole('button', { name: 'Waiting for sign-in…' })
-  ).toBeDisabled()
-  fireEvent.click(screen.getByRole('button', { name: 'Cancel sign-in' }))
-  expect(options.signal?.aborted).toBe(true)
-  expect(
-    screen.getByRole('button', { name: 'Sign in to view saved buildings' })
-  ).toBeEnabled()
+  expect(footer).toHaveAccessibleName('Edit building details.')
+  expect(footer).toBeDisabled()
+  expect(screen.queryByRole('button', { name: 'Map help' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Cancel sign-in' })).toBeNull()
+  expect(screen.queryByRole('status')).toBeNull()
+
+  act(() => options.onClose?.())
+  expect(screen.getByRole('button', { name: 'Map help' })).toBeVisible()
+  expect(footer).toBeEnabled()
+  fireEvent.click(footer)
+  expect(openLoginWindow).toHaveBeenCalledTimes(2)
+  await waitFor(() => expect(footer).toBeEnabled())
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.queryByRole('status')).toBeNull()
+
+  fireEvent.click(footer)
+  expect(openLoginWindow).toHaveBeenCalledTimes(3)
+  expect(footer).toBeDisabled()
   expect(fetchSavedBuildingsPage).not.toHaveBeenCalled()
 })
 

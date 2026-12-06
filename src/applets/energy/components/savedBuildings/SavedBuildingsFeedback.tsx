@@ -13,7 +13,7 @@ export const SavedCount = ({
 }: {
   read: ReturnType<typeof useSavedBuildingsList>
 }) =>
-  read.hasLoaded ? (
+  read.hasLoaded && read.items.length > 0 ? (
     <Box component="p" role="status" sx={{ my: 2 }}>
       <TText
         ns="energiakartta"
@@ -39,11 +39,18 @@ export const SavedBuildingsFeedback = ({
             keyName="saved_building.error.configuration"
           />
         </Box>
-      ) : read.isLoading ? (
-        <Box role="status">
-          <TText ns="energiakartta" keyName="saved_building.loading" />
-        </Box>
       ) : null}
+      {read.items.length === 0 && (
+        <Box role="status">
+          {read.isLoading ? (
+            <TText ns="energiakartta" keyName="saved_building.loading" />
+          ) : read.hasLoaded && !read.isFetching && !read.error ? (
+            <Box component="p">
+              <SavedCopy name="empty" />
+            </Box>
+          ) : null}
+        </Box>
+      )}
       {read.error && (
         <Box role="alert" sx={{ my: 2 }}>
           <TText
@@ -72,11 +79,6 @@ export const SavedBuildingsFeedback = ({
               <SavedCopy name="restart" />
             </Box>
           )}
-        </Box>
-      )}
-      {read.hasLoaded && !read.error && read.items.length === 0 && (
-        <Box component="p">
-          <SavedCopy name="empty" />
         </Box>
       )}
     </>

@@ -8,6 +8,7 @@ import TText from '#/components/common/TText'
 import {
   SAVED_FIELD_LABELS,
   createSavedBuildingPresentation,
+  summaryAddress,
   type SavedDetailRow,
 } from 'applets/energy/common/savedBuildings/presentation'
 import type {
@@ -60,7 +61,11 @@ const Section = ({
   title: string
   children: React.ReactNode
 }) => (
-  <Box component="section" sx={{ mt: 3 }}>
+  <Box
+    component="section"
+    className="saved-building-detail-section"
+    sx={{ mt: 3 }}
+  >
     <Box component="h2" sx={{ fontSize: '1rem', mb: 1.5 }}>
       <Copy name={title} />
     </Box>
@@ -255,12 +260,44 @@ export const BuildingCertificate = ({
   </>
 )
 
+const overviewSx = {
+  fontSize: '0.75rem',
+  '& .saved-building-detail-section': { mt: 4 },
+  '& .saved-building-detail-section:first-child': { mt: 0 },
+  '& .saved-building-detail-section > h2': {
+    mt: 0,
+    fontSize: '0.75rem',
+    letterSpacing: '0.1em',
+    textTransform: 'uppercase',
+  },
+  '& .saved-building-detail-section > dl > div': {
+    display: 'grid',
+    gridTemplateColumns: {
+      mobile: '1fr',
+      desktop: 'minmax(0, 1fr) minmax(0, 1fr)',
+    },
+    gap: 0.75,
+    py: 1.5,
+    borderBottom: 0,
+    borderTop: '1px solid #d5dad7',
+  },
+  '& .saved-building-detail-section > dl > div > dd': {
+    mt: 0,
+    fontWeight: 700,
+    textAlign: { mobile: 'left', desktop: 'right' },
+    '& details, & span, & p': { fontWeight: 400 },
+    '& summary': { ml: { desktop: 'auto' } },
+  },
+} as const
+
 const SavedBuildingDetailView = ({
   document,
   context = 'overview',
+  overviewLayout = false,
 }: {
   document: SavedBuilding
   context?: 'overview' | 'report'
+  overviewLayout?: boolean
 }) => {
   const { t } = useTranslate(ns)
   const language = useTolgee(['language']).getLanguage() ?? 'en'
@@ -268,58 +305,170 @@ const SavedBuildingDetailView = ({
   const certificate = document.effective.certificate
   const model = document.effective.model
   const history = document.last_known_summary
+  const currentAddress =
+    overviewLayout && summaryAddress(document.effective.details)
+  const historicalAddress = overviewLayout && summaryAddress(history)
   const availabilityRows = (entries: Record<string, AvailabilityV1>) =>
     Object.entries(entries).map(([field, availability]) => ({
       field,
       value: null,
       availability,
     }))
+  const sourceStatus = (
+    <Box role="status">
+      <Copy
+        name={
+          document.base_status === 'available'
+            ? 'source_available'
+            : `source_unavailable.${document.base_unavailable_reason}`
+        }
+      />
+    </Box>
+  )
+  const currentIdentity = document.base && (
+    <Section title="current_identity">
+      <BuildingDetailRows
+        rows={Object.entries(document.base.identity).map(([field, value]) => ({
+          field,
+          value,
+          provenance: document.field_provenance[`identity.${field}`],
+        }))}
+      />
+    </Section>
+  )
+  const buildingFacts = (
+    <Section title="details">
+      <BuildingDetailRows rows={view.details} />
+    </Section>
+  )
   return (
     <Box
       data-testid="saved-building-detail"
-      sx={{ fontSize: '.875rem', lineHeight: 1.5, overflowWrap: 'anywhere' }}
+      sx={[
+        { fontSize: '.875rem', lineHeight: 1.5, overflowWrap: 'anywhere' },
+        overviewLayout && overviewSx,
+      ]}
     >
-      {context === 'overview' && document.display_name !== null && (
-        <Box component="h2" sx={{ fontSize: '1.2rem', mb: 0.5 }}>
-          {document.display_name}
+      {overviewLayout ? (
+        <Box
+          data-testid="saved-building-overview"
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: {
+              mobile: 'minmax(0, 1fr)',
+              desktop: 'minmax(0, 0.9fr) minmax(0, 1.1fr)',
+            },
+            alignItems: 'start',
+            gap: { mobile: 3, desktop: 2 },
+          }}
+        >
+          <Box
+            sx={{
+              bgcolor: '#f4f4f4',
+              borderRadius: '20px',
+              px: { mobile: 3, desktop: 1.5 },
+              py: { mobile: 4, desktop: 2 },
+            }}
+          >
+            <Box
+              sx={{
+                p: { mobile: 2, desktop: 1 },
+                border: '1px solid #bdd6ce',
+                borderRadius: '12px',
+                '& p': { my: 1.5 },
+              }}
+            >
+              <Box
+                component="h2"
+                sx={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 1.5,
+                  m: 0,
+                  mb: 2,
+                  fontSize: '0.75rem',
+                  letterSpacing: '0.1em',
+                  textTransform: 'uppercase',
+                }}
+              >
+                <img
+                  src="/files/img/common/saved-items/building.svg"
+                  alt=""
+                  width="10"
+                  height="12"
+                />
+                {document.display_name || <Copy name="details" />}
+              </Box>
+              <Box
+                component="p"
+                sx={{ bgcolor: '#fff', borderRadius: '12px', px: 1.5, py: 0.5 }}
+              >
+                {currentAddress ? (
+                  <TText
+                    ns={ns}
+                    keyName="saved_buildings.current_address"
+                    params={{ address: currentAddress }}
+                  />
+                ) : historicalAddress ? (
+                  <TText
+                    ns={ns}
+                    keyName="saved_buildings.historical_address"
+                    params={{ address: historicalAddress }}
+                  />
+                ) : (
+                  <TText
+                    ns={ns}
+                    keyName="saved_buildings.current_address_unavailable"
+                  />
+                )}
+              </Box>
+              <Box
+                component="p"
+                sx={{ bgcolor: '#fff', borderRadius: '12px', px: 1.5, py: 0.5 }}
+              >
+                <Copy name="canonical_key" />: {document.building_key}
+              </Box>
+              <Box component="p">
+                <Copy name="read_only" />
+              </Box>
+              {sourceStatus}
+            </Box>
+          </Box>
+          <Box
+            sx={{
+              bgcolor: '#f4f4f4',
+              borderRadius: '20px',
+              px: { mobile: 3, desktop: 2 },
+              py: { mobile: 4, desktop: 2 },
+            }}
+          >
+            {buildingFacts}
+            {currentIdentity}
+          </Box>
         </Box>
+      ) : (
+        <>
+          {context === 'overview' && document.display_name !== null && (
+            <Box component="h2" sx={{ fontSize: '1.2rem', mb: 0.5 }}>
+              {document.display_name}
+            </Box>
+          )}
+          {context === 'overview' && (
+            <Box component="p" sx={{ fontSize: '.75rem' }}>
+              <Copy name="canonical_key" />: {document.building_key}
+            </Box>
+          )}
+          <Box
+            component="p"
+            sx={{ bgcolor: '#daeccb', p: 1.5, borderRadius: '1rem' }}
+          >
+            <Copy name="read_only" />
+          </Box>
+          {sourceStatus}
+          {currentIdentity}
+          {buildingFacts}
+        </>
       )}
-      {context === 'overview' && (
-        <Box component="p" sx={{ fontSize: '.75rem' }}>
-          <Copy name="canonical_key" />: {document.building_key}
-        </Box>
-      )}
-      <Box
-        component="p"
-        sx={{ bgcolor: '#daeccb', p: 1.5, borderRadius: '1rem' }}
-      >
-        <Copy name="read_only" />
-      </Box>
-      <Box role="status">
-        <Copy
-          name={
-            document.base_status === 'available'
-              ? 'source_available'
-              : `source_unavailable.${document.base_unavailable_reason}`
-          }
-        />
-      </Box>
-      {document.base && (
-        <Section title="current_identity">
-          <BuildingDetailRows
-            rows={Object.entries(document.base.identity).map(
-              ([field, value]) => ({
-                field,
-                value,
-                provenance: document.field_provenance[`identity.${field}`],
-              })
-            )}
-          />
-        </Section>
-      )}
-      <Section title="details">
-        <BuildingDetailRows rows={view.details} />
-      </Section>
       <Section title="assumptions">
         {context === 'report' &&
           document.scenario_inputs.personal_energy_class != null && (

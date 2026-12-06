@@ -149,6 +149,9 @@ describe('component fixture registry', () => {
       })),
     }))
 
-    expect(registeredMetadata).toEqual(manifestMetadata)
+    // The fixture gallery and visual runner can list fixtures in different orders.
+    const byId = (a: { id: string }, b: { id: string }) =>
+      a.id.localeCompare(b.id)
+    expect(registeredMetadata.sort(byId)).toEqual(manifestMetadata.sort(byId))
   })
 })

@@ -3062,14 +3062,6 @@
         "label": "pending"
       },
       {
-        "id": "cancelled",
-        "label": "cancelled"
-      },
-      {
-        "id": "failed",
-        "label": "failed"
-      },
-      {
         "id": "focused",
         "label": "focused"
       }

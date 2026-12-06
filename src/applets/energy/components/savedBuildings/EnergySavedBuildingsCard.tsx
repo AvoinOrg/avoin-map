@@ -4,11 +4,7 @@ import { APP_ROUTE_KEYS } from '#/common/routing/routeMetadata'
 import TText from '#/components/common/TText'
 import { useSavedBuildingsList } from 'applets/energy/common/savedBuildings/queries'
 import { useEnergySavedCardRef } from 'applets/energy/common/savedBuildings/journey/EnergyJourneyProvider'
-import {
-  SavedCopy,
-  SavedCount,
-  SavedBuildingsFeedback,
-} from './SavedBuildingsFeedback'
+import { SavedCopy } from './SavedBuildingsFeedback'
 
 const PolymorphicBox = Box as React.ElementType
 
@@ -69,7 +65,7 @@ const EnergySavedBuildingsCard = () => {
           sx={{
             px: '2.6875rem',
             pt: '2.1875rem',
-            pb: '1.5rem',
+            pb: '1.1875rem',
             width: '100%',
             boxSizing: 'border-box',
           }}
@@ -88,32 +84,20 @@ const EnergySavedBuildingsCard = () => {
           <Box component="p" sx={{ mt: '1.5rem', mb: 0 }}>
             <SavedCopy name="intro" />
           </Box>
-          <SavedCount read={read} />
-          <Box
+          <PolymorphicBox
+            component="img"
+            src="/files/img/energiakartta/sidebar/saved-buildings-chevron.svg"
+            alt=""
             sx={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 1,
-              mt: '0.5rem',
-              mr: '-1rem',
+              display: 'block',
+              mt: 2,
+              ml: 'auto',
+              mr: '-1.25rem',
+              transform: 'rotate(180deg)',
             }}
-          >
-            <SavedCopy name="view" />
-            <PolymorphicBox
-              component="img"
-              src="/files/img/energiakartta/sidebar/saved-buildings-arrow.svg"
-              alt=""
-              width="8.89623"
-              height="15"
-              sx={{ flexShrink: 0, transform: 'rotate(180deg)' }}
-            />
-          </Box>
+          />
         </Box>
       </AppRouteLink>
-      <Box sx={{ px: '2.6875rem', pb: '1rem', '&:empty': { display: 'none' } }}>
-        <SavedBuildingsFeedback read={read} />
-      </Box>
     </Box>
   )
 }

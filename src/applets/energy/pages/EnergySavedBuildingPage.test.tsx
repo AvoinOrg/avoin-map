@@ -27,8 +27,6 @@ jest.mock('#/common/navigation/appRouteLinks', () => ({
 jest.mock('#/components/Sidebar', () => ({
   SidebarBoundary: ({ children }: React.PropsWithChildren) => <>{children}</>,
   SidebarContentBox: ({ children }: React.PropsWithChildren) => <>{children}</>,
-  IntoSidebarHeaderSlot: () => null,
-  SidebarHeader: () => null,
 }))
 jest.mock('#/common/auth/sessionContext', () => ({
   useAuthSession: () => ({
@@ -119,10 +117,11 @@ it.each([
     read({ error: new SavedBuildingError(kind) })
     show()
     expect(await screen.findByRole('alert')).toHaveTextContent(text)
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(refresh).toHaveBeenCalledTimes(1)
     expect(
-      screen.getByRole('link', { name: 'Back to Energy Map' })
+      screen.getByRole('link', { name: /Back to Energy Map/ })
     ).toHaveAttribute('href', '/en/energy')
   }
 )
