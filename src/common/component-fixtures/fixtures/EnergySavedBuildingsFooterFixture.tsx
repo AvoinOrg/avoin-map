@@ -6,18 +6,17 @@ import { EnergySavedBuildingsFooterView } from 'applets/energy/components/savedB
 const FooterState = ({ state }: { state: string }) => {
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (state === 'focused') root.current?.querySelector('button')?.focus()
+    if (state === 'focused')
+      root.current?.querySelector<HTMLElement>('[role="button"]')?.focus()
   }, [state])
   return (
     <Box ref={root}>
       <EnergySavedBuildingsFooterView
         status={
-          state === 'pending' || state === 'focused'
+          state === 'focused'
             ? 'unauthenticated'
             : (state as 'loading' | 'unauthenticated' | 'authenticated')
         }
-        pending={state === 'pending'}
-        onLogin={() => undefined}
       />
     </Box>
   )
@@ -27,23 +26,19 @@ export const energySavedBuildingsFooterFixture: ComponentFixture = {
   id: 'energy-saved-buildings-footer',
   label: 'Energy saved buildings footer',
   locale: 'en',
-  description: 'Truthful session, login and collection footer controls.',
+  description: 'Disabled edit action and signed-in collection link.',
   sourceGlobs: [
     'src/applets/energy/components/savedBuildings/EnergySavedBuildingsFooter.tsx',
   ],
   wrapper: ({ children }) => (
     <Box sx={{ width: 320, maxWidth: '100%' }}>{children}</Box>
   ),
-  states: [
-    'loading',
-    'unauthenticated',
-    'authenticated',
-    'pending',
-    'focused',
-  ].map((state) => ({
-    id: state,
-    label: state,
-    description: state,
-    render: () => <FooterState state={state} />,
-  })),
+  states: ['loading', 'unauthenticated', 'authenticated', 'focused'].map(
+    (state) => ({
+      id: state,
+      label: state,
+      description: state,
+      render: () => <FooterState state={state} />,
+    })
+  ),
 }

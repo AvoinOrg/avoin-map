@@ -322,41 +322,14 @@ it('hides A immediately on B/loading/sign-out and rejects late page work', async
   view.rerender(<Harness auth={anonymous} />)
   expect(screen.queryByRole('list')).toBeNull()
 })
-it('keeps the native footer label stable and permits retry after popup close or failure', async () => {
-  jest
-    .mocked(openLoginWindow)
-    .mockImplementationOnce(() => new Promise(() => {}))
-    .mockRejectedValueOnce(new Error('provider failure'))
-    .mockImplementationOnce(() => new Promise(() => {}))
+it('disables the edit footer for guests and keeps the map help available', () => {
   render(<Harness auth={anonymous} home />)
   const footer = screen.getByRole('button', { name: 'Edit building details.' })
+  expect(footer).toHaveAttribute('aria-disabled', 'true')
   expect(screen.getByRole('button', { name: 'Map help' })).toBeVisible()
-  expect(footer.tagName).toBe('BUTTON')
   fireEvent.click(footer)
-  fireEvent.click(footer)
-  expect(openLoginWindow).toHaveBeenCalledTimes(1)
-  const options = jest.mocked(openLoginWindow).mock.calls[0][1]!
-  expect(options.returnTo).toBe(
-    window.location.pathname + window.location.search + window.location.hash
-  )
-  expect(footer).toHaveAccessibleName('Edit building details.')
-  expect(footer).toBeDisabled()
-  expect(screen.queryByRole('button', { name: 'Map help' })).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Cancel sign-in' })).toBeNull()
-  expect(screen.queryByRole('status')).toBeNull()
-
-  act(() => options.onClose?.())
-  expect(screen.getByRole('button', { name: 'Map help' })).toBeVisible()
-  expect(footer).toBeEnabled()
-  fireEvent.click(footer)
-  expect(openLoginWindow).toHaveBeenCalledTimes(2)
-  await waitFor(() => expect(footer).toBeEnabled())
-  expect(screen.queryByRole('alert')).toBeNull()
-  expect(screen.queryByRole('status')).toBeNull()
-
-  fireEvent.click(footer)
-  expect(openLoginWindow).toHaveBeenCalledTimes(3)
-  expect(footer).toBeDisabled()
+  fireEvent.keyDown(footer, { key: 'Enter' })
+  expect(openLoginWindow).not.toHaveBeenCalled()
   expect(fetchSavedBuildingsPage).not.toHaveBeenCalled()
 })
 

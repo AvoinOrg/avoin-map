@@ -2,8 +2,8 @@ import { useTranslate } from '@tolgee/react'
 import { Box } from '#/common/style/theme'
 import { AppRouteLink } from '#/common/navigation/appRouteLinks'
 import { APP_ROUTE_KEYS } from '#/common/routing/routeMetadata'
+import AppTooltip from '#/components/common/AppTooltip'
 import { useSavedBuildings } from 'applets/energy/common/savedBuildings/SavedBuildingsProvider'
-import { useEnergyLogin } from 'applets/energy/common/savedBuildings/useEnergyLogin'
 import { SavedCopy } from './SavedBuildingsFeedback'
 import {
   ENERGY_MOBILE_MAP_HELP_CLEARANCE,
@@ -15,19 +15,13 @@ const PolymorphicBox = Box as React.ElementType
 const footerGradient =
   'linear-gradient(90deg, rgba(227, 255, 203, 0), #b0ff6b), #f8fff2'
 
-// Pure surface also used by the narrow component fixture. Native buttons own
-// Enter/Space activation; authenticated navigation retains real link semantics.
 export const EnergySavedBuildingsFooterView = ({
   status,
-  pending = false,
-  onLogin,
   mobileActionCount = 0,
   children,
   actionRef,
 }: {
   status: 'loading' | 'authenticated' | 'unauthenticated'
-  pending?: boolean
-  onLogin: () => void
   mobileActionCount?: number
   children?: React.ReactNode
   actionRef?: (node: HTMLElement | null) => void
@@ -49,7 +43,7 @@ export const EnergySavedBuildingsFooterView = ({
     borderRadius: 'inherit',
     background: 'transparent',
     color: '#111111',
-    cursor: status === 'loading' || pending ? 'wait' : 'pointer',
+    cursor: 'pointer',
     textAlign: 'left',
     fontFamily: 'inherit',
     fontSize: '0.6875rem',
@@ -92,16 +86,28 @@ export const EnergySavedBuildingsFooterView = ({
         {content}
       </AppRouteLink>
     ) : (
-      <PolymorphicBox
-        {...props}
-        ref={actionRef}
-        component="button"
-        type="button"
-        disabled={status === 'loading' || pending}
-        onClick={onLogin}
-      >
-        {content}
-      </PolymorphicBox>
+      <Box ref={actionRef} sx={{ flex: '1 1 0%', minWidth: 0 }}>
+        <AppTooltip title={t('sidebar.front_page.upcoming_tooltip')}>
+          {(triggerProps) => (
+            <PolymorphicBox
+              {...triggerProps}
+              {...props}
+              component="span"
+              role="button"
+              tabIndex={0}
+              aria-disabled="true"
+              sx={{
+                ...sx,
+                width: '100%',
+                cursor: 'not-allowed',
+                opacity: 0.72,
+              }}
+            >
+              {content}
+            </PolymorphicBox>
+          )}
+        </AppTooltip>
+      </Box>
     )
   return (
     <Box
@@ -144,19 +150,14 @@ const EnergySavedBuildingsFooter = ({
   mobileActionCount: number
 }) => {
   const { status } = useSavedBuildings()
-  const attempt = useEnergyLogin()
   const actionRef = useEnergyFooterHelpAnchor()
   return (
     <EnergySavedBuildingsFooterView
       status={status}
-      pending={attempt.login === 'pending'}
-      onLogin={() => void attempt.start()}
       mobileActionCount={mobileActionCount}
       actionRef={actionRef}
     >
-      {status !== 'loading' && attempt.login !== 'pending' && (
-        <EnergyFooterHelpButton />
-      )}
+      {status !== 'loading' && <EnergyFooterHelpButton />}
     </EnergySavedBuildingsFooterView>
   )
 }
