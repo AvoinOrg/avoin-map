@@ -30,6 +30,10 @@ import energymapBuildingPolygonsLayerConf from 'applets/energy/layers/buildingPo
 const PUBLIC_HELP_MARKER = 'avoin-map:energiakartta-map-help:v1'
 const TARGET_REVEAL_TIMEOUT_MS = 500
 const STEPS = [{ id: 'introduction' }, { id: 'layers' }, { id: 'footer' }]
+const sidebarToggleHelpRight = '1.15625rem'
+const sidebarToggleHelpSize = 40
+export const ENERGY_MOBILE_MAP_HELP_CLEARANCE =
+  `calc(${sidebarToggleHelpRight} + ${sidebarToggleHelpSize}px + 0.75rem)`
 
 type ContextValue = {
   setHeaderTrigger: (node: HTMLButtonElement | null) => void
@@ -158,12 +162,12 @@ const EnergySidebarToggleHelp = ({
         onClick={start}
         sx={{
           position: 'fixed',
-          right: '1.15625rem',
+          right: sidebarToggleHelpRight,
           bottom: '4.4375rem',
           zIndex: (theme) => (theme.zIndex.drawer ?? 1200) + 13,
-          width: 40,
-          minWidth: 40,
-          height: 40,
+          width: sidebarToggleHelpSize,
+          minWidth: sidebarToggleHelpSize,
+          height: sidebarToggleHelpSize,
           color: '#111111',
           backgroundColor: '#ffffff',
           boxShadow: '0 2px 8px rgba(17, 17, 17, 0.18)',

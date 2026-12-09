@@ -6,6 +6,7 @@ import { useSavedBuildings } from 'applets/energy/common/savedBuildings/SavedBui
 import { useEnergyLogin } from 'applets/energy/common/savedBuildings/useEnergyLogin'
 import { SavedCopy } from './SavedBuildingsFeedback'
 import {
+  ENERGY_MOBILE_MAP_HELP_CLEARANCE,
   EnergyFooterHelpButton,
   useEnergyFooterHelpAnchor,
 } from '../help/EnergyHomeHelp'
@@ -34,24 +35,19 @@ export const EnergySavedBuildingsFooterView = ({
   const { t } = useTranslate('energiakartta')
   const name = status === 'authenticated' ? 'view' : 'edit'
   const sx = {
-    width: '100%',
-    minHeight: { mobile: '5rem', desktop: '5rem' },
+    flex: '1 1 0%',
+    minWidth: 0,
+    minHeight: '5rem',
     boxSizing: 'border-box',
-    pt: { mobile: '1.5rem', desktop: 0 },
-    pb: 0,
+    py: '0.5rem',
     pl: '1.625rem',
-    pr: {
-      mobile: mobileActionCount
-        ? `${98 + mobileActionCount * 45 + Math.max(0, mobileActionCount - 1) * 10}px`
-        : '1.625rem',
-      desktop: '1.625rem',
-    },
+    pr: children ? '0.5rem' : '1.625rem',
     display: 'flex',
-    alignItems: { mobile: 'flex-start', desktop: 'center' },
+    alignItems: 'center',
     gap: '1.25rem',
     border: 0,
     borderRadius: 'inherit',
-    background: { mobile: footerGradient, desktop: 'transparent' },
+    background: 'transparent',
     color: '#111111',
     cursor: status === 'loading' || pending ? 'wait' : 'pointer',
     textAlign: 'left',
@@ -111,29 +107,34 @@ export const EnergySavedBuildingsFooterView = ({
     <Box
       sx={{
         // Keep every footer control above the mobile floating map controls.
-        pb: { mobile: '3.5rem', desktop: 0 },
-        background: { desktop: footerGradient },
-        borderRadius: { desktop: '6px 6px 10px 10px' },
-        boxShadow: { desktop: '0px 1px 1px rgba(189,189,189,0.25)' },
+        pb: { mobile: mobileActionCount ? '4rem' : '3.5rem', desktop: 0 },
       }}
     >
-      {action}
-      {children && (
-        <Box
-          sx={{
-            px: '1.625rem',
-            pb: '0.75rem',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'flex-start',
-            gap: '0.5rem',
-            fontSize: '0.75rem',
-            lineHeight: '1.125rem',
-          }}
-        >
-          {children}
-        </Box>
-      )}
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          background: footerGradient,
+          borderRadius: { desktop: '6px 6px 10px 10px' },
+          boxShadow: { desktop: '0px 1px 1px rgba(189,189,189,0.25)' },
+        }}
+      >
+        {action}
+        {children && (
+          <Box
+            sx={{
+              display: 'flex',
+              flexShrink: 0,
+              mr: {
+                mobile: ENERGY_MOBILE_MAP_HELP_CLEARANCE,
+                desktop: '1.625rem',
+              },
+            }}
+          >
+            {children}
+          </Box>
+        )}
+      </Box>
     </Box>
   )
 }
